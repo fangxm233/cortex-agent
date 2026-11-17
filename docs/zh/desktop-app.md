@@ -207,7 +207,7 @@ Cortex 下载的文件会交给 Android `DownloadManager`，写入公共 Downloa
 | Linux、macOS、Windows | 优先使用操作系统 Downloads 目录，不可用时回退到应用本地 downloads，并在完成后提供 **Open file** 与 **Open folder** 操作。 |
 | Android | 使用系统 DownloadManager 与公共 Downloads collection。 |
 
-工作台可直接预览图片与视频、分页查看 PDF，并显示文本文件，无需先用其他程序打开。桌面用户还可以将预览固定在聊天旁边，继续对话。
+工作台可直接预览图片与视频、分页查看 PDF，并显示文本文件，无需先用其他程序打开。在桌面端和浏览器中，PDF 里的文字可以选中复制。桌面用户还可以将预览固定在聊天旁边，继续对话。
 
 ## 版本与前端更新 {#versions-and-frontend-updates}
 

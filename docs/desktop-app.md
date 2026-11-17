@@ -207,7 +207,7 @@ Files downloaded by Cortex are handed to Android's `DownloadManager`, which writ
 | Linux, macOS, Windows | Uses the operating system Downloads directory when available, falls back to app-local downloads, and offers **Open file** and **Open folder** actions after completion. |
 | Android | Uses the system DownloadManager and public Downloads collection. |
 
-The workbench previews images and videos, pages through PDFs, and displays text files without requiring a separate download. Desktop users can pin a preview beside chat while continuing the conversation.
+The workbench previews images and videos, pages through PDFs, and displays text files without requiring a separate download. On desktop and in the browser, PDF text can be selected and copied. Desktop users can pin a preview beside chat while continuing the conversation.
 
 ## Versions and frontend updates
 

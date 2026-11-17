@@ -12,7 +12,8 @@ import { HtmlBody } from './HtmlBody';
 import { usePreviewHost, usePreviewModalChrome } from './preview-modal';
 import { useWorkspaceText } from './useWorkspaceText';
 import { clampPage, pageAtScroll, parseJump, type PageBox } from './pdf-pager';
-import { PDF_RENDER_SCALE, PdfPreview, type PdfPageCanvas, type PdfPageSize } from './pdf-preview';
+import { PDF_RENDER_SCALE, PdfPreview, type PdfPageCanvas, type PdfPageSize, type PdfRenderTaskLike } from './pdf-preview';
+import { mountTextLayer, pdfTextSelectable, type PageTextLayer, type TextLayerClass } from './pdf-text-layer';
 import { fetchWorkspaceBytes } from './workspace-bytes';
 
 // Shared in-app document previewer — the single inline viewer for agent-sent (and user-uploaded)
@@ -20,7 +21,8 @@ import { fetchWorkspaceBytes } from './workspace-bytes';
 // Tauri WebView); it raises this full-screen modal (scrim + rendered document + download/close).
 // - text/markdown: fetched as text, rendered as Markdown (.md) or a monospace <pre>.
 // - pdf: pdf.js draws pages to <canvas> as they near the viewport (reliable in webkit2gtk / Android System WebView, which
-//   have NO built-in PDF viewer — an <iframe src=blob:pdf> would silently blank there).
+//   have NO built-in PDF viewer — an <iframe src=blob:pdf> would silently blank there). Outside the mobile shell
+//   each drawn page also carries pdf.js's text layer, so its text can be selected and copied.
 // One instance is mounted per shell (ShellProviders) and opened via useDocViewer().openDoc(item).
 //
 // The modal is the DEFAULT mode. Where a dock host exists (the desktop workbench — see
@@ -102,50 +104,19 @@ export function PdfBody({ item, actions }: { item: DocItem; actions?: ReactNode 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return undefined;
-    let cancelled = false;
-    let observer: IntersectionObserver | null = null;
     container.replaceChildren();
     pagesRef.current = [];
     setState('loading');
     setNumPages(0);
     setCurrentPage(1);
-
-    const slots: HTMLDivElement[] = [];
-    const preview = new PdfPreview<PDFPageProxy>(pageCanvas(slots, Math.min(window.devicePixelRatio || 1, 2)));
-    preview.open({
-      fetchBytes: (signal) => fetchWorkspaceBytes(item.path, PDF_PREVIEW_LIMIT, signal),
-      loadPdfjs: async () => (await import('./pdf-worker')).getPdfjs(),
-    }).then((opened) => {
-      if (cancelled || opened.kind === 'closed') return;
-      if (opened.kind === 'toolarge') {
-        setState('toolarge');
-        return;
-      }
-      for (let pageNumber = 1; pageNumber <= opened.numPages; pageNumber++) {
-        const slot = pageSlot(opened.pageSize);
-        slot.dataset.page = String(pageNumber);
-        container.appendChild(slot);
-        slots.push(slot);
-      }
-      pagesRef.current = slots;
-      // Pages within a screen above or below the visible part are drawn; the rest stay blank sheets.
-      observer = new IntersectionObserver((entries) => {
-        for (const entry of entries) {
-          const pageNumber = Number((entry.target as HTMLElement).dataset.page);
-          if (entry.isIntersecting) preview.show(pageNumber);
-          else preview.hide(pageNumber);
-        }
-      }, { root: scrollRef.current, rootMargin: '100% 0px' });
-      for (const slot of slots) observer.observe(slot);
-      setNumPages(opened.numPages);
-      setState('ok');
-    }).catch(() => { if (!cancelled) setState('failed'); });
-
-    return () => {
-      cancelled = true;
-      observer?.disconnect();
-      preview.close();
-    };
+    return openPdf(item.path, container, scrollRef.current, {
+      onPages: (slots) => {
+        pagesRef.current = slots;
+        setNumPages(slots.length);
+        setState('ok');
+      },
+      onFailed: setState,
+    });
   }, [item.path]);
 
   const pageBoxes = useCallback((): PageBox[] => {
@@ -198,10 +169,72 @@ export function PdfBody({ item, actions }: { item: DocItem; actions?: ReactNode 
   );
 }
 
+/** Open the PDF at `path` into `container`: one sized slot per page, and the pages within a screen
+ *  of `root`'s visible part drawn (with their text where selectable). Returns the teardown. */
+function openPdf(
+  path: string,
+  container: HTMLDivElement,
+  root: HTMLElement | null,
+  on: { onPages: (slots: HTMLDivElement[]) => void; onFailed: (state: 'toolarge' | 'failed') => void },
+): () => void {
+  let cancelled = false;
+  let observer: IntersectionObserver | null = null;
+  const slots: HTMLDivElement[] = [];
+  // Pages are drawn only once the document is open, by which time pdf.js has loaded.
+  let textLayerClass: TextLayerClass | undefined;
+  const text = pdfTextSelectable() ? () => textLayerClass : null;
+  const preview = new PdfPreview<PDFPageProxy>(pageCanvas(slots, Math.min(window.devicePixelRatio || 1, 2), text));
+  preview.open({
+    fetchBytes: (signal) => fetchWorkspaceBytes(path, PDF_PREVIEW_LIMIT, signal),
+    loadPdfjs: async () => {
+      const pdfjs = (await import('./pdf-worker')).getPdfjs();
+      textLayerClass = pdfjs.TextLayer;
+      return pdfjs;
+    },
+  }).then((opened) => {
+    if (cancelled || opened.kind === 'closed') return;
+    if (opened.kind === 'toolarge') return on.onFailed('toolarge');
+    observer = layoutPages(container, root, slots, opened, preview);
+    on.onPages(slots);
+  }).catch(() => { if (!cancelled) on.onFailed('failed'); });
+  return () => {
+    cancelled = true;
+    observer?.disconnect();
+    preview.close();
+  };
+}
+
+/** Lay out a blank slot per page and watch them: pages within a screen above or below the visible
+ *  part are drawn; the rest stay blank sheets. */
+function layoutPages(
+  container: HTMLDivElement,
+  root: HTMLElement | null,
+  slots: HTMLDivElement[],
+  opened: { numPages: number; pageSize: PdfPageSize },
+  preview: PdfPreview<PDFPageProxy>,
+): IntersectionObserver {
+  for (let pageNumber = 1; pageNumber <= opened.numPages; pageNumber++) {
+    const slot = pageSlot(opened.pageSize);
+    slot.dataset.page = String(pageNumber);
+    container.appendChild(slot);
+    slots.push(slot);
+  }
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      const pageNumber = Number((entry.target as HTMLElement).dataset.page);
+      if (entry.isIntersecting) preview.show(pageNumber);
+      else preview.hide(pageNumber);
+    }
+  }, { root, rootMargin: '100% 0px' });
+  for (const slot of slots) observer.observe(slot);
+  return observer;
+}
+
 /** A page's place in the document: sized like the page before it is drawn, so the scroll height,
  *  the pager and jump-to-page are right from the start. */
 function pageSlot(size: PdfPageSize): HTMLDivElement {
   const slot = document.createElement('div');
+  slot.style.position = 'relative';
   slot.style.margin = '0 auto 12px';
   slot.style.overflow = 'hidden';
   slot.style.borderRadius = 'var(--r-control)';
@@ -216,30 +249,55 @@ function sizeSlot(slot: HTMLDivElement, size: PdfPageSize): void {
   slot.style.aspectRatio = `${size.width} / ${size.height}`;
 }
 
-function pageCanvas(slots: HTMLDivElement[], dpr: number): PdfPageCanvas<PDFPageProxy> {
+/** Draws pages to canvases; with `textLayer` (which yields pdf.js's TextLayer once loaded), each
+ *  drawn page also gets its selectable text, waited for and torn down together with the canvas. */
+function pageCanvas(
+  slots: HTMLDivElement[],
+  dpr: number,
+  textLayer: (() => TextLayerClass | undefined) | null,
+): PdfPageCanvas<PDFPageProxy> {
+  const texts = new Map<number, PageTextLayer>();
   return {
     draw(pageNumber, page) {
       const slot = slots[pageNumber - 1];
-      const viewport = page.getViewport({ scale: PDF_RENDER_SCALE });
-      sizeSlot(slot, viewport);
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.floor(viewport.width * dpr);
-      canvas.height = Math.floor(viewport.height * dpr);
-      canvas.style.display = 'block';
-      canvas.style.width = '100%';
-      canvas.style.height = '100%';
-      slot.replaceChildren(canvas);
-      return page.render({ canvas, viewport, transform: dpr === 1 ? undefined : [dpr, 0, 0, dpr, 0, 0] });
+      const render = drawCanvas(slot, page, dpr);
+      const TextLayerImpl = textLayer?.();
+      if (!TextLayerImpl) return render;
+      const text = mountTextLayer(TextLayerImpl, slot, page);
+      texts.set(pageNumber, text);
+      return {
+        promise: Promise.all([render.promise, text.promise]),
+        cancel: () => { render.cancel(); text.remove(); },
+      };
     },
     clear(pageNumber) {
-      const canvas = slots[pageNumber - 1]?.querySelector('canvas');
-      if (!canvas) return;
-      // Zero the backing store so the memory goes now, not whenever the canvas is collected.
-      canvas.width = 0;
-      canvas.height = 0;
-      canvas.remove();
+      texts.get(pageNumber)?.remove();
+      texts.delete(pageNumber);
+      clearCanvas(slots[pageNumber - 1]);
     },
   };
+}
+
+function drawCanvas(slot: HTMLDivElement, page: PDFPageProxy, dpr: number): PdfRenderTaskLike {
+  const viewport = page.getViewport({ scale: PDF_RENDER_SCALE });
+  sizeSlot(slot, viewport);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.floor(viewport.width * dpr);
+  canvas.height = Math.floor(viewport.height * dpr);
+  canvas.style.display = 'block';
+  canvas.style.width = '100%';
+  canvas.style.height = '100%';
+  slot.replaceChildren(canvas);
+  return page.render({ canvas, viewport, transform: dpr === 1 ? undefined : [dpr, 0, 0, dpr, 0, 0] });
+}
+
+function clearCanvas(slot: HTMLDivElement | undefined): void {
+  const canvas = slot?.querySelector('canvas');
+  if (!canvas) return;
+  // Zero the backing store so the memory goes now, not whenever the canvas is collected.
+  canvas.width = 0;
+  canvas.height = 0;
+  canvas.remove();
 }
 
 /** Page pager toolbar — prev/next + an editable "N / total" jump field + zoom controls, plus any
@@ -353,6 +411,9 @@ function DocModal({ item, onClose, onPin }: { item: DocItem; onClose: () => void
   const dl = useDownloadFile();
   const L = useVocabOptional();
   usePreviewModalChrome(onClose);
+  // Only a press that starts on the scrim closes: a text selection dragged out past the sheet
+  // ends in a click on the scrim too.
+  const pressedScrim = useRef(false);
 
   return (
     <div
@@ -360,7 +421,8 @@ function DocModal({ item, onClose, onPin }: { item: DocItem; onClose: () => void
       role="dialog"
       aria-modal="true"
       aria-label={item.name}
-      onClick={onClose}
+      onMouseDown={(e) => { pressedScrim.current = e.target === e.currentTarget; }}
+      onClick={(e) => { if (pressedScrim.current && e.target === e.currentTarget) onClose(); }}
       style={{
         position: 'fixed',
         inset: 0,
