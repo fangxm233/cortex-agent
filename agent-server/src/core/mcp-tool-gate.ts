@@ -11,6 +11,7 @@ export const MCP_TOOLS_BY_SERVER: Readonly<Record<string, readonly string[]>> = 
   'cortex-ext': [
     'cost_query', 'query_executions', 'cortex_context',
     'wait_create', 'wait_check', 'wait_cancel',
+    'monitor_start', 'monitor_stop',
   ],
   'cortex-interaction-bridge': [
     'cortex_plan_enter', 'cortex_plan_exit',

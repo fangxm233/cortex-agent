@@ -92,7 +92,7 @@ function HintTime({ ts }: { ts?: string }): JSX.Element | null {
 
 /** What produced the turn, at a glance: a wait that ended, a background agent, the rest. */
 function originIcon(origin: SystemTurnOrigin): EventIconName {
-  if (origin === 'external-signal' || origin === 'background-task') return 'hourglass';
+  if (origin === 'external-signal' || origin === 'background-task' || origin === 'monitor') return 'hourglass';
   if (origin === 'agent-result') return 'layers';
   return 'reply';
 }

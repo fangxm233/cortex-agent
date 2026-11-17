@@ -17,6 +17,7 @@ import { stopEventLoopMonitor } from '@domain/monitor/event-loop-monitor.js';
 import { flushLeaderboardUploads } from '@domain/costs/leaderboard-upload.js';
 import { stopBrowser } from '@platform/browser/managed-browser.js';
 import { stopWaitpointSweep } from '../orchestration/waitpoint-sweep.js';
+import { stopMonitorLoop } from '../orchestration/monitor-service.js';
 import { stopCacheKeepWarm } from '../orchestration/cache-keep-warm.js';
 import { stopClaudeWindowWarmup } from '../orchestration/claude-window-warmup.js';
 
@@ -72,6 +73,7 @@ function drainSteps(h: ShutdownHandles): ShutdownStep[] {
     // its store's flush resolved, losing that write.
     { name: 'scheduler', run: () => h.scheduler.stop() },
     { name: 'waitpoint sweep', run: stopWaitpointSweep },
+    { name: 'monitor loop', run: stopMonitorLoop },
     { name: 'cache keep-warm', run: stopCacheKeepWarm },
     { name: 'claude window warm-up', run: stopClaudeWindowWarmup },
     // Pending WAL entries survive on disk for the next startup.

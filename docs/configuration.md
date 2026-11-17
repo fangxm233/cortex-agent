@@ -33,6 +33,7 @@ $CORTEX_HOME/
 │   ├── costs.jsonl               # 90-day rolling cost records
 │   ├── provider-state.json       # Provider usage, throttle windows, resume queue
 │   ├── waitpoints.json           # Armed and resolved waitpoints
+│   ├── monitors.json             # Running monitors and their read offsets
 │   ├── session-registry.jsonl    # Session records, channel bindings, conversation headers + turns (single owner)
 │   ├── retention-candidates.json # Two-sweep orphan retention markers
 │   ├── ui-sessions.json          # Browser login sessions for the Web UI

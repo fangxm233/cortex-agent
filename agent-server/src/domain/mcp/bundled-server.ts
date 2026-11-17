@@ -25,14 +25,15 @@ const coreLoader: RegistrarLoader = async (ctx) => {
 
 const extLoader: RegistrarLoader = async (ctx) => {
   const [{ registerCostTools }, { registerExecutionTools }, { registerContextTools },
-    { registerWaitpointTools }] = await Promise.all([
+    { registerWaitpointTools }, { registerMonitorTools }] = await Promise.all([
     import('./tools/cost.js'), import('./tools/executions.js'), import('./tools/context.js'),
-    import('./tools/waitpoint.js'),
+    import('./tools/waitpoint.js'), import('./tools/monitor.js'),
   ]);
   return server => {
     registerCostTools(server); registerExecutionTools(server);
     registerContextTools(server, ctx);
     registerWaitpointTools(server, ctx);
+    registerMonitorTools(server, ctx);
   };
 };
 

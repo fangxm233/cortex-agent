@@ -21,6 +21,7 @@ import type { SessionRetentionPaths } from '@domain/sessions/session-retention.j
 import { getProjectDir } from '@domain/sessions/session-transcript.js';
 import { activeSessionUseIds } from '@domain/sessions/session-use.js';
 import { cancelWaitpointsForSessions } from '@domain/waitpoints/service.js';
+import { stopMonitorsForSessions } from './monitor-service.js';
 import { interactionRecords } from './interactions/interaction-records.js';
 import { forgetTeamSessions } from './team-state.js';
 
@@ -65,7 +66,10 @@ function sessionDeleteDeps(): SessionDeleteDeps {
   return {
     registry: sessionStore,
     historyRepo: conversationHistory,
-    cancelWaitpoints: (ids) => cancelWaitpointsForSessions(ids),
+    cancelWaitpoints: async (ids) => {
+      await cancelWaitpointsForSessions(ids);
+      await stopMonitorsForSessions(ids);
+    },
     forgetSessions: forgetDeletedSessions,
     paths: sessionFilePaths(),
     busySessionIds,

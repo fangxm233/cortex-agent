@@ -392,6 +392,7 @@ Cortex 把所有状态存放在 `~/.cortex/` 下的文件系统中。没有数�
 | `data/archive/` | 超过一周的终态执行记录，从 `executions.json` 中移出 |
 | `data/provider-state.json` | 提供商用量、限流窗口，以及按提供商归属的恢复队列 |
 | `data/waitpoints.json` | Waitpoint 及其信号 |
+| `data/monitors.json` | 运行中的监视器及其读取偏移（见 [monitors.md](./monitors.md)） |
 | `data/team-inbox.json`、`data/team-outbox.json` | 团队 lead 与 worker 之间的消息 |
 | `data/ui-sessions.json` | Web UI 的浏览器登录会话 |
 | `browser/profile/` | 服务器上 agent 浏览器的 profile：cookie 和登录状态 |

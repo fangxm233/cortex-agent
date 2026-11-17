@@ -407,6 +407,7 @@ Cortex stores all state on the filesystem under `~/.cortex/`. There is no databa
 | `data/archive/` | Terminal execution records older than a week, moved out of `executions.json` |
 | `data/provider-state.json` | Provider usage, throttle windows, and the provider-attributed resume queue |
 | `data/waitpoints.json` | Waitpoints and their signals |
+| `data/monitors.json` | Running monitors and their read offsets (see [monitors.md](./monitors.md)) |
 | `data/team-inbox.json`, `data/team-outbox.json` | Messages between team leads and workers |
 | `data/ui-sessions.json` | Browser login sessions for the Web UI |
 | `browser/profile/` | Profile of the server's agent browser: its cookies and logins |

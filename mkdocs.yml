@@ -93,6 +93,7 @@ plugins:
             Telemetry: 遥测
             Hooks: 钩子
             Waitpoints: 等待点
+            Monitors: 监视器
             MCP: MCP
             Cross-machine: 跨机器
             Agent Browser: Agent 浏览器
@@ -115,6 +116,7 @@ nav:
   - Telemetry: telemetry.md
   - Hooks: hooks.md
   - Waitpoints: waitpoints.md
+  - Monitors: monitors.md
   - MCP: mcp.md
   - Cross-machine: cross-machine.md
   - Agent Browser: agent-browser.md

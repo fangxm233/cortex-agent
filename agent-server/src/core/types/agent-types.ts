@@ -34,6 +34,8 @@ export type SystemTurnOrigin =
   | 'agent-result'
   /** A waitpoint an agent armed was resolved by a signal from outside the process. */
   | 'external-signal'
+  /** A monitor's command printed lines, or the monitor ended. */
+  | 'monitor'
   /** A team lead handed work to one of its workers. */
   | 'team-lead'
   /** A worker reported the end of a turn to its lead. */

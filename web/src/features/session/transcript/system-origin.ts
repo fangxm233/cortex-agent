@@ -26,6 +26,7 @@ export function systemOriginLabel(origin: SystemTurnOrigin, L: Vocab): string {
     case 'worker-question': return L.chatSystemOriginWorkerQuestion;
     case 'scheduled': return L.chatSystemOriginScheduled;
     case 'background-task': return L.chatSystemOriginBackgroundTask;
+    case 'monitor': return L.chatSystemOriginMonitor;
     default: return unlabelledOrigin(origin, L);
   }
 }

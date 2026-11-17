@@ -31,6 +31,7 @@ $CORTEX_HOME/
 │   ├── costs.jsonl               # 90 天滚动费用记录
 │   ├── provider-state.json       # provider 用量、限流窗口、恢复队列
 │   ├── waitpoints.json           # 已布设与已解决的 waitpoint
+│   ├── monitors.json             # 运行中的监视器及其读取偏移
 │   ├── session-registry.jsonl    # 会话记录、频道绑定、对话头与轮次（唯一所有者）
 │   ├── retention-candidates.json # 两轮确认的孤儿保留标记
 │   ├── ui-sessions.json          # Web UI 的浏览器登录会话

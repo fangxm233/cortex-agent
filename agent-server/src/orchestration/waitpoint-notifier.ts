@@ -1,7 +1,7 @@
 import { createLogger } from '@core/log.js';
 import { waitpointRepo, type Waitpoint } from '@store/waitpoint-repo.js';
 import { buildExpiryNotice, buildSignalNotice } from '@domain/waitpoints/notices.js';
-import { deliverToSession, type DeliverToSessionOptions } from './session-gateway.js';
+import { deliverToSession, type DeliverToSessionOptions, type DeliveryOrigin } from './session-gateway.js';
 
 const log = createLogger('waitpoint-notifier');
 
@@ -23,9 +23,10 @@ export async function deliverWakeTurn(
   text: string,
   tag: string,
   gateway: (opts: DeliverToSessionOptions) => Promise<void> = deliverToSession,
+  origin: DeliveryOrigin = 'external-signal',
 ): Promise<void> {
   let held = false;
-  await gateway({ channel, text, origin: 'external-signal', tag, onRebuildHold: () => { held = true; } });
+  await gateway({ channel, text, origin, tag, onRebuildHold: () => { held = true; } });
   if (held) throw new Error('refused by a supervisor rebuild; retrying once it is over');
 }
 
