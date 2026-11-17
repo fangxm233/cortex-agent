@@ -118,6 +118,12 @@ export const ADVANCED_SECTIONS: AdvancedSection[] = [
         titleKey: 'stAdvColdResumeClearTitle',
         descKey: 'stAdvColdResumeClearDesc',
       },
+      {
+        kind: 'toggle',
+        setting: 'claudeAiSkillsSync',
+        titleKey: 'stAdvClaudeAiSkillsTitle',
+        descKey: 'stAdvClaudeAiSkillsDesc',
+      },
       { kind: 'number', descriptor: MAX_CONTEXT },
       { kind: 'number', descriptor: PI_RESERVE },
     ],

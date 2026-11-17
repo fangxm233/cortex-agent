@@ -6,6 +6,7 @@ import { test } from 'vitest';
 import { CLAUDE_CONFIG_HOME } from '../../src/core/paths.js';
 import {
   seedClaudeUserSettings,
+  syncClaudeAiSkillsSync,
   syncClaudeUserCleanupPeriodDays,
 } from '../../src/domain/auth/claude-user-settings.js';
 
@@ -132,4 +133,27 @@ test('malformed or non-object Cortex settings fail without being overwritten', a
     await assert.rejects(() => syncClaudeUserCleanupPeriodDays(7, dirs), error);
     assert.equal(await fsp.readFile(filePath, 'utf8'), raw);
   }
+});
+
+test('turning claude.ai skill sync off writes syncClaudeAiSkills false beside the other keys', async () => {
+  const dirs = await makeDirs();
+  await fsp.mkdir(dirs.configDir, { recursive: true });
+  const filePath = path.join(dirs.configDir, 'settings.json');
+  await fsp.writeFile(filePath, JSON.stringify({ theme: 'dark' }));
+
+  const result = await syncClaudeAiSkillsSync(false, dirs);
+
+  assert.equal(result.changed, true);
+  assert.deepEqual(await readJson(filePath), { theme: 'dark', syncClaudeAiSkills: false });
+});
+
+test('turning claude.ai skill sync on removes the key so Claude Code\'s default applies', async () => {
+  const dirs = await makeDirs();
+  await fsp.mkdir(dirs.configDir, { recursive: true });
+  const filePath = path.join(dirs.configDir, 'settings.json');
+  await fsp.writeFile(filePath, JSON.stringify({ theme: 'dark', syncClaudeAiSkills: false }));
+
+  assert.equal((await syncClaudeAiSkillsSync(true, dirs)).changed, true);
+  assert.deepEqual(await readJson(filePath), { theme: 'dark' });
+  assert.equal((await syncClaudeAiSkillsSync(true, dirs)).changed, false);
 });

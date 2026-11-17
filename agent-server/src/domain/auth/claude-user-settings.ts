@@ -98,21 +98,48 @@ export async function seedClaudeUserSettings(options: ClaudeUserSettingsOptions 
   return true;
 }
 
-/**
- * Keep Claude's own transcript cleanup in step with Cortex's session retention: merge
- * `cleanupPeriodDays` into Cortex's Claude settings, leaving every other key as it is. The file
- * belongs to Cortex, so a plain read-merge-rename is enough.
- */
-export async function syncClaudeUserCleanupPeriodDays(
-  cleanupPeriodDays: number,
-  options: ClaudeUserSettingsOptions = {},
+/** Keys Cortex sets in its Claude settings; `undefined` removes the key so Claude's default applies. */
+type ClaudeSettingsPatch = Record<string, string | number | boolean | undefined>;
+
+function applyPatch(current: Record<string, unknown>, patch: ClaudeSettingsPatch): Record<string, unknown> | null {
+  const next = { ...current };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined) delete next[key];
+    else next[key] = value;
+  }
+  const changed = Object.keys(patch).some((key) => next[key] !== current[key]);
+  return changed ? next : null;
+}
+
+/** Merge `patch` into Cortex's Claude settings, leaving every other key as it is. The file belongs
+ *  to Cortex, so a plain read-merge-rename is enough. */
+async function mergeClaudeUserSettings(
+  patch: ClaudeSettingsPatch,
+  options: ClaudeUserSettingsOptions,
 ): Promise<ClaudeUserSettingsSyncResult> {
   await seedClaudeUserSettings(options);
   const filePath = path.join(options.configDir ?? CLAUDE_CONFIG_HOME, SETTINGS_FILE);
-  const current = await readSettings(filePath) ?? {};
-  if (current.cleanupPeriodDays === cleanupPeriodDays) return { filePath, changed: false };
+  const next = applyPatch(await readSettings(filePath) ?? {}, patch);
+  if (!next) return { filePath, changed: false };
   const tempPath = `${filePath}.tmp.${process.pid}`;
-  await fs.writeFile(tempPath, serialize({ ...current, cleanupPeriodDays }), { mode: FILE_MODE });
+  await fs.writeFile(tempPath, serialize(next), { mode: FILE_MODE });
   await fs.rename(tempPath, filePath);
   return { filePath, changed: true };
+}
+
+/** Keep Claude's own transcript cleanup in step with Cortex's session retention. */
+export function syncClaudeUserCleanupPeriodDays(
+  cleanupPeriodDays: number,
+  options: ClaudeUserSettingsOptions = {},
+): Promise<ClaudeUserSettingsSyncResult> {
+  return mergeClaudeUserSettings({ cleanupPeriodDays }, options);
+}
+
+/** Whether Claude Code downloads and loads the skills synced from the signed-in claude.ai account.
+ *  Off writes `syncClaudeAiSkills: false`; on removes the key. Takes effect for new Claude runs. */
+export function syncClaudeAiSkillsSync(
+  enabled: boolean,
+  options: ClaudeUserSettingsOptions = {},
+): Promise<ClaudeUserSettingsSyncResult> {
+  return mergeClaudeUserSettings({ syncClaudeAiSkills: enabled ? undefined : false }, options);
 }

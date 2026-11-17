@@ -57,6 +57,7 @@ export interface Settings {
   maxContextTokens: number | null;
   cacheKeepWarmHours: number;
   coldResumeClearToolResults: boolean;
+  claudeAiSkillsSync: boolean;
   uiCorsOrigins: string[];
   adminChannel: string | null;
   feishuAdminChannel: string | null;
@@ -360,6 +361,11 @@ export const SETTINGS_SPEC = {
   // Claude only: on a --resume whose prompt cache has certainly expired, stub out all but the most
   // recent tool results in the transcript before the CLI re-sends it.
   coldResumeClearToolResults: {
+    type: 'boolean',
+    default: true,
+  },
+  // Claude only: mirrored into Cortex's Claude settings as `syncClaudeAiSkills` (false when off).
+  claudeAiSkillsSync: {
     type: 'boolean',
     default: true,
   },

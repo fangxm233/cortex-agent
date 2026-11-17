@@ -117,6 +117,8 @@ export const enExtra = {
   stAdvCacheKeepWarmInvalid: 'Enter a whole number of hours in range',
   stAdvColdResumeClearTitle: 'Clear old tool output on cold resume',
   stAdvColdResumeClearDesc: 'Claude only · when a session resumes after its prompt cache expired, only the 10 most recent tool outputs are kept',
+  stAdvClaudeAiSkillsTitle: 'Load skills from claude.ai',
+  stAdvClaudeAiSkillsDesc: 'Claude only · skills enabled on your claude.ai account are offered in new chats',
   stAdvAccountFailoverTitle: 'Switch accounts when rate-limited',
   stAdvAccountFailoverDesc: 'when the account a chat runs on hits its rate limit, the chat continues right away on another signed-in account of the same provider and billing type, and goes back to its own account once the limit resets · the first reply after a switch re-reads the conversation, so it uses more quota · Auto-resume only waits for the reset; this switches without waiting',
   stNotifyResumeDesc: 'waits for the same account\'s limit to reset · to continue on another account right away, turn on Switch accounts when rate-limited under Advanced',

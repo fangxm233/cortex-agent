@@ -57,6 +57,7 @@ export const WRITABLE_BOOLEAN_SETTING_KEYS = [
   'teamEnabled',
   'claudeWindowWarmupEnabled',
   'coldResumeClearToolResults',
+  'claudeAiSkillsSync',
   'memoryIndexRegenEnabled',
   'telemetryEnabled',
 ] as const;
