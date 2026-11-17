@@ -73,7 +73,7 @@ PI 会话永远拿不到 MCP 版的 `agent` 和 `agent_stop`：PI 注册了自�
 
 ### cortex-ext {#cortex-ext}
 
-暴露 Cortex 管理工具：费用查询、执行记录、上下文解析和 waitpoint。MCP composition 不是 `none` 的每个顶层会话都会加载它，Claude 和 PI 都一样。Claude 子智能体也会加载；PI 子智能体不加载。
+暴露 Cortex 管理工具：费用查询、执行记录、上下文解析、waitpoint 和监视器。MCP composition 不是 `none` 的每个顶层会话都会加载它，Claude 和 PI 都一样。Claude 子智能体也会加载；PI 子智能体不加载。
 
 | 工具 | 参数 | 描述 |
 |---|---|---|
@@ -83,8 +83,12 @@ PI 会话永远拿不到 MCP 版的 `agent` 和 `agent_stop`：PI 注册了自�
 | `wait_create` | `label`, `intent`, `members?`, `quorum?`, `fail_fast?`, `max_signals?`, `expires_in_hours?`, `device?` | 登记一个 waitpoint，返回 id、一次性 secret 和可直接粘贴的发信号命令；随后结束这一轮 |
 | `wait_check` | `id?` | 查看某个 waitpoint，或列出本会话正在等待的全部内容 |
 | `wait_cancel` | `id` | 取消一个 waitpoint，使其无法触发 |
+| `monitor_start` | `command`, `label`, `device?`, `timeout_minutes?`, `max_wakes?` | 在后台运行一条命令，它的 stdout 行成批唤醒本会话；返回监视器 id |
+| `monitor_stop` | `id` | 停止本会话启动的监视器 |
 
 `wait_create` 让会话无需轮询就能等待 Cortex 之外的事情——一次训练、一次构建、一次评测。外部程序通过 `cortex-signal` CLI、loopback `POST /webhook/signal`，或往 spool 目录放一个文件来回报，会话随即带着结果被唤醒。见 [waitpoints.md](./waitpoints.md)。
+
+`monitor_start` 让会话盯着输出而不是轮询：命令每打印一批新行，就唤醒一次会话。Claude 子智能体没有监视器工具。见 [monitors.md](./monitors.md)。
 
 定时任务不是 MCP 工具：智能体通过 `schedule` skill 使用 `cortex schedule` CLI 管理它们，先用 `cortex_context` 确定项目，再通过 `--project` 传入（见[调度](./scheduling.md)）。
 

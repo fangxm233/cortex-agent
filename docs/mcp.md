@@ -133,7 +133,7 @@ The tool is in `agent-server/src/domain/mcp/tools/workers.ts` and is served by t
 ### cortex-ext
 
 Exposes Cortex management tools: cost queries, execution records, context
-resolution, and waitpoints. Every top-level session whose MCP composition is
+resolution, waitpoints, and monitors. Every top-level session whose MCP composition is
 not `none` loads it, on Claude and PI alike. Claude subagents load it too; PI
 subagents do not.
 
@@ -145,12 +145,18 @@ subagents do not.
 | `wait_create` | `label`, `intent`, `members?`, `quorum?`, `fail_fast?`, `max_signals?`, `expires_in_hours?`, `device?` | Arm a waitpoint and return the id, a one-time secret, and ready-to-paste signal commands; then end the turn |
 | `wait_check` | `id?` | Inspect one waitpoint, or list everything this session is waiting on |
 | `wait_cancel` | `id` | Cancel a waitpoint so it can no longer fire |
+| `monitor_start` | `command`, `label`, `device?`, `timeout_minutes?`, `max_wakes?` | Run a command in the background; its stdout lines wake this session in batches. Returns the monitor id |
+| `monitor_stop` | `id` | Stop a monitor this session started |
 
 `wait_create` is how a session waits for something outside Cortex — a training
 run, a build, an eval — without polling it. The external program reports back
 with the `cortex-signal` CLI, a loopback `POST /webhook/signal`, or a file
 dropped in a spool directory, and the session is woken with the result. See
 [waitpoints.md](./waitpoints.md).
+
+`monitor_start` is how a session watches output instead of polling it: each
+batch of new lines the command prints wakes the session. Claude subagents do
+not get the monitor tools. See [monitors.md](./monitors.md).
 
 Schedules are not MCP tools: agents manage them with the `cortex schedule` CLI
 through the `schedule` skill, resolving the project with `cortex_context` and

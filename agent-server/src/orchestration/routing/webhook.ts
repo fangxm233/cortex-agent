@@ -18,6 +18,7 @@ import { getCurrentPlanFilePath } from '../../agent-adapter/claude/event-parser.
 import { handleSubagentWebhook } from '../subagent-webhook.js';
 import { handleTeamWebhook } from '../team-webhook.js';
 import { handleBoardWebhook } from '../board-webhook.js';
+import { handleMonitorWebhook } from '../monitor-webhook.js';
 import { handleBrowserWebhook } from '../browser-webhook.js';
 import { handleBenchmarkSessionWebhook } from '../benchmark-session-webhook.js';
 import { sendAgentFiles } from '../agent-file-send.js';
@@ -396,6 +397,7 @@ const POST_ROUTES: Record<string, RequestHandler> = {
   '/webhook/benchmark-session': replyRoute(handleBenchmarkSessionWebhook),
   '/webhook/signal': handleSignal,
   '/webhook/waitpoint': replyRoute(handleWaitpointOp),
+  '/webhook/monitor': replyRoute((data) => handleMonitorWebhook(data)),
   '/hook/ask-user-question': jsonRoute(handleAskUserQuestion),
   '/hook/exit-plan-mode': jsonRoute(handleExitPlanMode),
 };

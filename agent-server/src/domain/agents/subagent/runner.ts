@@ -28,6 +28,8 @@ const log = createLogger('subagent-runner');
 
 /** Which MCP surface a one-shot child is allowed. `direct` is what an ordinary turn gets. */
 const CHILD_MCP_BUNDLES = ['cortex-core', 'cortex-ext'];
+/** A monitor wakes a session; a one-shot child has none to wake. */
+const CHILD_EXCLUDED_TOOLS = new Set(['monitor_start', 'monitor_stop']);
 
 /** The delegating turn's materialized engine context. */
 export interface SubagentParentContext {
@@ -207,7 +209,8 @@ function claudeChildRequest(request: SubagentRunRequest, config: EngineSelection
 }
 
 function baseClaudeChildRequest(request: SubagentRunRequest, config: EngineSelection): RunRequest {
-  const mcpToolAllowlist = withoutSubagentTools(undefined, CHILD_MCP_BUNDLES);
+  const mcpToolAllowlist = withoutSubagentTools(undefined, CHILD_MCP_BUNDLES)
+    .filter((name) => !CHILD_EXCLUDED_TOOLS.has(name));
   const runId = randomUUID();
   return {
     runId,

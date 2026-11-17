@@ -23,6 +23,7 @@ import { registerCommands } from '@orch/routing/commands/index.js';
 import { buildAuthRequiredLoginAction } from '@orch/routing/commands/login-notice.js';
 import { usageResetNoticeActions } from '@orch/routing/commands/usage-reset.js';
 import { recoverWaitpoints, startWaitpointSweep } from '../orchestration/waitpoint-sweep.js';
+import { startMonitorLoop, stopMonitorsForSessions } from '../orchestration/monitor-service.js';
 import { startCacheKeepWarm } from '../orchestration/cache-keep-warm.js';
 import { startClaudeWindowWarmup } from '../orchestration/claude-window-warmup.js';
 import { projectStore } from '@domain/projects/index.js';
@@ -168,7 +169,10 @@ async function runRetentionSweep(retentionDays: number, signal: AbortSignal): Pr
     registry: sessionStore,
     historyRepo: conversationHistory,
     candidateRepo: retentionCandidateRepo,
-    cancelWaitpoints: (sessionIds) => cancelWaitpointsForSessions(sessionIds),
+    cancelWaitpoints: async (sessionIds) => {
+      await cancelWaitpointsForSessions(sessionIds);
+      await stopMonitorsForSessions(sessionIds);
+    },
     forgetSessions: forgetDeletedSessions,
     liveness: retentionLiveness(),
     paths: sessionFilePaths(),
@@ -661,6 +665,9 @@ installSigtermShutdown(shutdownHandles);
   // Waitpoints: drains the signal spool, ages out expired waitpoints and retries any wake whose
   // delivery failed. Every in-memory fast path dies with the process; this does not.
   startWaitpointSweep();
+  // Monitors: commands running detached since before this boot are read again from where the
+  // previous process stopped.
+  startMonitorLoop();
   startTelemetryService();
   startBuiltinJobs();
 
