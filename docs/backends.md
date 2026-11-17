@@ -181,7 +181,14 @@ assembled per session in `extensions.ts`:
   that also takes an optional `description`, as Claude Code's `Bash` does, so
   the chat can say what a command is for. PI builds and runs the command as
   before, with the session's shell settings; a session without `bash` active
-  gets none.
+  gets none. A result whose text exceeds 30,000 characters stays out of the
+  model's context, as in Claude Code (`bash-output-cap.ts`): the full output
+  goes to `workspace/outputs/<sessionId>/tool-results/<toolCallId>.txt`,
+  which is removed with the session, and the model sees one line naming the
+  size and that path, then the first and last 1KB. When PI has already cut
+  the output to its last 50KB / 2000 lines, the preview points at PI's own
+  full-output file instead. Error results follow the same rule, and the
+  details, structured output and any non-text content are unchanged.
 - **Hook bridge** (`hook-bridge.ts`) — mounts the hook-registry entries that
   target the `pi` backend as native PI event handlers, so Cortex hook scripts
   see PI tool events. See [hooks.md](./hooks.md).

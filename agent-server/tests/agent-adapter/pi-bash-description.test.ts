@@ -42,17 +42,18 @@ function mockPi(active: string[], settings: Record<string, unknown> = {}) {
 test('a session with bash active gets the described bash, built with PI\'s shell settings', async () => {
   const factory = vi.fn(createBashToolDefinition);
   const { pi, registered, start } = mockPi(['read', 'bash'], { shellCommandPrefix: 'set -e', shellPath: '/bin/bash' });
-  installDescribedBash(pi, async () => factory);
+  installDescribedBash(pi, '/outputs', async () => factory);
   await start();
   assert.deepEqual(factory.mock.calls[0], ['/work', { commandPrefix: 'set -e', shellPath: '/bin/bash' }]);
   assert.equal(registered.length, 1);
   assert.ok('description' in registered[0].parameters.properties);
+  assert.notEqual(registered[0].execute, factory.mock.results[0].value.execute);
 });
 
 test('a session without bash active is left without one', async () => {
   const load = vi.fn();
   const { pi, registered, start } = mockPi(['read', 'grep']);
-  installDescribedBash(pi, load);
+  installDescribedBash(pi, '/outputs', load);
   await start();
   assert.equal(load.mock.calls.length, 0);
   assert.equal(registered.length, 0);

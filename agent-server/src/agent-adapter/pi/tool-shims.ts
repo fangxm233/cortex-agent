@@ -26,6 +26,7 @@ import { webFetchTool } from './web-fetch.js';
 import { webSearchTool } from './web-search.js';
 import { allowedToolLabels, hasNativeAgent } from './native-tool-policy.js';
 import { installDescribedBash } from './bash-description.js';
+import { bashOutputDir } from './bash-output-cap.js';
 
 export interface ToolShimHooks {
   /** Receives each event a subagent forwards for the parent's transcript. */
@@ -120,7 +121,7 @@ export function childExtensions(
       name: 'cortex-tool-shims',
       factory: (pi) => installToolShims(pi, env, { openBundledMcpServer }),
     },
-    { name: 'cortex-described-bash', factory: (pi) => installDescribedBash(pi) },
+    { name: 'cortex-described-bash', factory: (pi) => installDescribedBash(pi, bashOutputDir(env)) },
   ];
 }
 

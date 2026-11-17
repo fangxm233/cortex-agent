@@ -10,6 +10,7 @@ import {
 import { installHookBridge } from './hook-bridge.js';
 import { installToolShims } from './tool-shims.js';
 import { installDescribedBash } from './bash-description.js';
+import { bashOutputDir } from './bash-output-cap.js';
 import { createQuotaProbe } from './quota-probe.js';
 import { installImageFirst } from './image-first.js';
 import type { SubagentModelEnvGetter } from '@core/agents/subagent/catalog.js';
@@ -81,7 +82,7 @@ export function createCortexExtensions(
         openBundledMcpServer: hooks.openBundledMcpServer,
       }),
     },
-    { name: 'cortex-described-bash', factory: (pi) => installDescribedBash(pi) },
+    { name: 'cortex-described-bash', factory: (pi) => installDescribedBash(pi, bashOutputDir(request.env)) },
   ];
   if (!request.disableHooks) {
     extensions.push({ name: 'cortex-hook-bridge', factory: (pi) => installHookBridge(pi, request.env) });
