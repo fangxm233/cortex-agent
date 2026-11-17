@@ -14,12 +14,15 @@ export const SUBAGENT_BACKEND_DESCRIPTION =
 
 export const SUBAGENT_DESCRIPTION =
   'Delegate isolated, one-shot work; children cannot delegate. Give self-contained prompts. '
-  + 'Choose one mode: single, parallel, or chain. Supports both backends. '
-  + 'Set clean for work that must not be shaped by Cortex context: the child runs in a fresh '
-  + 'workspace with its brief and the files you list in files, copied to inputs/. Its brief must '
-  + 'stand alone, name those files as inputs/<name>, and include external paths only when the user '
-  + 'explicitly authorizes access, stating the allowed operations. Its result ends with the '
-  + 'workspace path, where it leaves its output.';
+  + 'Use one mode: the single fields, parallel, or chain; both backends. '
+  + 'clean (for work Cortex context must not shape): the child starts in a fresh workspace with '
+  + 'its brief and the files listed, copied to inputs/. The brief must stand alone, name them as '
+  + 'inputs/<name>, and include external paths only when the user explicitly authorizes access, '
+  + 'stating the allowed operations. The result ends with the workspace path holding its output.';
+
+export const SUBAGENT_PARALLEL_DESCRIPTION = 'Tasks to run concurrently, each with the single-mode fields.';
+export const SUBAGENT_CHAIN_DESCRIPTION =
+  'Tasks to run in order, each with the single-mode fields; {previous} inserts the prior output.';
 
 export const SUBAGENT_CLEAN_DESCRIPTION =
   'Run in a fresh workspace without Cortex context. Implied by files.';

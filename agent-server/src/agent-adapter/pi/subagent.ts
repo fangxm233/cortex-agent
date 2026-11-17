@@ -2,7 +2,8 @@ import { Type } from '@sinclair/typebox';
 import type { ExtensionContext, InlineExtension, ToolDefinition } from '@earendil-works/pi-coding-agent';
 import { findRole, loadRoles, type AgentRole } from '@core/agents/roles.js';
 import {
-  MAX_SUBAGENT_TASKS, SUBAGENT_CLEAN_DESCRIPTION, SUBAGENT_DESCRIPTION, SUBAGENT_FILES_DESCRIPTION,
+  MAX_SUBAGENT_TASKS, SUBAGENT_CHAIN_DESCRIPTION, SUBAGENT_CLEAN_DESCRIPTION, SUBAGENT_DESCRIPTION,
+  SUBAGENT_FILES_DESCRIPTION, SUBAGENT_PARALLEL_DESCRIPTION,
   resolveInvocation,
 } from '@core/agents/subagent/schema.js';
 import {
@@ -39,29 +40,34 @@ function taskOptionFields(described: SubagentFieldDescriptions) {
   };
 }
 
+/** A parallel / chain task: the single-mode fields, described once at the top level. */
+const TaskSchema = Type.Object({
+  description: Type.String(),
+  prompt: Type.String(),
+  subagent_type: Type.String(),
+  model: Type.Optional(Type.String()),
+  backend: Type.Optional(Type.Union([Type.Literal('claude'), Type.Literal('pi')])),
+  clean: Type.Optional(Type.Boolean()),
+  files: Type.Optional(Type.Array(Type.String())),
+});
+
 /** The field descriptions track the live catalog, so the schema is built per tool instead of being
  *  frozen at import time. */
 function buildSubagentParameters(described: SubagentFieldDescriptions) {
-  const TaskSchema = Type.Object({
-    description: Type.String({ description: 'Short description of the delegated task.' }),
-    prompt: Type.String({ description: 'Complete task prompt for the subagent.' }),
-    subagent_type: Type.String({ description: described.subagentType }),
-    ...taskOptionFields(described),
-  });
   return Type.Object({
     description: Type.Optional(Type.String({ description: 'Short description for single mode.' })),
     prompt: Type.Optional(Type.String({ description: 'Complete prompt for single mode.' })),
-    subagent_type: Type.Optional(Type.String({ description: described.subagentTypeSingle })),
+    subagent_type: Type.Optional(Type.String({ description: described.subagentType })),
     ...taskOptionFields(described),
     parallel: Type.Optional(Type.Array(TaskSchema, {
       minItems: 1,
       maxItems: MAX_SUBAGENT_TASKS,
-      description: 'Tasks to execute concurrently.',
+      description: SUBAGENT_PARALLEL_DESCRIPTION,
     })),
     chain: Type.Optional(Type.Array(TaskSchema, {
       minItems: 1,
       maxItems: MAX_SUBAGENT_TASKS,
-      description: 'Tasks to execute sequentially; {previous} inserts the prior output.',
+      description: SUBAGENT_CHAIN_DESCRIPTION,
     })),
     run_in_background: Type.Optional(Type.Boolean({
       description: 'Return agent_id immediately; results arrive later. Default: wait for completion.',

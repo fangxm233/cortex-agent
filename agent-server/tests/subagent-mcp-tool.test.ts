@@ -292,3 +292,14 @@ test('a spawn with no MCP at all lists neither the native tool nor its replaceme
   assert.equal(tools.some(t => t.startsWith('mcp__cortex-core__agent')), false);
   assert.equal(tools.includes('Agent'), false);
 });
+
+test('parallel and chain tasks reuse the single-mode fields without repeating their descriptions', () => {
+  const { shape } = registerTools().get('agent')!;
+  for (const mode of ['parallel', 'chain'] as const) {
+    const task = (shape[mode] as any).unwrap().element.shape;
+    for (const [field, schema] of Object.entries(task)) {
+      assert.equal((schema as { description?: string }).description, undefined, `${mode}.${field}`);
+    }
+  }
+  assert.match(shape.subagent_type.description, /^Role name/);
+});

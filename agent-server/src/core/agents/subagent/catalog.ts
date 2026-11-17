@@ -11,7 +11,6 @@ export interface SubagentRoleOption { name: string; summary: string }
 export interface SubagentCatalog { roles?: SubagentRoleOption[]; models?: SubagentModelOption[] }
 export interface SubagentFieldDescriptions {
   subagentType: string;
-  subagentTypeSingle: string;
   model: string;
   backend: string;
   catalog: string;
@@ -48,8 +47,6 @@ const SUBAGENT_MODEL_FIELD_BASES: ModelFieldBases = {
 /** The static strings every field falls back to when its list is absent, so an empty catalog
  *  renders exactly the descriptions the tool shipped with. */
 const STATIC_SUBAGENT_TYPE = 'Role name, such as explore, general-purpose, or plan.';
-const STATIC_SUBAGENT_TYPE_SINGLE =
-  'Role name for single mode, such as explore, general-purpose, or plan.';
 
 /** Render one field's description from the catalog, degrading each field independently. */
 export function describeSubagent(catalog: SubagentCatalog): SubagentFieldDescriptions {
@@ -62,9 +59,6 @@ export function describeSubagent(catalog: SubagentCatalog): SubagentFieldDescrip
   const available = roles.length > 0 ? ` Available here: ${renderRoleList(roles)}.` : '';
   return {
     subagentType: roles.length > 0 ? `Role name.${available}` : STATIC_SUBAGENT_TYPE,
-    subagentTypeSingle: roles.length > 0
-      ? `Role name for single mode.${available}`
-      : STATIC_SUBAGENT_TYPE_SINGLE,
     ...SUBAGENT_MODEL_FIELD_BASES,
     catalog: describeModelCatalog(models),
   };

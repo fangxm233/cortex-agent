@@ -2,7 +2,8 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { requestLoopbackJson } from '@core/loopback-http.js';
 import {
-  MAX_SUBAGENT_TASKS, SUBAGENT_CLEAN_DESCRIPTION, SUBAGENT_DESCRIPTION, SUBAGENT_FILES_DESCRIPTION,
+  MAX_SUBAGENT_TASKS, SUBAGENT_CHAIN_DESCRIPTION, SUBAGENT_CLEAN_DESCRIPTION, SUBAGENT_DESCRIPTION,
+  SUBAGENT_FILES_DESCRIPTION, SUBAGENT_PARALLEL_DESCRIPTION,
 } from '@core/agents/subagent/schema.js';
 import {
   hostModelOptions, describeSubagent, roleOptionsFrom, type SubagentFieldDescriptions,
@@ -41,27 +42,32 @@ function taskOptionFields(described: SubagentFieldDescriptions) {
   };
 }
 
+/** A parallel / chain task: the single-mode fields, described once at the top level. */
+const taskSchema = z.object({
+  description: z.string(),
+  prompt: z.string(),
+  subagent_type: z.string(),
+  model: z.string().optional(),
+  backend: z.enum(['claude', 'pi']).optional(),
+  clean: z.boolean().optional(),
+  files: z.array(z.string()).optional(),
+});
+
 /** Build the agent shape from the host's live catalog. The descriptions name the real roles and
  *  models this sidecar can reach; an empty catalog reproduces the shipped static strings. */
 function buildAgentShape(described: SubagentFieldDescriptions) {
-  const taskSchema = z.object({
-    description: z.string().describe('Short description of the delegated task.'),
-    prompt: z.string().describe('Complete task prompt for the subagent.'),
-    subagent_type: z.string().describe(described.subagentType),
-    ...taskOptionFields(described),
-  });
 
   /** Single mode's fields are all optional here because the three modes are mutually exclusive; the
    *  daemon validates which combination was actually supplied (`resolveInvocation`). */
   return {
     description: z.string().optional().describe('Short description for single mode.'),
     prompt: z.string().optional().describe('Complete prompt for single mode.'),
-    subagent_type: z.string().optional().describe(described.subagentTypeSingle),
+    subagent_type: z.string().optional().describe(described.subagentType),
     ...taskOptionFields(described),
     parallel: z.array(taskSchema).min(1).max(MAX_SUBAGENT_TASKS).optional()
-      .describe('Tasks to execute concurrently.'),
+      .describe(SUBAGENT_PARALLEL_DESCRIPTION),
     chain: z.array(taskSchema).min(1).max(MAX_SUBAGENT_TASKS).optional()
-      .describe('Tasks to execute sequentially; {previous} inserts the prior output.'),
+      .describe(SUBAGENT_CHAIN_DESCRIPTION),
     run_in_background: z.boolean().optional()
       .describe('Return agent_id immediately; results arrive later. Default: wait for completion.'),
   };

@@ -999,3 +999,18 @@ test('on an account, a child on the session\'s provider keeps the account; one o
     harness.cleanup();
   }
 });
+
+test('parallel and chain tasks reuse the single-mode fields without repeating their descriptions', () => {
+  const harness = createHarness();
+  try {
+    const { properties } = harness.tool.parameters;
+    for (const mode of ['parallel', 'chain']) {
+      for (const [field, schema] of Object.entries(properties[mode].items.properties)) {
+        assert.equal((schema as { description?: string }).description, undefined, `${mode}.${field}`);
+      }
+    }
+    assert.match(properties.subagent_type.description, /^Role name/);
+  } finally {
+    harness.cleanup();
+  }
+});
