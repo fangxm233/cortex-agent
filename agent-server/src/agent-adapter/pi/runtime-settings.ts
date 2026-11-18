@@ -50,7 +50,8 @@ export function createRuntimeSettings(sdk: PiSdkModule, cwd: string, agentDir: s
   const settingsManager = sdk.SettingsManager.create(cwd, agentDir, {
     projectTrusted: projectTrusted(sdk, cwd, agentDir),
   });
-  // Cortex does not account for warming usage yet. Preserve pre-upgrade behavior.
+  // Cortex does not account for warming usage yet, so keep warming off; PI itself defaults
+  // to 'idle' (warms between runs) since 1.5.1.
   // Pi 0.87 reads this getter from globalSettings, ignoring applyOverrides(), while
   // setCacheWarmingMode() persists to disk. Override only this runtime instance;
   // the policy also survives settings reloads without changing user configuration.

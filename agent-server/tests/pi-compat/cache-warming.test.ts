@@ -65,7 +65,7 @@ for (const kind of ['main', 'child'] as const) {
     const files = [join(request.agentDir, 'settings.json'), join(request.cwd, '.pi', 'settings.json')];
     const before = files.map((file) => readFileSync(file, 'utf8'));
     const initial = SettingsManager.create(request.cwd, request.agentDir, { projectTrusted: true });
-    expect(initial.getCacheWarmingMode()).toBe(mode ?? 'streaming');
+    expect(initial.getCacheWarmingMode()).toBe(mode ?? 'idle');
     managers.length = 0;
     const handle = await start[kind](request);
     try {
