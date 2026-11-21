@@ -441,13 +441,28 @@ Web 与桌面 App、以及手机上，新对话的输入框里有一枚**干净*
 - 不从工作区或其祖先目录加载任何 `AGENTS.md` 或 `CLAUDE.md`。Claude 运行时不带 `project` 设置源：没有声明 `settingSources` 的执行环境得到 `user,local`，声明了列表的则保留该列表、去掉 `project`。PI 不加载任何上下文文件；
 - 不加载 Cortex 规则，也不运行智能体钩子；
 - 不会收到 `[Session Project]`、`[Session Transcripts]` 或 `[Board]` 块；
+- 远程工具不附带设备上的 `AGENTS.md` 文件（见[远程 AGENTS.md 文件](./cross-machine.md#remote-agentsmd-files)）；
 - 在 Claude 上，系统提示词里没有 git 状态和 git 说明（`includeGitInstructions: false`），所以存放 `$CORTEX_HOME` 的仓库不会把它的分支和最近提交暴露给智能体。
 
-执行环境给它的其余一切照旧：系统提示词与 directive、工具、skill、MCP 工具、用户画像和团队块。系统提示词之后还会附上一段**工作区（Workspace）**说明：智能体默认只在工作区内读写；用户为当前任务明确授权的外部文件或目录也可访问，但须限于授权的路径和操作，外部写入须有写入授权。路径仅出现在任务、报错或配置文件中不代表授权。草稿文件放在工作区的 `tmp/` 里；需要尚未授权的外部路径时，先请求许可。这段文字随包发布为 `defaults/prompts/clean-workspace.md`；你的 `prompts/clean-workspace.md` 会替换它，其中 `{{workspace}}` 代表工作区的绝对路径。
+执行环境给它的其余一切照旧：系统提示词与 directive、工具、skill、MCP 工具、用户画像和团队块。系统提示词之后还会附上一段**工作区（Workspace）**说明：智能体默认只在工作区内读写；用户授权的外部文件或目录——列在对话的允许访问清单里（见下文），或在对话中直接授权——也可访问，但须限于授权的读写权限，外部写入须有写入授权。路径仅出现在任务、报错或配置文件中不代表授权。草稿文件放在工作区的 `tmp/` 里；需要尚未授权的外部路径时，先请求许可。这段文字随包发布为 `defaults/prompts/clean-workspace.md`；你的 `prompts/clean-workspace.md` 会替换它，其中 `{{workspace}}` 代表工作区的绝对路径。
+
+#### 允许访问的路径 {#authorized-paths}
+
+干净对话带一份允许访问清单：工作区之外、智能体可以使用的路径，每条为可写或只读。已连接设备上的路径写作 `<device>:<path>`，用远程工具访问。草稿阶段，**干净**旁边的文件夹胶囊打开这份清单；进行中的干净对话里，清单在工作区路径下方。**添加**打开[路径浏览器](./desktop-app.md#server-paths-in-the-composer)；在干净对话里用 `@` 或 **+** 菜单选中路径时，也会同时把它以可写加入清单。每一条都可以切换为只读或删除。添加时路径必须存在，`~` 展开为该路径所在机器的家目录。
+
+智能体从放在用户消息之前的 `[Authorized Paths]` 块得知这份清单：对话首轮在清单非空时发送，之后清单每次变化，就在下一轮发送，清空时也发送一次。上下文压缩之后，当前清单会再发一次。
+
+```
+[Authorized Paths]
+- /home/alice/orchard (read, write)
+- trainer:/data/nimbus (read only; on device trainer, use the remote_* tools)
+```
+
+工作区说明告诉智能体：最近一个块就是当前清单。修改清单不改动系统提示词，因此不会重启智能体。在 Web UI API 中，清单在创建时由 `sessions.createAndSend` 设置（`allowedPaths`，须同时带 `clean`），之后由 `sessions.setAllowedPaths` 整体替换；非干净对话没有清单。
 
 发到干净对话里的附件会以原名复制进 `inputs/`，智能体拿到的是这些副本的路径。干净模式把 Cortex 上下文挡在会话之外，并要求智能体只访问允许的路径；它不在操作系统层面把智能体关起来。工作区从不删除——保留期清理删掉旧会话时，它的工作区原样保留，因为里面可能有智能体的产出。
 
-子智能体也能以同样的方式干净运行，见[子智能体](./backends.md#subagents)。
+子智能体也能以同样的方式干净运行，干净对话的子智能体还会拿到它的允许访问清单，见[子智能体](./backends.md#subagents)。
 
 ### `pluginDirs` 之外的 skill {#skills-outside-plugindirs}
 

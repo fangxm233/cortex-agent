@@ -253,7 +253,7 @@ agent-server 与 cortex-client 之间的协议是 WebSocket 上的 JSON 消息�
 
 **Hello**（连接后立即发送）。`bundleHash` 标识客户端正在运行的 bundle（按顺序对各 bundle 文件计算 sha256）；服务器把它与期望的 bundle 比较，以决定是否推送更新。`gpuCount` 是客户端自己用 `nvidia-smi` 得到的数量，无法探测时为 `null`；`pid` 是客户端的进程 ID，服务器会为运行在其本机上的客户端记录它：
 ```json
-{ "type": "hello", "device": "trainer", "platform": "linux", "capabilities": ["file-stream", "rg"], "gpuCount": 1, "bundleHash": "cebdfcd6…", "pid": 41822 }
+{ "type": "hello", "device": "trainer", "platform": "linux", "capabilities": ["file-stream", "fs-list", "rg"], "gpuCount": 1, "bundleHash": "cebdfcd6…", "pid": 41822 }
 ```
 
 **Heartbeat**（每 5 秒）：
@@ -278,7 +278,7 @@ agent-server 与 cortex-client 之间的协议是 WebSocket 上的 JSON 消息�
 { "type": "command", "commandId": "cmd-abc123", "action": "bash", "params": { "command": "nvidia-smi", "timeout": 120000 } }
 ```
 
-支持的 action：`bash`、`read`、`write`、`edit`、`glob`、`grep`、`file.stat`。bash 的时间限制以毫秒为单位放在 `params.timeout` 中。服务器为每条命令维护自己的计时器——调用自带限制时用该限制，否则 bash 为 120 秒、文件类 action 为 30 秒——超时仍未收到结果就判定调用失败。
+支持的 action：`bash`、`read`、`write`、`edit`、`glob`、`grep`、`file.stat`、`list`。bash 的时间限制以毫秒为单位放在 `params.timeout` 中。服务器为每条命令维护自己的计时器——调用自带限制时用该限制，否则 bash 为 120 秒、文件类 action 为 30 秒——超时仍未收到结果就判定调用失败。
 
 **Open stream**（端口转发：客户端回连，把一条原始 TCP 连接接到设备上的某个 loopback 端口；参见[端口转发](#port-forwarding)）：
 ```json
@@ -393,9 +393,13 @@ send_file({ device: "trainer", files: [{ file_path: "/home/x/runs/loss.png" }, {
 
 `glob` 按模式查找文件（例如 `**/*.ts`），最多返回 500 个结果，并排除 VCS 目录、`node_modules`、`__pycache__`、`.tox` 和 `.mypy_cache`。`grep` 在可用时使用 `rg`（ripgrep），通过 `head_limit`（默认 250）和 `offset` 分页。未安装 `rg` 时回退到 `grep -rn`，此时会忽略分页、glob、type 和上下文选项。
 
+### list {#list}
+
+`list` 为输入框的[路径浏览器](./desktop-app.md#server-paths-in-the-composer)列出设备上的一个文件夹：输入 `{ path, showHidden? }`，返回 `{ path, parent, entries: [{ name, kind }], truncated }`，`kind` 为 `dir` 或 `file`。它只读名字，不读内容。`~` 和 `~/…` 从设备用户的家目录开始；Windows 盘符路径写成 `D:\work`、`D:/work` 或 `/d/work` 都可以；符号链接按其指向的类型列出；文件夹在前，文件在后；以点开头的名字只在 `showHidden` 时出现；最多返回 500 条（`truncated` 表示还有更多）。能应答 `list` 的客户端会上报 `fs-list` 能力；服务器不浏览没有该能力的设备，并提示该设备的客户端需要下一次[更新](#client-updates)。
+
 ### 远程 AGENTS.md 文件 {#remote-agentsmd-files}
 
-执行 `read`、`write` 和 `edit` 时，客户端还会从目标文件所在位置逐级向上查找，返回沿途找到的 `AGENTS.md` 和 `AGENTS.local.md` 文件（最多 20 级，每个文件最大 200 KB），外加设备上 `~/.cortex/AGENTS.md` 处的那一个。`remote_read`、`remote_write` 和 `remote_edit` 工具会把这些文件逐一加入结果，每个 session 只加一次。这样，放在设备上项目旁的指令也能像本地指令一样到达智能体。
+执行 `read`、`write` 和 `edit` 时，客户端还会从目标文件所在位置逐级向上查找，返回沿途找到的 `AGENTS.md` 和 `AGENTS.local.md` 文件（最多 20 级，每个文件最大 200 KB），外加设备上 `~/.cortex/AGENTS.md` 处的那一个。`remote_read`、`remote_write` 和 `remote_edit` 工具会把这些文件逐一加入结果，每个 session 只加一次。这样，放在设备上项目旁的指令也能像本地指令一样到达智能体。[干净会话](./configuration.md#clean-mode)不会收到这些文件。
 
 ### 端口转发 {#port-forwarding}
 

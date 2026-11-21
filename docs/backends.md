@@ -314,10 +314,19 @@ Listing any implies `clean`, and a path that does not exist rejects the whole
 call before any child starts. Every child of a clean session is clean and works
 in that session's own workspace, its `files` copied into the same `inputs/`. A
 clean child's brief has to stand on its own: it names the given files as
-`inputs/<name>`. It may include external paths only when the user explicitly
-authorizes access, and must state the allowed operations. Its result ends with
-`Workspace: <path>`, the folder where it leaves its output, and its block in the
-transcript is marked clean.
+`inputs/<name>`. Its result ends with `Workspace: <path>`, the folder where it
+leaves its output, and its block in the transcript is marked clean.
+
+**Authorized paths.** `allow` grants a child paths it may use where they are,
+outside its workspace: each entry is `{ path, device?, write? }`, `write`
+defaults to true, a path on the server may be absolute, `~`-relative or relative
+to the parent's working directory, and `device` names a connected device for a
+path the child reaches with the remote tools. The agent is asked to pass only
+paths the user authorized. Every child of a clean session also gets that
+session's [authorized paths](./configuration.md#authorized-paths), read when
+the call is made; a path both name keeps the session's access. A child with any
+granted paths receives them as an `[Authorized Paths]` block ahead of its task.
+A child that is not clean is told the same list, which then only informs it.
 
 **What the parent sees.** A child's tool calls, results, and text are streamed
 into the parent's live transcript attributed to the subagent, and its token

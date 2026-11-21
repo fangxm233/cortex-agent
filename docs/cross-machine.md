@@ -384,7 +384,7 @@ update. `gpuCount` is the client's own `nvidia-smi` count, or `null` when it
 cannot probe, and `pid` is the client's process id, which the server records
 for a client on its own machine:
 ```json
-{ "type": "hello", "device": "trainer", "platform": "linux", "capabilities": ["file-stream", "rg"], "gpuCount": 1, "bundleHash": "cebdfcd6…", "pid": 41822 }
+{ "type": "hello", "device": "trainer", "platform": "linux", "capabilities": ["file-stream", "fs-list", "rg"], "gpuCount": 1, "bundleHash": "cebdfcd6…", "pid": 41822 }
 ```
 
 **Heartbeat** (every 5 seconds):
@@ -410,7 +410,7 @@ when `success` is false):
 { "type": "command", "commandId": "cmd-abc123", "action": "bash", "params": { "command": "nvidia-smi", "timeout": 120000 } }
 ```
 
-Supported actions: `bash`, `read`, `write`, `edit`, `glob`, `grep`, `file.stat`.
+Supported actions: `bash`, `read`, `write`, `edit`, `glob`, `grep`, `file.stat`, `list`.
 A bash time limit travels in `params.timeout` in milliseconds. The server
 keeps its own timer for every command — the call's own limit when it sets one,
 otherwise 120 seconds for bash and 30 seconds for file actions — and fails the
@@ -624,6 +624,20 @@ excluding VCS directories, `node_modules`, `__pycache__`, `.tox` and
 back to `grep -rn`, which ignores the pagination, glob, type and context
 options.
 
+### list
+
+`list` answers the composer's [path browser](./desktop-app.md#server-paths-in-the-composer)
+for one folder on the device: `{ path, showHidden? }` in, and
+`{ path, parent, entries: [{ name, kind }], truncated }` out, where `kind` is
+`dir` or `file`. It reads names only, never contents. `~` and `~/…` start at
+the device user's home, Windows drive paths work in any of `D:\work`,
+`D:/work` and `/d/work`, a symlink is listed as the kind it points at, folders
+come before files, names starting with a dot appear only with `showHidden`, and
+at most 500 entries are returned (`truncated` says when more exist). A client
+that answers `list` announces the `fs-list` capability; the server refuses to
+browse a device without it, with a message saying the device's client needs its
+next [update](#client-updates).
+
 ### Remote AGENTS.md files
 
 On `read`, `write` and `edit`, the client also walks up from the target file
@@ -631,7 +645,8 @@ and returns the `AGENTS.md` and `AGENTS.local.md` files it finds (up to 20
 levels, each up to 200 KB), plus the one at the device's `~/.cortex/AGENTS.md`.
 The `remote_read`, `remote_write` and `remote_edit` tools add each of them to
 their result once per session, so instructions that live next to a project on
-a device reach the agent the same way local ones do.
+a device reach the agent the same way local ones do. A
+[clean session](./configuration.md#clean-mode) gets none of them.
 
 ### Port forwarding
 
