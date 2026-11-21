@@ -4,6 +4,7 @@ import { parseMcpToolAllowlist, MCP_TOOL_ALLOWLIST_ENV } from '@core/mcp-tool-ga
 import { decodeHandedModels, decodeSubagentModels, type SubagentModelOption } from '@core/agents/subagent/catalog.js';
 import { requestLoopbackJson } from '@core/loopback-http.js';
 import { mainPortUrl } from '@core/main-port.js';
+import { CLEAN_RUN_ENV } from '@core/workspace.js';
 
 /**
  * Everything a Cortex MCP tool needs to know about the session it serves.
@@ -36,6 +37,8 @@ export interface CortexToolContext {
   slackBotToken: string | null;
   /** Parsed tool gate: null ⇒ every selected tool registers (fail-open, see mcp-tool-gate). */
   toolAllowlist: ReadonlySet<string> | null;
+  /** The session runs in clean mode: tools add no Cortex context (no remote AGENTS.md chain). */
+  clean?: boolean;
 }
 
 function optional(value: string | undefined): string | null {
@@ -75,6 +78,7 @@ export function toolContextFromEnv(env: NodeJS.ProcessEnv = process.env): Cortex
     webhookToken: env.CORTEX_WEBHOOK_TOKEN || '',
     slackBotToken: optional(env.SLACK_BOT_TOKEN),
     toolAllowlist: parseMcpToolAllowlist(env[MCP_TOOL_ALLOWLIST_ENV]),
+    clean: env[CLEAN_RUN_ENV] === '1',
   };
 }
 

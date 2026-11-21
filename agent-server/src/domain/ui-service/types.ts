@@ -1942,6 +1942,8 @@ export interface UiServiceDeps {
     /** Atomic metadata-only writes. */
     setStarred(sessionId: string, starred: boolean): Promise<Session | null>;
     rename(sessionId: string, label: string): Promise<Session | null>;
+    /** Replace a clean session's authorized paths (`sessions.setAllowedPaths`). */
+    setAllowedPaths(sessionId: string, allowedPaths: AllowedPath[]): Promise<Session | null>;
   };
   /** Capability hint for sessions.list; execution revalidates inside orchestration. */
   supportsSessionCompaction: (session: Pick<Session, 'backend'>) => boolean;
@@ -2026,6 +2028,7 @@ export interface UiServiceDeps {
    */
   createDirectSession: (opts: {
     projectId: string; sessionId?: string; agentName?: string | null; selection?: EngineSelection; clean?: boolean;
+    allowedPaths?: AllowedPath[];
   }) => Promise<{ sessionId: string; channel: string }>;
   /**
    * Convert a scheduled run's session into a normal direct web session before a reply is sent
@@ -2126,6 +2129,18 @@ export interface UiServiceDeps {
      * The command is built server-side — callers never forward user input into it.
      */
     probeMachine(device: string, command: string, timeoutMs: number): Promise<string>;
+    /**
+     * List one directory on a connected device through its client (`fs.list`). Rejects with a
+     * coded, localized error when the device is offline, its client predates the path picker, or
+     * the path cannot be listed.
+     */
+    listDirectory(device: string, params: { path: string; showHidden?: boolean }): Promise<Omit<FsListing, 'device'>>;
+  };
+  /** The path picker's shared recent list. Optional — defaults to `data/ui/recent-paths.json`;
+   *  tests inject a temp-file repo. */
+  recentPaths?: {
+    list(): Promise<RecentPath[]>;
+    touch(entry: { device?: string; path: string; kind: FsEntryKind }): Promise<RecentPath[]>;
   };
   bus: EventBus;
   adapter: PlatformAdapter;

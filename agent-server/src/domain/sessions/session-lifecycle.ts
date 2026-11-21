@@ -8,6 +8,7 @@ import type { EngineSelection } from '@domain/agents/engine-selection.js';
 import type { SessionOrigin } from '@store/session-registry-repo.js';
 import { shortSessionId } from '@core/short-session-id.js';
 import { createWorkspace } from '@core/workspace.js';
+import type { AllowedPath } from '@core/types/allowed-path.js';
 
 export interface SessionRegistryWriter {
   registerSession(opts: {
@@ -17,7 +18,7 @@ export interface SessionRegistryWriter {
     boardId?: string | null;
     teamLeadId?: string | null; workerName?: string | null; workerBrief?: string | null;
     scheduleId?: string | null;
-    clean?: boolean; workspaceDir?: string | null;
+    clean?: boolean; workspaceDir?: string | null; allowedPaths?: AllowedPath[];
   }): Promise<void>;
 }
 
@@ -38,6 +39,8 @@ export interface RegisterSessionRecordOpts {
   scheduleId?: string | null;
   clean?: boolean;
   workspaceDir?: string | null;
+  /** A clean session's authorized paths, already checked. */
+  allowedPaths?: AllowedPath[];
 }
 
 /** Register a session by its stable ID, freezing the engine choice for future resumes. */
@@ -53,8 +56,16 @@ export async function registerSessionRecord(store: SessionRegistryWriter, opts: 
       ? { teamLeadId: opts.teamLeadId, workerName: opts.workerName ?? null, workerBrief: opts.workerBrief ?? null }
       : {}),
     ...(scheduled ? { scheduleId: opts.scheduleId } : {}),
-    ...(opts.clean ? { clean: true, workspaceDir: opts.workspaceDir ?? null } : {}),
+    ...(opts.clean ? cleanFields(opts) : {}),
   });
+}
+
+function cleanFields(opts: RegisterSessionRecordOpts): { clean: true; workspaceDir: string | null; allowedPaths?: AllowedPath[] } {
+  return {
+    clean: true,
+    workspaceDir: opts.workspaceDir ?? null,
+    ...(opts.allowedPaths?.length ? { allowedPaths: opts.allowedPaths } : {}),
+  };
 }
 
 export interface CreateDirectSessionDeps {
@@ -73,6 +84,8 @@ interface CreateDirectSessionOpts {
   label?: string | null; scheduleId?: string | null;
   /** Clean mode: run the session in its own workspace without Cortex context. */
   clean?: boolean;
+  /** Paths outside the workspace a clean session may use, already checked. */
+  allowedPaths?: AllowedPath[];
 }
 
 /** A draft's explicit selection goes through the picker rule before the channel is bound. */

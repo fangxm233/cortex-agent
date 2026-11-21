@@ -89,3 +89,41 @@ test('a call to an offline device reports the devices that are online', async ()
   assert.equal(result.isError, true);
   assert.equal(result.content[0].text, 'remote_bash error: Device "laptop" is not online. Online devices: lab2, lab-ksu');
 });
+
+test('the tool that lists devices also says how a path on a device is written', () => {
+  const tools = captureRemoteTools();
+  const owner = tools.get('remote_bash')![1] as string;
+  assert.match(owner, /`<device>:<path>` refers to a path on that device\./);
+  assert.doesNotMatch(tools.get('remote_read')![1] as string, /<device>:<path>/);
+});
+
+test('in a clean session remote_read leaves out the device AGENTS.md chain', async () => {
+  const read = (clean: boolean, file: string) => {
+    const tools = new Map<string, any[]>();
+    const scoped = toolContextFromEnv({
+      CORTEX_UI_PORT: '4321', CORTEX_WEBHOOK_TOKEN: 'unit-token', CORTEX_SESSION_ID: `remote-md-${clean}`,
+      ...(clean ? { CORTEX_CLEAN: '1' } : {}),
+    });
+    assert.equal(scoped.clean, clean);
+    registerRemoteOpsTools({ tool: (...args: any[]) => tools.set(args[0], args) } as any, scoped);
+    return tools.get('remote_read')!.at(-1)({ device: 'atlas', file_path: file }, {});
+  };
+  const reply = (dir: string) => ({
+    status: 200,
+    body: {
+      success: true,
+      data: {
+        content: '1\thello',
+        cortexMDs: [{ path: `${dir}/AGENTS.md`, content: 'ATLAS RULES', mtimeMs: Date.now() }],
+      },
+    },
+  });
+
+  requestMock.mockResolvedValueOnce(reply('/srv/clean-dir'));
+  const clean = await read(true, '/srv/clean-dir/a.txt');
+  assert.ok(!JSON.stringify(clean.content).includes('ATLAS RULES'));
+
+  requestMock.mockResolvedValueOnce(reply('/srv/plain-dir'));
+  const plain = await read(false, '/srv/plain-dir/a.txt');
+  assert.ok(JSON.stringify(plain.content).includes('ATLAS RULES'));
+});

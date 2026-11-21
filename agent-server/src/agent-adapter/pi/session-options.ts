@@ -2,6 +2,7 @@ import { resolveMcpComposition } from '../types.js';
 import type { CortexContextEnv, EngineSpec, McpComposition, McpServerConfig } from '../types.js';
 import { fromCanonical } from '@core/tool-names.js';
 import { MCP_TOOL_ALLOWLIST_ENV } from '@core/mcp-tool-gate.js';
+import { CLEAN_RUN_ENV } from '@core/workspace.js';
 
 export const PI_MCP_COMPOSITION_ENV = 'CORTEX_PI_MCP_COMPOSITION';
 export const PI_INTERACTION_BRIDGE_ENV = 'CORTEX_PI_INTERACTION_BRIDGE';
@@ -53,7 +54,7 @@ const RESET_CONTEXT_KEYS = [
   'CORTEX_WEBHOOK_BENCHMARK_ONLY',
   'CORTEX_PI_ALLOWED_TOOLS', 'CORTEX_PI_SUBAGENT',
   PI_MCP_COMPOSITION_ENV, PI_INTERACTION_BRIDGE_ENV, PI_TEAM_LEAD_ENV, PI_TEAM_WORKER_ENV,
-  PI_CLEAN_WORKSPACE_ENV, PI_HOME_AGENT_DIR_ENV, MCP_TOOL_ALLOWLIST_ENV,
+  PI_CLEAN_WORKSPACE_ENV, PI_HOME_AGENT_DIR_ENV, MCP_TOOL_ALLOWLIST_ENV, CLEAN_RUN_ENV,
 ] as const;
 
 function setOptional(env: NodeJS.ProcessEnv, key: string, value: unknown): void {
@@ -71,6 +72,7 @@ function applyContext(env: NodeJS.ProcessEnv, options: PIEnvOptions): void {
   setOptional(env, 'CORTEX_SCHEDULE_TASK_ID', options.scheduleTaskId);
   setOptional(env, 'CORTEX_PROJECT', context?.project);
   setOptional(env, 'CORTEX_EXECUTION_ID', context?.executionId);
+  setOptional(env, CLEAN_RUN_ENV, context?.clean ? '1' : null);
 }
 
 /**

@@ -10,6 +10,9 @@ import { resolveAvailablePath, sanitizeDisplayFilename } from './workspace-filen
 /** Where a workspace's given files live, relative to the workspace. */
 export const WORKSPACE_INPUTS_DIR = 'inputs';
 
+/** Set to `1` in a clean run's environment, so the Cortex tools it calls know to stay clean too. */
+export const CLEAN_RUN_ENV = 'CORTEX_CLEAN';
+
 /** The workspace prompt file; a file of the same name under PROMPTS_DIR replaces the shipped one. */
 export const WORKSPACE_PROMPT_FILE = 'clean-workspace.md';
 

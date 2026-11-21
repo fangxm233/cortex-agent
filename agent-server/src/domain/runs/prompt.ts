@@ -2,6 +2,7 @@ import { renderPromptTemplate, promptSystemVars, resolveSystemVars } from '@core
 import { loadCortexRules } from '../memory/rules-loader.js';
 import { loadUserContext } from '../memory/user-context.js';
 import type { BoardPromptContext } from '../boards/board-context.js';
+import { authorizedPathsBlock, type AllowedPath } from '@core/allowed-paths.js';
 
 // --- System prompt ---
 
@@ -60,6 +61,8 @@ export interface UserPromptOptions {
   team?: { roster: string[]; unread?: string } | null;
   /** Team mode, worker side: its own name and its lead's title. */
   worker?: { name: string; lead: string } | null;
+  /** A clean session's authorized paths, sent on the turns its list changes. */
+  authorizedPaths?: readonly AllowedPath[] | null;
   /** True when the engine session already received the prefix blocks on an earlier turn. Every
    *  prefix is then dropped: a resumed session still has them in its history, so re-sending them
    *  burns tokens and can contradict what the model was already told. */
@@ -71,7 +74,7 @@ export interface UserPromptOptions {
  * the ambient blocks the session needs in front of it.
  *
  * Prefix order is fixed — user profile, agent directive, session project, transcript location,
- * board, team or worker — and every block is optional. A caller that passes none gets the
+ * board, team or worker, authorized paths — and every block is optional. A caller that passes none gets the
  * rendered template alone, trimmed.
  */
 export function composeUserPrompt(
@@ -93,6 +96,7 @@ function ambientPrefixes(spec: UserPromptSpec, opts: UserPromptOptions): string[
     opts.board ? buildBoardBlock(opts.board) : null,
     opts.team ? buildTeamBlock(opts.team.roster, opts.team.unread) : null,
     opts.worker ? buildWorkerBlock(opts.worker) : null,
+    opts.authorizedPaths ? authorizedPathsBlock(opts.authorizedPaths) : null,
   ].filter((block): block is string => !!block);
 }
 

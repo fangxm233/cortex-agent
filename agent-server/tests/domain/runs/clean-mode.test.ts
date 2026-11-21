@@ -67,17 +67,26 @@ test('the Claude launch of a clean spec drops the project setting source and git
   assert.equal('includeGitInstructions' in settingsOf(plain.args), false);
 });
 
+test('a clean run marks its environment so its Cortex tools stay clean; an ordinary one does not', () => {
+  const clean = claudeProcessLaunch(launchFromSpec(buildEngineSpec(cleanRequest(), attemptFixture())));
+  assert.equal(clean.env.CORTEX_CLEAN, '1');
+  const plain = claudeProcessLaunch(launchFromSpec(buildEngineSpec(runRequestFixture({ channel: 'web:clean' }), attemptFixture())));
+  assert.equal(plain.env.CORTEX_CLEAN, undefined);
+});
+
 test('the PI request of a clean spec loads no context files and names its workspace for children', () => {
   const spec = buildEngineSpec(cleanRequest(), attemptFixture({ backend: 'pi', provider: 'deepseek', model: 'flash', connection: null }));
   const inputs = { agentDir: '/srv/pi', sessionDir: '/srv/pi/sessions', sessionPath: null, cwd: WORKSPACE, streamDeltas: false };
   const request = buildSessionRequest(spec, inputs);
   assert.equal(request.noContextFiles, true);
   assert.equal(request.env[PI_CLEAN_WORKSPACE_ENV], WORKSPACE);
+  assert.equal(request.env.CORTEX_CLEAN, '1');
 
   const plain = buildSessionRequest(buildEngineSpec(runRequestFixture({ channel: 'web:clean' }), attemptFixture({ backend: 'pi', provider: 'deepseek', model: 'flash', connection: null })), {
     ...inputs, cwd: path.dirname(WORKSPACE),
   });
   assert.equal('noContextFiles' in plain, false);
   assert.equal(plain.env[PI_CLEAN_WORKSPACE_ENV], undefined);
+  assert.equal(plain.env.CORTEX_CLEAN, undefined);
   assert.notEqual(sessionIdentity(request), sessionIdentity(plain));
 });

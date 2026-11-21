@@ -90,3 +90,49 @@ test('a clean session\'s attachments are copied into inputs/ and given from ther
   assert.ok(backendPrompt.includes(copied));
   assert.ok(!backendPrompt.includes(WORKSPACE_DIR));
 });
+
+async function turn(sessionId: string, backendSessionId: string | null): Promise<string> {
+  const session = (await sessionStore.getById(sessionId))!;
+  const { request } = await prepareConversationRequest({
+    ids: { sessionId, backendSessionId, projectId: 'orchard' },
+    channel: session.channel, session, userMessage: 'hello',
+  });
+  return request.prompt.text;
+}
+
+test('a clean session gets [Authorized Paths] on its first turn and again only when the list changes', async () => {
+  const workspace = createWorkspace('clean-ap');
+  await register('clean-ap', {
+    clean: true, workspaceDir: workspace,
+    allowedPaths: [{ path: '/srv/orchard', write: true }, { device: 'atlas', path: '/data/nimbus', write: false }],
+  });
+  const first = await turn('clean-ap', null);
+  assert.ok(first.includes([
+    '[Authorized Paths]',
+    '- /srv/orchard (read, write)',
+    '- atlas:/data/nimbus (read only; on device atlas, use the remote_* tools)',
+  ].join('\n')));
+  assert.ok(first.indexOf('[Authorized Paths]') < first.lastIndexOf('hello'), 'the block comes before the message');
+
+  assert.ok(!(await turn('clean-ap', 'backend-1')).includes('[Authorized Paths]'), 'an unchanged list is not repeated');
+
+  await sessionStore.setAllowedPaths('clean-ap', [{ path: '/srv/orchard', write: false }]);
+  const changed = await turn('clean-ap', 'backend-1');
+  assert.ok(changed.includes('[Authorized Paths]\n- /srv/orchard (read only)\n'));
+  assert.ok(!changed.includes('atlas:'));
+  assert.ok(!(await turn('clean-ap', 'backend-1')).includes('[Authorized Paths]'));
+
+  await sessionStore.setAllowedPaths('clean-ap', []);
+  assert.ok((await turn('clean-ap', 'backend-1')).includes('[Authorized Paths]\n- (none)'), 'emptying the list is said once');
+  assert.ok(!(await turn('clean-ap', 'backend-1')).includes('[Authorized Paths]'));
+});
+
+test('a clean session with no authorized paths gets no block, and compaction brings a list back', async () => {
+  const workspace = createWorkspace('clean-ap2');
+  await register('clean-ap2', { clean: true, workspaceDir: workspace });
+  assert.ok(!(await turn('clean-ap2', null)).includes('[Authorized Paths]'));
+  await sessionStore.setAllowedPaths('clean-ap2', [{ path: '/srv/orchard', write: true }]);
+  assert.ok((await turn('clean-ap2', 'backend-2')).includes('- /srv/orchard (read, write)'));
+  await sessionStore.clearAllowedPathsBlockDelivery('clean-ap2');
+  assert.ok((await turn('clean-ap2', 'backend-2')).includes('- /srv/orchard (read, write)'), 'compaction dropped the delivered copy');
+});

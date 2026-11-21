@@ -40,6 +40,7 @@ import { rewindWebSession } from '../orchestration/session-rewind.js';
 import { createSessionDeletion } from '@orch/session-deletion.js';
 import { snapshotInlineMedia } from '@orch/inline-media.js';
 import { moveDraftAttachments } from './draft-attachments.js';
+import { listRemoteDirectory } from '@domain/remote/device-list.js';
 import { buildStatsService } from './stats-wiring.js';
 
 export interface UiServiceWiring {
@@ -94,6 +95,8 @@ function clientRegistryDep(): UiServiceDeps['clientRegistry'] {
       const result = await sendCommand(device, { action: 'bash', params: { command }, timeout });
       return typeof result?.stdout === 'string' ? result.stdout : '';
     },
+    // Path picker: one directory on the device, through its client's `list` action.
+    listDirectory: (device, params) => listRemoteDirectory(device, params),
   };
 }
 

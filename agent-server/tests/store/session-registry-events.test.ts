@@ -131,6 +131,35 @@ test('board fields written as patches survive a replay', async () => {
   assert.equal((await new SessionRegistryRepo(filePath).getById('sess-bd'))?.boardBlockFor, null);
 });
 
+test('allowed paths and their delivery marker survive a replay', async () => {
+  const filePath = nextPath();
+  const repo = new SessionRegistryRepo(filePath);
+  await repo.registerSession(registerOpts('sess-ap', {
+    clean: true, workspaceDir: '/ws/sess-ap', allowedPaths: [{ path: '/srv/orchard', write: true }],
+  }));
+  await repo.setAllowedPaths('sess-ap', [
+    { path: '/srv/orchard', write: false }, { device: 'atlas', path: '/data/nimbus', write: true },
+  ]);
+  await repo.markAllowedPathsBlockDelivered('sess-ap', 'key-1');
+  assert.deepEqual(rawLines(filePath).map(line => JSON.parse(line).op), ['put', 'patch', 'patch']);
+
+  const reopened = new SessionRegistryRepo(filePath);
+  const record = await reopened.getById('sess-ap');
+  assert.deepEqual(record?.allowedPaths, [
+    { path: '/srv/orchard', write: false }, { device: 'atlas', path: '/data/nimbus', write: true },
+  ]);
+  assert.equal(record?.allowedPathsBlockFor, 'key-1');
+
+  await reopened.clearAllowedPathsBlockDelivery('sess-ap');
+  assert.equal((await new SessionRegistryRepo(filePath).getById('sess-ap'))?.allowedPathsBlockFor, null);
+});
+
+test('a session that is not clean is registered without allowed paths', async () => {
+  const repo = new SessionRegistryRepo(nextPath());
+  await repo.registerSession(registerOpts('sess-plain', { allowedPaths: [{ path: '/srv', write: true }] }));
+  assert.equal((await repo.getById('sess-plain'))?.allowedPaths, undefined);
+});
+
 test('a journal written before boards replays: legacy commission keys map onto board fields', async () => {
   const filePath = nextPath();
   const record = (id: string, extra: Record<string, unknown> = {}) => ({

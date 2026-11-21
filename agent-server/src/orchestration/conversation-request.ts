@@ -16,6 +16,7 @@ import { loadBoardPromptContext, type BoardPromptContext } from '@domain/boards/
 import { sessionStore, type Session } from '@store/session-registry-repo.js';
 import { CONVERSATION_HISTORY_DIR } from '@store/conversation-history-repo.js';
 import { cleanWorkspaceOf, copyIntoInputs } from '@core/workspace.js';
+import { allowedPathsKey, allowedPathsToDeliver, type AllowedPath } from '@core/allowed-paths.js';
 import { cleanRunPolicy } from '@domain/runs/clean-mode.js';
 import { isTeamLead, isTeamWorker } from '@domain/sessions/team.js';
 import { describeTeam, inactiveLine, rosterLine, type WorkerView } from './team-state.js';
@@ -215,6 +216,41 @@ export async function resolveConversationBoard(
   }
 }
 
+type AllowedPathsSessionFields = Pick<
+  Session, 'sessionId' | 'clean' | 'workspaceDir' | 'allowedPaths' | 'allowedPathsBlockFor'
+>;
+
+/**
+ * The `[Authorized Paths]` list this turn owes a clean session, or null when nothing is owed.
+ *
+ * Same delivery-marker technique as the board block: the marker records which list the backend
+ * history holds, so a list changed between turns goes out on the next one — once even when it has
+ * become empty — and an unchanged list is not repeated. A fresh conversation gets the list when it
+ * has one. The marker always ends up naming the current list. Best-effort: a failure injects
+ * nothing rather than failing the turn.
+ */
+export async function resolveConversationAllowedPaths(
+  session: AllowedPathsSessionFields | null,
+  args: { isFreshSession?: boolean },
+  deps: { markDelivered?: (sessionId: string, key: string | null) => Promise<unknown> } = {},
+): Promise<AllowedPath[] | null> {
+  try {
+    if (!session || cleanWorkspaceOf(session) === null) return null;
+    const list = session.allowedPaths ?? [];
+    const delivered = session.allowedPathsBlockFor ?? null;
+    const owed = allowedPathsToDeliver(list, delivered, !!args.isFreshSession);
+    const key = allowedPathsKey(list);
+    if (key !== delivered) {
+      const mark = deps.markDelivered
+        ?? ((id: string, value: string | null) => sessionStore.markAllowedPathsBlockDelivered(id, value));
+      await mark(session.sessionId, key);
+    }
+    return owed;
+  } catch {
+    return null;
+  }
+}
+
 type TeamSessionFields = Pick<Session, 'sessionId' | 'teamLeadId' | 'workerName'>;
 
 interface TeamBlockDeps {
@@ -287,6 +323,8 @@ async function composeConversationPrompt(
     board: clean ? null : await resolveConversationBoard(opts.session, { isFreshSession }),
     // Team mode: the lead's roster every turn while it has workers, a worker's orientation once.
     ...(await resolveConversationTeam(opts.session, { teamLead: state.teamLead, isFreshSession })),
+    // A clean session's authorized paths, on the turns the list changes.
+    authorizedPaths: await resolveConversationAllowedPaths(opts.session, { isFreshSession }),
   });
   // The backend composes the real prompt from `prompt.text` + `prompt.attachments`, so a download
   // failure has to ride the TEXT to reach the model — `backendPrompt` is the debug echo.
