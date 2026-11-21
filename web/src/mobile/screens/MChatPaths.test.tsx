@@ -147,7 +147,7 @@ describe('mobile composer entry points', () => {
     mount(<ComposerTools selection={selection} view={view} clean={{ on: true, disabled: false, onToggle: vi.fn() }} allowed={{ count: 0, onOpen }} />);
     const chips = renderer.root.findAll((node) => node.type === 'button' && node.props['data-chip'] !== undefined);
     expect(chips.map((node) => node.props['data-chip'])).toEqual(['clean', 'allowed-paths', 'selection']);
-    expect(chips[1].props['aria-label']).toBe('Allowed folders · 0');
+    expect(chips[1].props['aria-label']).toBe('Allowed paths · 0');
     act(() => chips[1].props.onClick());
     expect(onOpen).toHaveBeenCalled();
   });

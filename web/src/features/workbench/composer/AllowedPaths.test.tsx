@@ -73,7 +73,7 @@ describe('AllowedPathsChip', () => {
     expect(renderer.root.findByType(RadixPopover.Root).props.open).toBe(false);
     act(() => renderer.update(<LangProvider><AllowedPathsChip control={control({ paths: [{ path: '/a', write: true }] })} /></LangProvider>));
     expect(chip().findAllByType('span').at(-1)!.props.children).toBe(1);
-    expect(chip().props['aria-label']).toBe('Allowed folders · 1');
+    expect(chip().props['aria-label']).toBe('Allowed paths · 1');
   });
 
   it('is inert while the session is created', () => {
