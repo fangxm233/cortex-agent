@@ -16,9 +16,10 @@ export const SUBAGENT_DESCRIPTION =
   'Delegate isolated, one-shot work; children cannot delegate. Give self-contained prompts. '
   + 'Use one mode: the single fields, parallel, or chain; both backends. '
   + 'clean (for work Cortex context must not shape): the child starts in a fresh workspace with '
-  + 'its brief and the files listed, copied to inputs/. The brief must stand alone, name them as '
-  + 'inputs/<name>, and include external paths only when the user explicitly authorizes access, '
-  + 'stating the allowed operations. The result ends with the workspace path holding its output.';
+  + 'its brief and the files listed, copied to inputs/. The brief must stand alone and name them '
+  + 'as inputs/<name>. To let the child use paths outside its workspace, list them in allow — only '
+  + 'paths the user authorized; children of a clean session also get its authorized paths. '
+  + 'The result ends with the workspace path holding its output.';
 
 export const SUBAGENT_PARALLEL_DESCRIPTION = 'Tasks to run concurrently, each with the single-mode fields.';
 export const SUBAGENT_CHAIN_DESCRIPTION =
@@ -29,6 +30,10 @@ export const SUBAGENT_CLEAN_DESCRIPTION =
 
 export const SUBAGENT_FILES_DESCRIPTION =
   'Files or directories (absolute or ~ paths) copied into the workspace inputs/. Implies clean.';
+
+export const SUBAGENT_ALLOW_DESCRIPTION =
+  'Paths the user authorized that the child may use in place: path (absolute or ~), device for a '
+  + 'path on a connected device, write (default true; false for read only).';
 
 const TASK_KEYS = ['description', 'prompt', 'subagent_type'] as const;
 
@@ -53,10 +58,20 @@ function validateCleanFields(task: SubagentTask): void {
     throw new Error('Agent task clean must be a boolean.');
   }
   const files = task.files as unknown;
-  if (files === undefined) return;
-  if (!Array.isArray(files) || files.some((file) => typeof file !== 'string' || file.trim() === '')) {
+  if (files !== undefined && (!Array.isArray(files) || files.some((file) => typeof file !== 'string' || file.trim() === ''))) {
     throw new Error('Agent task files must be a list of non-empty paths.');
   }
+  const allow = task.allow as unknown;
+  if (allow !== undefined && (!Array.isArray(allow) || !allow.every(isAllowEntry))) {
+    throw new Error('Agent task allow must be a list of { path, device?, write? } with a non-empty path.');
+  }
+}
+
+function isAllowEntry(value: unknown): boolean {
+  const entry = value as Record<string, unknown> | null;
+  if (!entry || typeof entry !== 'object' || typeof entry.path !== 'string' || entry.path.trim() === '') return false;
+  const deviceOk = entry.device === undefined || (typeof entry.device === 'string' && entry.device.trim() !== '');
+  return deviceOk && (entry.write === undefined || typeof entry.write === 'boolean');
 }
 
 function checkedInvocation(mode: SubagentMode, tasks: SubagentTask[]): Invocation {

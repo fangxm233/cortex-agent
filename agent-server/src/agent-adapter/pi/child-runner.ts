@@ -11,6 +11,7 @@ import { messageEndMessage, textFromMessage } from './child-events.js';
 import { withoutUnseenImages } from './event-parser.js';
 import { PI_INTERACTION_BRIDGE_ENV, PI_TEAM_LEAD_ENV, PI_TEAM_WORKER_ENV } from './session-options.js';
 import { CLEAN_RUN_ENV, workspacePrompt } from '@core/workspace.js';
+import { childPrompt } from '@core/agents/subagent/workspace.js';
 
 export interface PiChildRequest {
   task: SubagentTask;
@@ -100,7 +101,7 @@ async function collectChild(
   const onAbort = (): void => { void handle.session.abort().catch(() => undefined); };
   signal?.addEventListener('abort', onAbort, { once: true });
   try {
-    await handle.session.prompt(`Task: ${task.prompt}`);
+    await handle.session.prompt(childPrompt(task));
   } finally {
     signal?.removeEventListener('abort', onAbort);
     unsubscribe();

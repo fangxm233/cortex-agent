@@ -79,6 +79,7 @@ export function createCortexExtensions(
         startBackgroundSubagent: hooks.subagent?.startBackgroundSubagent,
         stopBackgroundSubagent: hooks.subagent?.stopBackgroundSubagent,
         checkDelegatedModel: hooks.subagent?.checkDelegatedModel,
+        sessionAllowedPaths: hooks.subagent?.sessionAllowedPaths,
         openBundledMcpServer: hooks.openBundledMcpServer,
       }),
     },

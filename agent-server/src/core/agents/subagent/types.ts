@@ -46,6 +46,17 @@ export interface SubagentTask {
   clean?: boolean;
   /** Files or directories copied into the child's workspace `inputs/` before it starts. */
   files?: string[];
+  /** Paths outside its workspace the child may use. `write` defaults to true; once the task is
+   *  prepared every entry has it, and a clean parent's own list is merged in. */
+  allow?: SubagentAllow[];
+}
+
+/** One path granted to a child, as the delegating agent names it. */
+export interface SubagentAllow {
+  path: string;
+  /** A connected device holding the path; absent for the server host. */
+  device?: string;
+  write?: boolean;
 }
 
 export interface SubagentUsage {

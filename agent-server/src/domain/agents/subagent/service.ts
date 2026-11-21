@@ -10,6 +10,7 @@ import type { RunChildFn, SubagentTask } from '@core/agents/subagent/types.js';
 import { openChildWorkspace, prepareCleanTasks, withWorkspaceNote } from '@core/agents/subagent/workspace.js';
 import type { AgentRole } from '@core/agents/roles.js';
 import type { Backend } from '@core/types/agent-types.js';
+import type { AllowedPath } from '@core/allowed-paths.js';
 import { checkTaskModels, type CheckDelegatedModel } from '@core/agents/subagent/delegation-policy.js';
 
 export interface DaemonSubagentRequest {
@@ -21,6 +22,8 @@ export interface DaemonSubagentRequest {
   /** The delegating session's workspace when that session is clean: its children are clean and
    *  work there too. */
   parentWorkspace?: string | null;
+  /** A clean delegating session's authorized paths, which every child gets. */
+  parentAllowed?: AllowedPath[];
   parent: SubagentParentContext;
   sessionId: string | null;
   /** Receives every child event for the parent transcript. Absent: the run still completes, it
@@ -43,7 +46,7 @@ export interface DaemonSubagentRequest {
  */
 export function startDaemonSubagentRun(request: DaemonSubagentRequest): SubagentRunView {
   const invocation = prepareCleanTasks(resolveInvocation(request.params), {
-    cwd: request.cwd, parentWorkspace: request.parentWorkspace ?? null,
+    cwd: request.cwd, parentWorkspace: request.parentWorkspace ?? null, parentAllowed: request.parentAllowed,
   });
   const roles = loadRoles();
   for (const task of invocation.tasks) findRole(roles, task.subagent_type);

@@ -4,13 +4,16 @@
 
 import { existsSync } from 'node:fs';
 import { copyIntoInputs, createWorkspace, resolveGivenPath } from '../../workspace.js';
-import type { Invocation, SubagentResult, SubagentTask } from './types.js';
+import { authorizedPathsBlock, mergeAllowedPaths, type AllowedPath } from '../../allowed-paths.js';
+import type { Invocation, SubagentAllow, SubagentResult, SubagentTask } from './types.js';
 
 export interface CleanTaskContext {
   /** Where relative `files` paths resolve: the delegating agent's working directory. */
   cwd: string;
   /** The delegating session's own workspace when it is clean; its children are clean and share it. */
   parentWorkspace: string | null;
+  /** A clean delegating session's authorized paths; every child gets them along with its own. */
+  parentAllowed?: readonly AllowedPath[];
 }
 
 /**
@@ -29,8 +32,35 @@ function prepareTask(task: SubagentTask, context: CleanTaskContext): SubagentTas
     return resolved;
   });
   const clean = task.clean === true || files.length > 0 || context.parentWorkspace !== null;
-  if (!clean) return task;
-  return { ...task, clean: true, ...(files.length > 0 ? { files } : {}) };
+  const allow = childAllowedPaths(task, context);
+  const granted = allow.length > 0 ? { ...task, allow } : withoutAllow(task);
+  if (!clean) return granted;
+  return { ...granted, clean: true, ...(files.length > 0 ? { files } : {}) };
+}
+
+function withoutAllow(task: SubagentTask): SubagentTask {
+  const { allow: _allow, ...rest } = task;
+  return rest;
+}
+
+/** A granted path made explicit: write access unless withheld, a server path absolute. */
+function settleAllow(entry: SubagentAllow, cwd: string): AllowedPath {
+  if (entry.device) return { device: entry.device, path: entry.path.trim(), write: entry.write !== false };
+  return { path: resolveGivenPath(entry.path.trim(), cwd), write: entry.write !== false };
+}
+
+/** The session's own list first (a clean parent's), then what the task grants on top of it. */
+function childAllowedPaths(task: SubagentTask, context: CleanTaskContext): AllowedPath[] {
+  const own = (task.allow ?? []).map((entry) => settleAllow(entry, context.cwd));
+  const inherited = context.parentWorkspace !== null ? context.parentAllowed ?? [] : [];
+  return mergeAllowedPaths(inherited, own);
+}
+
+/** The child's first and only prompt: its granted paths, then the task. */
+export function childPrompt(task: Pick<SubagentTask, 'prompt' | 'allow'>): string {
+  const allow = (task.allow ?? []) as AllowedPath[];
+  const block = allow.length > 0 ? `${authorizedPathsBlock(allow)}\n\n` : '';
+  return `${block}Task: ${task.prompt}`;
 }
 
 /** Folder-name-safe form of a run id; tool-call ids carry characters a path should not. */

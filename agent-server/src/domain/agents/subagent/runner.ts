@@ -20,6 +20,7 @@ import type { RunEvent } from '../../runs/events.js';
 import { emptyUsage } from '@core/agents/subagent/usage.js';
 import { openBundledMcpServer } from '../../mcp/bundled-server.js';
 import { cleanRunPolicy } from '../../runs/clean-mode.js';
+import { childPrompt } from '@core/agents/subagent/workspace.js';
 import type {
   ChildAccumulator, ChildEventForwarder, SubagentResult, SubagentTask, SubagentUsage,
 } from '@core/agents/subagent/types.js';
@@ -223,7 +224,7 @@ function baseClaudeChildRequest(request: SubagentRunRequest, config: EngineSelec
     // The child runs where the caller asked (the parent's workspace), not where the server lives.
     cwd: request.cwd,
     spec: fromRole(request.role, 'claude', { mcpAllowlist: mcpToolAllowlist ?? null }),
-    prompt: { text: `Task: ${request.task.prompt}`, attachments: [] },
+    prompt: { text: childPrompt(request.task), attachments: [] },
     context: {
       channel: request.parent.channel ?? '',
       project: request.parent.project ?? 'general',
