@@ -132,25 +132,33 @@ function SelectionChip({ label, sub, onClick }: { label: string; sub?: string | 
  *  it. It names the agent outright — the environment decides whether the session has the skills and
  *  rules for the job at all, which is worth a glance rather than a sheet visit. A step fainter while
  *  the conversation is only following the host's default, so a name it chose for itself reads
- *  differently from a name it merely fell back to. It also yields width first: of the two chips the
- *  model is the one that must stay legible on a phone. */
-function AgentChip({ axis, label, followingDefault, onClick }: {
+ *  differently from a name it merely fell back to. On a draft it also carries clean mode (its sheet
+ *  holds the switch and the allowed folders): inverted and suffixed while clean is on. It yields
+ *  width first, but never down to an empty pill: of the two chips the model is the one that must
+ *  stay legible on a phone. */
+function AgentChip({ axis, label, followingDefault, clean, onClick }: {
   /** What the chip IS, for the screen reader — the name alone would not say. */
   axis: string;
   label: string;
   followingDefault: boolean;
+  clean: boolean;
   onClick: () => void;
 }): JSX.Element {
+  const cleanLabel = useVocabOptional().wbClean;
+  const color = clean ? MC.inkSolidFg : followingDefault ? MC.muted : composerChipStyle.color;
   return (
     <button
       type="button"
       data-chip="agent"
       data-agent-following-default={followingDefault ? 'true' : 'false'}
-      aria-label={`${axis} · ${label}`}
+      data-agent-clean={clean ? 'true' : undefined}
+      aria-label={clean ? `${axis} · ${label} · ${cleanLabel}` : `${axis} · ${label}`}
       onClick={onClick}
-      style={{ ...composerChipStyle, flex: '0 3 auto', color: followingDefault ? MC.muted : composerChipStyle.color }}
+      style={{ ...composerChipStyle, flex: '0 3 auto', minWidth: 52, color,
+        background: clean ? MC.inkSolid : composerChipStyle.background }}
     >
-      <span style={CHIP_LABEL}>{label}</span>
+      <span style={{ ...CHIP_LABEL, flex: '0 1 auto' }}>{label}</span>
+      {clean ? <span data-chip-sub style={{ ...CHIP_LABEL, flex: '0 2 auto', opacity: 0.7 }}>· {cleanLabel}</span> : null}
     </button>
   );
 }
@@ -192,7 +200,9 @@ export function ComposerLeading({ onClick }: { onClick: () => void }): JSX.Eleme
   );
 }
 
-/** The chips at the right of the composer toolbar, ahead of context usage and the send keys. */
+/** The chips at the right of the composer toolbar, ahead of context usage and the send keys. With an
+ *  environment chip, clean mode and its folders live behind it; without one they keep chips of their
+ *  own. */
 export function ComposerTools({ selection, view, clean, allowed }: {
   selection: MChatSelection;
   view: MChatSelectionView;
@@ -201,15 +211,17 @@ export function ComposerTools({ selection, view, clean, allowed }: {
   allowed?: { count: number; onOpen: () => void } | null;
 }): JSX.Element {
   const axis = useVocabOptional().wbAgent;
+  const agentChip = view.agentChip;
   return (
     <>
-      {clean ? <CleanChip clean={clean} /> : null}
-      {allowed ? <AllowedPathsChip count={allowed.count} onOpen={allowed.onOpen} /> : null}
-      {view.agentChip ? (
+      {!agentChip && clean ? <CleanChip clean={clean} /> : null}
+      {!agentChip && allowed ? <AllowedPathsChip count={allowed.count} onOpen={allowed.onOpen} /> : null}
+      {agentChip ? (
         <AgentChip
           axis={axis}
-          label={view.agentChip.label}
-          followingDefault={view.agentChip.followingDefault}
+          label={agentChip.label}
+          followingDefault={agentChip.followingDefault}
+          clean={!!clean?.on}
           onClick={() => selection.setAgentOpen(true)}
         />
       ) : null}

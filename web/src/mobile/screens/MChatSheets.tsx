@@ -8,6 +8,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { ModelOption, SelectionRootRow } from '@/features/session/list/selection-menu';
 import type { SelectionSheetRow, SelectionSheetSection, SelectionSheetVM } from './m-chat-vm';
 import type { MChatSelection, MChatSelectionView } from './m-chat-selection';
+import type { MCleanDraft } from './MChatView.types';
 import { useClipboardFeedback } from '@/design/useClipboardFeedback';
 import { SelectionPane } from '@/design/SelectionPane';
 import { useVocabOptional } from '@/i18n';
@@ -314,47 +315,132 @@ export function SelectionSheet(props: SelectionSheetProps): JSX.Element {
 }
 
 /** The environment sheet: which agent — which prompt, tools, skills and rules — this conversation
- *  runs in. One flat list, so a tap is the whole visit and the sheet closes behind it. Drawn only
- *  where there is something to choose between; the screen decides that, the same `> 1 agent` rule
- *  the desktop chip obeys.
+ *  runs in. A tap on an agent is the whole visit and the sheet closes behind it. Drawn only where
+ *  there is something to choose between; the screen decides that, the same `> 1 agent` rule the
+ *  desktop chip obeys. On a draft it also holds clean mode, whose allowed folders open as a level of
+ *  this sheet rather than a sheet of their own.
  *  Its rows come from `buildAgentSheet` — the desktop menu's arithmetic. */
-export function AgentSheet({ rows, onClose, onPick }: {
+export function AgentSheet({ rows, onClose, onPick, clean = null, allowed = null }: {
   rows: SelectionSheetRow[];
   onClose: () => void;
   onPick: (row: SelectionSheetRow) => void;
+  /** A draft's clean switch, under the environments; null once the session exists. */
+  clean?: MCleanDraft | null;
+  /** A clean draft's allowed folders; null while clean is off. */
+  allowed?: AllowedPathsControl | null;
 }): JSX.Element {
-  const title = useVocabOptional().wbAgent;
+  const [pane, setPane] = useState<'root' | 'allowed'>('root');
+  const folders = pane === 'allowed' ? allowed : null;
+  const back = (): void => setPane('root');
   return (
-    <MBottomSheet onClose={onClose}>
-      <div data-mobile-agent-sheet="true">
-        <div style={{ fontSize: 17, fontWeight: 650, color: MC.ink, padding: '0 2px 12px' }}>{title}</div>
-        <SheetCard>
-          {rows.map((row, index) => (
-            <SelectionRow
-              key={row.id}
-              row={row}
-              last={index === rows.length - 1}
-              onPick={(picked) => { onClose(); onPick(picked); }}
-            />
-          ))}
-        </SheetCard>
-      </div>
+    <MBottomSheet onClose={onClose} onBack={folders ? back : undefined} animateHeight={clean ? true : undefined}>
+      <SelectionPane pane={folders ? 'allowed' : 'root'}>
+        {folders
+          ? <AgentAllowedPane control={folders} back={back} />
+          : <AgentRoot rows={rows} onClose={onClose} onPick={onPick} clean={clean} allowed={allowed} onAllowed={() => setPane('allowed')} />}
+      </SelectionPane>
     </MBottomSheet>
   );
 }
 
+function AgentRoot({ rows, onClose, onPick, clean, allowed, onAllowed }: {
+  rows: SelectionSheetRow[];
+  onClose: () => void;
+  onPick: (row: SelectionSheetRow) => void;
+  clean: MCleanDraft | null;
+  allowed: AllowedPathsControl | null;
+  onAllowed: () => void;
+}): JSX.Element {
+  const title = useVocabOptional().wbAgent;
+  return (
+    <div data-mobile-agent-sheet="true">
+      <div style={{ fontSize: 17, fontWeight: 650, color: MC.ink, padding: '0 2px 12px' }}>{title}</div>
+      <SheetCard>
+        {rows.map((row, index) => (
+          <SelectionRow
+            key={row.id}
+            row={row}
+            last={index === rows.length - 1}
+            onPick={(picked) => { onClose(); onPick(picked); }}
+          />
+        ))}
+      </SheetCard>
+      {clean ? <CleanCard clean={clean} count={allowed ? allowed.paths.length : null} onAllowed={onAllowed} /> : null}
+    </div>
+  );
+}
+
+function AgentAllowedPane({ control, back }: { control: AllowedPathsControl; back: () => void }): JSX.Element {
+  const copy = useVocabOptional();
+  return (
+    <div data-agent-allowed-pane="true">
+      <div onClick={back} data-selection-back="true" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 2px 4px', cursor: 'pointer' }}>
+        <span aria-hidden="true" style={{ display: 'grid', placeItems: 'center', color: MC.ink, margin: '0 -2px 0 -4px' }}><MBackChevron /></span>
+        <span style={{ fontSize: 17, fontWeight: 650, color: MC.ink }}>{copy.ppAllowed}</span>
+      </div>
+      <div style={{ fontSize: 12.5, lineHeight: 1.55, color: MC.muted, padding: '0 2px 12px' }}>{copy.ppAllowedHint}</div>
+      <MAllowedPathsSection control={control} />
+    </div>
+  );
+}
+
+function CleanSwitch({ on }: { on: boolean }): JSX.Element {
+  return (
+    <span aria-hidden="true" style={{ flex: 'none', display: 'flex', alignItems: 'center', justifyContent: on ? 'flex-end' : 'flex-start', width: 40, height: 24, padding: 3, boxSizing: 'border-box', borderRadius: 999, background: on ? MC.inkSolid : 'var(--proto-line-3)' }}>
+      <span style={{ width: 18, height: 18, borderRadius: '50%', background: on ? MC.inkSolidFg : MC.card, boxShadow: 'var(--material-control-shadow)' }} />
+    </span>
+  );
+}
+
+/** Clean mode stays open after a flip, so its folders can be set in the same visit. `count` is null
+ *  while there are no folders to set (clean off). */
+function CleanCard({ clean, count, onAllowed }: {
+  clean: MCleanDraft;
+  count: number | null;
+  onAllowed: () => void;
+}): JSX.Element {
+  const copy = useVocabOptional();
+  return (
+    <div style={{ marginTop: 10 }}>
+      <SheetCard>
+        <div role="switch" aria-checked={clean.on} aria-disabled={clean.disabled || undefined} data-agent-clean-switch="true"
+          onClick={() => { if (!clean.disabled) clean.onToggle(); }}
+          style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 13px', borderBottom: count === null ? undefined : '1px solid var(--proto-line-soft)', cursor: clean.disabled ? 'default' : 'pointer', opacity: clean.disabled ? 0.55 : 1 }}>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div style={{ fontSize: 15, fontWeight: 500, color: MC.ink }}>{copy.wbClean}</div>
+            <div style={{ fontSize: 12.5, color: MC.muted, marginTop: 3 }}>{copy.wbCleanHint}</div>
+          </div>
+          <CleanSwitch on={clean.on} />
+        </div>
+        {count === null ? null : (
+          <div data-agent-allowed-paths="true" onClick={onAllowed}
+            style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 13px', cursor: 'pointer' }}>
+            <span style={{ fontSize: 15, color: MC.ink, flex: 'none' }}>{copy.ppAllowed}</span>
+            <span style={{ marginLeft: 'auto', minWidth: 0, fontSize: 14, color: MC.muted, fontVariantNumeric: 'tabular-nums', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {count === 0 ? copy.ppAllowedNone : count}
+            </span>
+            <span style={{ fontSize: 15, color: MC.muted, flex: 'none' }}>›</span>
+          </div>
+        )}
+      </SheetCard>
+    </div>
+  );
+}
+
 /** The engine and environment sheets, open while the shared selection controller says so. */
-export function SelectionSheets({ selection, view, onPick }: {
+export function SelectionSheets({ selection, view, onPick, clean = null, allowed = null }: {
   selection: MChatSelection;
   view: MChatSelectionView;
   onPick: (row: SelectionSheetRow) => void;
+  clean?: MCleanDraft | null;
+  allowed?: AllowedPathsControl | null;
 }): JSX.Element {
   return (
     <>
       {view.sheet && (
         <SelectionSheet vm={view.sheet.vm} pending={view.sheet.pending} onClose={() => selection.setOpen(false)} onPick={onPick} onToggleFavorite={selection.toggleFavorite} />
       )}
-      {view.agentRows && <AgentSheet rows={view.agentRows} onClose={() => selection.setAgentOpen(false)} onPick={onPick} />}
+      {view.agentRows && <AgentSheet rows={view.agentRows} onClose={() => selection.setAgentOpen(false)} onPick={onPick} clean={clean} allowed={allowed} />}
     </>
   );
 }

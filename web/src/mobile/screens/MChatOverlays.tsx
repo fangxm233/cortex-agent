@@ -104,7 +104,8 @@ export function MChatOverlays({ props, overlay, selection, files }: OverlayProps
     <>
       <SessionOverlays props={props} overlay={overlay} />
       <ComposerOverlays props={props} overlay={overlay} files={files} />
-      <SelectionSheets selection={props.selection} view={selection} onPick={props.onPickSelection} />
+      <SelectionSheets selection={props.selection} view={selection} onPick={props.onPickSelection}
+        clean={props.cleanDraft} allowed={props.cleanDraft?.on ? props.paths?.allowed ?? null : null} />
     </>
   );
 }

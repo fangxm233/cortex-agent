@@ -238,6 +238,31 @@ describe('AgentSheet', () => {
     expect(onPick).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
   });
+
+  it('holds a draft\'s clean switch and opens its folders as a level of the sheet', () => {
+    const onToggle = vi.fn();
+    const onClose = vi.fn();
+    const allowed = { paths: [], error: null, add: vi.fn(), remove: vi.fn(), setWrite: vi.fn() } as never;
+    let renderer!: ReactTestRenderer;
+    act(() => {
+      renderer = create(<AgentSheet rows={agentRows} onClose={onClose} onPick={vi.fn()}
+        clean={{ on: true, disabled: false, onToggle }} allowed={allowed} />);
+    });
+    const flip = renderer.root.findByProps({ 'data-agent-clean-switch': 'true' });
+    expect(flip.props['aria-checked']).toBe(true);
+    act(() => flip.props.onClick());
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    act(() => renderer.root.findByProps({ 'data-agent-allowed-paths': 'true' }).props.onClick());
+    expect(onClose).not.toHaveBeenCalled();
+    expect(renderer.root.findAll((node) => node.props['data-agent-allowed-pane'] === 'true')).toHaveLength(1);
+    act(() => renderer.root.findByProps({ 'data-selection-back': 'true' }).props.onClick());
+    expect(renderer.root.findAll((node) => node.props['data-agent-clean-switch'] === 'true')).toHaveLength(1);
+  });
+
+  it('shows no clean section once the session exists', () => {
+    const { renderer } = renderAgentSheet();
+    expect(renderer.root.findAll((node) => node.props['data-agent-clean-switch'] !== undefined)).toHaveLength(0);
+  });
 });
 
 it('opens mobile Models settings after closing the selection sheet', () => {

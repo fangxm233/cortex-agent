@@ -151,4 +151,18 @@ describe('mobile composer entry points', () => {
     act(() => chips[1].props.onClick());
     expect(onOpen).toHaveBeenCalled();
   });
+
+  it('folds clean mode into the environment chip when there is one', () => {
+    const setAgentOpen = vi.fn();
+    const selection = { setAgentOpen, setOpen: vi.fn() } as never;
+    const view = { chip: { main: 'opus', sub: null }, agentChip: { label: 'main', followingDefault: true } } as never;
+    mount(<ComposerTools selection={selection} view={view} clean={{ on: true, disabled: false, onToggle: vi.fn() }} allowed={{ count: 0, onOpen: vi.fn() }} />);
+    const chips = renderer.root.findAll((node) => node.type === 'button' && node.props['data-chip'] !== undefined);
+    expect(chips.map((node) => node.props['data-chip'])).toEqual(['agent', 'selection']);
+    expect(chips[0].props['data-agent-clean']).toBe('true');
+    expect(chips[0].props['aria-label']).toBe('Agent · main · Clean');
+    expect(chips[0].props.style.background).toBe('var(--ink-solid-bg)');
+    act(() => chips[0].props.onClick());
+    expect(setAgentOpen).toHaveBeenCalledWith(true);
+  });
 });
