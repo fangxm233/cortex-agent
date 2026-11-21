@@ -54,7 +54,7 @@ export function MobilePathMenu({ completion }: { completion: PathCompletion }): 
           <PathGlyph kind={row.kind} size={14} color={MC.muted} />
           <span style={{ ...LABEL, flex: '0 1 auto' }}>{row.label}</span>
           <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 12, color: MC.muted }}>
-            {row.kind === 'folder' ? copy.ppThisFolder : row.detail}
+            {row.kind === 'folder' ? copy.ppThisFolder : row.host ? copy.ppServer : row.detail}
           </span>
           {row.kind === 'dir' && row.pick ? <TakeKey label={copy.ppInsert} onTake={() => completion.pick(row)} /> : null}
         </div>
@@ -70,7 +70,7 @@ function DevicePills({ browser }: { browser: PathBrowser }): JSX.Element {
   const copy = useVocabOptional();
   const choices: (string | undefined)[] = [undefined, ...browser.devices];
   return (
-    <div role="radiogroup" aria-label={copy.ppDevice} style={{ display: 'flex', gap: 6, overflowX: 'auto', padding: '0 2px 8px' }}>
+    <div role="radiogroup" aria-label={copy.ppDevice} style={{ display: 'flex', gap: 6, overflowX: 'auto', scrollbarWidth: 'none', padding: '0 2px 8px' }}>
       {choices.map((device) => {
         const on = device === browser.device;
         return (

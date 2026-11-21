@@ -532,8 +532,22 @@ describe('Composer @ path completion', () => {
     key(renderer, 'Escape');
     expect(menus(renderer)).toHaveLength(0);
     expect(input(renderer).props.value).toBe('see @/srv/zz');
+    const select = (caret: number) => act(() => input(renderer).props.onSelect({ currentTarget: { value: 'see @/srv/zz', selectionStart: caret } }));
+    select(0);
+    select(12);
+    expect(menus(renderer)).toHaveLength(0);
     key(renderer, 'Enter');
     expect(harness.send).toHaveBeenCalledWith({ sessionId: 's1', text: 'see @/srv/zz' });
+    act(() => renderer.unmount());
+  });
+
+  it('opens again once the text moves on to a new @', () => {
+    const renderer = mountComposer(() => {}, { running: false });
+    type(renderer, 'see @/srv/zz');
+    key(renderer, 'Escape');
+    type(renderer, 'see @/srv/zz and');
+    type(renderer, 'see @/srv/zz and @');
+    expect(menus(renderer)).toHaveLength(1);
     act(() => renderer.unmount());
   });
 

@@ -176,7 +176,7 @@ function AllowedPathsChip({ count, onOpen }: { count: number; onOpen: () => void
   const vocab = useVocabOptional();
   return (
     <button type="button" data-chip="allowed-paths" aria-label={`${vocab.ppAllowed} · ${count}`} onClick={onOpen}
-      style={{ ...composerChipStyle, flex: 'none', gap: 4, padding: '0 10px' }}>
+      style={{ ...composerChipStyle, flex: 'none', gap: 3, padding: '0 8px' }}>
       <FolderIcon />
       <span style={{ fontVariantNumeric: 'tabular-nums' }}>{count === 0 ? '+' : count}</span>
     </button>

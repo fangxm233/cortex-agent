@@ -17,7 +17,7 @@ function PathRow({ row, active, onHover, onPick }: {
   const L = useVocab();
   const ref = useRef<HTMLButtonElement | null>(null);
   useEffect(() => { if (active) ref.current?.scrollIntoView?.({ block: 'nearest' }); }, [active]);
-  const note = row.kind === 'folder' ? L.ppThisFolder : row.detail;
+  const note = row.kind === 'folder' ? L.ppThisFolder : row.host ? L.ppServer : row.detail;
   return (
     <button
       type="button" role="option" aria-selected={active} ref={ref} className={MENU_FOCUS}

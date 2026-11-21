@@ -31,6 +31,8 @@ export interface PathSuggestion {
   label: string;
   /** A muted second column: where a recent path lives. */
   detail?: string;
+  /** The server host's own home (a device root with no device). */
+  host?: boolean;
   /** What a pick inserts; absent for a device root. */
   pick?: PickedPath;
   /** The query that entering this row completes to; absent for a file. */
@@ -167,7 +169,7 @@ function recentRow(recent: RecentPath): PathSuggestion {
 
 function deviceRow(device: string | undefined): PathSuggestion {
   const label = device ? `${device}:~` : '~';
-  return { key: `device:${device ?? ''}`, kind: 'device', label, enter: `${label}/` };
+  return { key: `device:${device ?? ''}`, kind: 'device', label, enter: `${label}/`, ...(device ? {} : { host: true }) };
 }
 
 function rootRows(data: PathPickerData): PathSuggestion[] {

@@ -150,7 +150,9 @@ describe('buildPathSuggestions', () => {
       ['device', 'lab-pc:~', 'lab-pc:~/'],
     ]);
     expect(rows[1]).toMatchObject({ detail: 'gpu-box:/data/atlas run', pick: { device: 'gpu-box', path: '/data/atlas run', kind: 'dir' } });
+    expect(rows[3]).toMatchObject({ host: true });
     expect(rows[3].pick).toBeUndefined();
+    expect(rows[4].host).toBeUndefined();
   });
 
   it('matches a bare word against recent names and device names only', () => {

@@ -82,9 +82,10 @@ export function usePathCompletion(host: PathCompletionHost): PathCompletion {
     host.setText(edit.text);
   };
   const track = (text: string, caret: number): void => {
+    // Escape holds until the text changes away from that `@`; moving the caret alone keeps it.
+    const edited = text !== seen?.text;
     setSeen({ text, caret });
-    const next = findPathTrigger(text, caret);
-    if (next?.start !== dismissedAt) setDismissedAt(null);
+    if (edited && findPathTrigger(text, caret)?.start !== dismissedAt) setDismissedAt(null);
   };
   const pick = (row: PathSuggestion): void => {
     if (!row.pick || !trigger) return;
