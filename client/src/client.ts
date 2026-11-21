@@ -567,6 +567,7 @@ const COMMAND_HANDLERS: Record<ClientAction, (params: any) => Promise<CommandOut
   edit: async (params) => settle(handleEdit(params)),
   glob: async (params) => settle(await handleGlob(params)),
   grep: async (params) => settle(await handleGrep(params)),
+  list: async () => ({ success: false, error: 'list is not implemented yet' }),
 };
 
 async function handleCommand(action: string, params: any): Promise<CommandOutcome> {

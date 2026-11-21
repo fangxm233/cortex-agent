@@ -10,6 +10,8 @@ export type {
 } from './session-metadata-schemas.js';
 
 import type { z } from 'zod';
+import type { AllowedPath } from '@core/types/allowed-path.js';
+export type { AllowedPath } from '@core/types/allowed-path.js';
 import type { EngineSelection, ModelRef } from '@domain/agents/engine-selection.js';
 import type { DelegationPolicy } from '@core/agents/subagent/delegation-policy.js';
 export type { DelegationPolicy, DelegationAllow } from '@core/agents/subagent/delegation-policy.js';
@@ -327,6 +329,9 @@ export interface SessionInfo {
   clean?: boolean;
   /** A clean session's workspace (absolute path on the server host); null otherwise. */
   workspaceDir?: string | null;
+  /** A clean session's authorized paths outside its workspace; [] when it has none. Absent for
+   *  sessions that are not clean (and from older servers). */
+  allowedPaths?: AllowedPath[];
   /** Latest backend context occupancy, or null until a supported backend reports one. Optional only
    *  for rolling compatibility with older servers/fixtures; current sessions.list always supplies it. */
   contextUsage?: SessionContextUsage | null;
@@ -1020,6 +1025,40 @@ export interface MachineInfo {
   capabilities: string[];
 }
 
+// ── fs.* DTOs (path picker) ──────────────────────────────────────────────────
+// Directory browsing on the server host or a connected device. Names and kinds only — never file
+// contents. `device` absent means the server host.
+
+export type FsEntryKind = 'dir' | 'file';
+
+export interface FsEntry {
+  name: string;
+  /** A symlink reports its target's kind; a dangling link is a file. */
+  kind: FsEntryKind;
+}
+
+export interface FsListing {
+  /** The device listed; absent for the server host. */
+  device?: string;
+  /** The listed directory as an absolute path on that machine (`~` expanded). */
+  path: string;
+  /** Its parent directory; null at a filesystem root. */
+  parent: string | null;
+  /** Directories first, then files, each sorted by name; dot-entries only with `showHidden`. */
+  entries: FsEntry[];
+  /** The directory held more entries than the listing cap; the rest were dropped. */
+  truncated: boolean;
+}
+
+/** A path the user picked recently, shared across all of the user's apps. */
+export interface RecentPath {
+  device?: string;
+  path: string;
+  kind: FsEntryKind;
+  /** ISO time it was last picked. */
+  usedAt: string;
+}
+
 // ── machines.detail DTO ──────────────────────────────────────────────────────
 // Live per-machine probe, fetched lazily when a machine card is expanded. One bash round trip to
 // the device (nvidia-smi + nproc/loadavg/free/df/uptime).
@@ -1633,6 +1672,12 @@ export interface SessionsCreateAndSendReturn {
   acceptedAt: string;
 }
 
+export interface SessionsSetAllowedPathsReturn {
+  sessionId: string;
+  /** The list as stored (`~` expanded). */
+  allowedPaths: AllowedPath[];
+}
+
 export interface ExecutionsCancelReturn {
   cancelled: boolean;
 }
@@ -1724,6 +1769,9 @@ export interface QueryReturnMap {
   'hooks.list': HooksOverview;
   'machines.list': MachineInfo[];
   'machines.detail': MachineDetail;
+  'fs.list': FsListing;
+  /** Most recent first. */
+  'fs.recent': RecentPath[];
   'skills.list': SkillGroup[];
   'skills.session': SessionSkill[];
   'plugins.list': PluginsListReturn;
@@ -1765,6 +1813,9 @@ export interface MutateReturnMap {
   'sessions.cancelResume': SessionsCancelResumeReturn;
   'sessions.rewind': SessionsRewindReturn;
   'sessions.resolveMedia': ResolveMediaResult;
+  'sessions.setAllowedPaths': SessionsSetAllowedPathsReturn;
+  /** The recent list after the touch, most recent first. */
+  'fs.touchRecent': RecentPath[];
   'executions.cancel': ExecutionsCancelReturn;
   'waitpoints.cancel': WaitpointsCancelReturn;
   'schedules.pause': void;

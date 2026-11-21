@@ -36,6 +36,9 @@ import { handleTelemetryReport } from './mutate/telemetry.js';
 import { handleModelsCatalog } from './query/models.js';
 import { handleHooksList } from './query/hooks.js';
 import { handleMachinesList } from './query/machines.js';
+import { handleFsList, handleFsRecent } from './query/fs.js';
+import { handleFsTouchRecent } from './mutate/fs.js';
+import { handleSetAllowedPaths } from './mutate/allowed-paths.js';
 import { handleMachineDetail } from './query/machine-detail.js';
 import { handleSkillsList, handleSkillsSession } from './query/skills.js';
 import { handlePluginsList } from './query/plugins.js';
@@ -177,6 +180,8 @@ export const queryHandlers = {
   'hooks.list': (deps, params) => handleHooksList(deps, params),
   'machines.list': (deps, params) => handleMachinesList(deps, params),
   'machines.detail': (deps, params) => handleMachineDetail(deps, params),
+  'fs.list': (deps, params) => handleFsList(deps, params),
+  'fs.recent': (deps, params) => handleFsRecent(deps, params),
   'skills.list': (deps, params) => handleSkillsList(deps, params),
   'skills.session': (deps, params) => handleSkillsSession(deps, params),
   'plugins.list': (deps, params) => handlePluginsList(deps, params),
@@ -215,6 +220,8 @@ export const mutateHandlers = {
   'sessions.cancelResume': (_deps, args) => handleCancelResume(args),
   'sessions.rewind': (deps, args) => handleRewindSession(deps, args),
   'sessions.resolveMedia': (deps, args) => handleResolveMedia(deps, args),
+  'sessions.setAllowedPaths': (deps, args) => handleSetAllowedPaths(deps, args),
+  'fs.touchRecent': (deps, args) => handleFsTouchRecent(deps, args),
   'executions.cancel': (deps, args) => handleCancelExecution(deps, args),
   'waitpoints.cancel': (deps, args) => handleCancelWaitpoint(deps, args),
   'schedules.pause': (deps, args) => handlePauseSchedule(deps, args),

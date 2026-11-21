@@ -6,6 +6,7 @@ import readline from 'node:readline';
 import { STORE_DIR } from '@core/paths.js';
 import { toTurnAnchor, type TurnAnchor } from '@core/types/transcript-anchor.js';
 import { connectionForLegacyMode } from '@core/connections-file.js';
+import type { AllowedPath } from '@core/types/allowed-path.js';
 
 const REGISTRY_VERSION = 1;
 const DEFAULT_YIELD_EVERY = 256;
@@ -64,6 +65,12 @@ export interface SessionRecord {
   clean?: boolean;
   /** A clean session's workspace, the absolute directory its agent runs in. */
   workspaceDir?: string | null;
+  /** Paths outside the workspace a clean session may use, as the user authorized them. */
+  allowedPaths?: AllowedPath[];
+  /** The serialized `allowedPaths` whose `[Authorized Paths]` block is already in this session's
+   *  backend history (null: none delivered). A turn re-sends the block when the list differs; the
+   *  same marker technique as `boardBlockFor`, cleared by compaction. */
+  allowedPathsBlockFor?: string | null;
 }
 
 /** Copied VERBATIM from store/conversation-ledger-repo.ts:9-22 (B.T1). The journal owns turn history
@@ -565,6 +572,8 @@ function assertSessionRecord(raw: unknown, expectedId: string): SessionRecord {
     workerBrief: toOptionalNullableString(row?.workerBrief),
     clean: toOptionalBoolean(row?.clean),
     workspaceDir: toOptionalNullableString(row?.workspaceDir),
+    allowedPaths: toOptionalAllowedPaths(row?.allowedPaths),
+    allowedPathsBlockFor: toOptionalNullableString(row?.allowedPathsBlockFor),
   } satisfies SessionRecord;
   if (record.selection) delete record.profileName;
   return assertRecordId(record, expectedId);
@@ -614,6 +623,21 @@ function toOptionalBoolean(value: unknown): boolean | undefined {
 function toOptionalNullableString(value: unknown): string | null | undefined {
   if (value === undefined) return undefined;
   return toNullableString(value);
+}
+
+function toOptionalAllowedPaths(value: unknown): AllowedPath[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new Error('Invalid session registry allowed paths');
+  return value.map(toAllowedPath);
+}
+
+function toAllowedPath(value: unknown): AllowedPath {
+  const row = value as Record<string, unknown> | null;
+  if (!row || typeof row !== 'object' || typeof row.path !== 'string' || typeof row.write !== 'boolean') {
+    throw new Error('Invalid session registry allowed path');
+  }
+  if (row.device === undefined) return { path: row.path, write: row.write };
+  return { device: toStringValue(row.device), path: row.path, write: row.write };
 }
 
 function toKindValue(value: unknown): SessionKind {
@@ -677,6 +701,8 @@ const PATCH_FIELD_READERS: { [K in SessionPatchUnsetKey]: (value: unknown) => Se
   workerBrief: toOptionalNullableString,
   clean: toOptionalBoolean,
   workspaceDir: toOptionalNullableString,
+  allowedPaths: toOptionalAllowedPaths,
+  allowedPathsBlockFor: toOptionalNullableString,
 };
 
 /** Every key a `patch` may carry, derived from the exhaustive reader table so the WRITER (repo

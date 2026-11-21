@@ -178,6 +178,7 @@ export async function handleSessionsList(
       agentName: s.agentName ?? null,
       clean: s.clean === true,
       workspaceDir: s.workspaceDir ?? null,
+      ...(s.clean === true ? { allowedPaths: s.allowedPaths ?? [] } : {}),
       contextUsage: s.contextUsage ?? null,
       todos: deps.getSessionTodos(s.sessionId) ?? null,
       contextCompactionSupported: supportsCompaction({ backend: s.backend }),

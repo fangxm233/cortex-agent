@@ -12,4 +12,7 @@ export type {
   OpenStreamFrame,
   OpenFileStreamFrame,
   UpdateFrame,
+  ListParams,
+  ListEntry,
+  ListResult,
 } from '../../../../client/src/protocol.js';
