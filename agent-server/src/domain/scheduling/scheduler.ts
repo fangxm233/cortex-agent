@@ -1,10 +1,10 @@
-import { watch, FSWatcher } from 'fs';
 import { countFeature, recordScheduleCreated } from '../telemetry/usage.js';
 import { runShell } from '@core/exec-async.js';
 import { t } from '@core/i18n.js';
 import { Icons } from '../../core/icons.js';
 import { DATA_DIR } from '@core/paths.js';
 import { createLogger } from '@core/log.js';
+import { createFileWatchMonitor, type WatchMonitor } from '@core/resilient-watch.js';
 import { emitCortexEvent } from '@core/hook-bus.js';
 import { ScheduleRepo, scheduleRepo, SCHEDULES_FILE, type ScheduleTask } from '@store/schedule-repo.js';
 import { nextFireDelayMs, type ScheduleSpec, type SchedulePatch } from './schedule-spec.js';
@@ -47,7 +47,7 @@ interface SchedulerOptions {
 }
 
 // The daemon's live view of schedules.json. `cortex schedule` writes the file
-// directly through schedule-ops; the file watcher re-reads it
+// directly through schedule-ops; the file watcher (or its polling fallback) re-reads it
 // and re-arms whatever changed. Every write here goes through the same file, so a reload that
 // follows the daemon's own write finds nothing to change.
 class Scheduler {
@@ -60,7 +60,7 @@ class Scheduler {
   _inFlight: Set<string>;
   /** Config hash of every task this scheduler has armed (paused ones included), by id. */
   _taskConfigs: Map<string, string>;
-  _watcher: FSWatcher | null;
+  _watchMonitor: WatchMonitor | null;
   _reloadTimer: ReturnType<typeof setTimeout> | null;
   /** Admin notification callback for hot-reload → Slack messages. Set by app.ts after adapter creation. */
   _adminNotifier: ((text: string) => void) | null;
@@ -80,7 +80,7 @@ class Scheduler {
     this.timers = new Map();
     this._inFlight = new Set();
     this._taskConfigs = new Map();
-    this._watcher = null;
+    this._watchMonitor = null;
     this._reloadTimer = null;
     this._adminNotifier = null;
   }
@@ -118,32 +118,32 @@ class Scheduler {
 
   // Stop all timers and file watcher (used on shutdown)
   stop(): void {
-    if (this._watcher) { this._watcher.close(); this._watcher = null; }
+    this._watchMonitor?.close();
+    this._watchMonitor = null;
     if (this._reloadTimer) { clearTimeout(this._reloadTimer); this._reloadTimer = null; }
     for (const timer of this.timers.values()) clearTimeout(timer);
     this.timers.clear();
     log.info('Stopped');
   }
 
-  // Watch schedules.json for changes and hot-reload. atomicWrite replaces the file (a rename), so
-  // the watch is re-attached to the new inode after each one.
+  // Watch schedules.json for changes and hot-reload. The monitor watches the directory, so the
+  // rename atomicWrite ends with is seen, and polls the file when fs.watch is unavailable.
   _startWatching(): void {
-    const setup = () => {
-      try {
-        if (this._watcher) this._watcher.close();
-        this._watcher = watch(this.schedulesFile, (eventType) => {
-          if (eventType === 'rename') setTimeout(() => setup(), 100);
-          if (this._reloadTimer) clearTimeout(this._reloadTimer);
-          this._reloadTimer = setTimeout(() => {
-            this._reloadTimer = null;
-            this._hotReload().catch(e => log.error('Hot-reload error:', e));
-          }, 300);
-        });
-      } catch (e) {
-        log.error('Failed to watch schedules.json:', (e as Error).message);
-      }
-    };
-    setup();
+    this._watchMonitor?.close();
+    this._watchMonitor = createFileWatchMonitor({
+      label: 'schedules.json',
+      filePath: this.schedulesFile,
+      onChange: () => this._scheduleHotReload(),
+      warn: (message) => log.error(message),
+    });
+  }
+
+  _scheduleHotReload(): void {
+    if (this._reloadTimer) clearTimeout(this._reloadTimer);
+    this._reloadTimer = setTimeout(() => {
+      this._reloadTimer = null;
+      this._hotReload().catch(e => log.error('Hot-reload error:', e));
+    }, 300);
   }
 
   // Hot-reload: diff the file against the armed tasks — add, remove, or re-arm what changed.
