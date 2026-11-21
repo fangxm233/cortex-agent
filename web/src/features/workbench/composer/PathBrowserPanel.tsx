@@ -1,5 +1,5 @@
 import { useState, type CSSProperties } from 'react';
-import { MENU_BUTTON_STYLE, MENU_FOCUS, MENU_ROW_PAD_X, MONO } from '@/design/MenuChrome';
+import { MENU_BUTTON_STYLE, MENU_FOCUS, MENU_ROW_PAD_X, MENU_SURFACE, MONO } from '@/design/MenuChrome';
 import { useVocab } from '@/i18n';
 import { displayPath, type PathSuggestion, type PickedPath } from '@/features/session/composer/path-picker';
 import { usePathBrowser, type PathBrowser } from '@/features/session/composer/usePathBrowser';
@@ -35,7 +35,7 @@ function DeviceSwitch({ browser }: { browser: PathBrowser }): JSX.Element {
         {name(browser.device)}<span aria-hidden="true" style={{ fontSize: 8, color: 'var(--proto-muted)' }}>▾</span>
       </button>
       {open ? (
-        <div role="listbox" style={{ position: 'absolute', top: 31, left: 0, zIndex: 2, minWidth: 140, padding: 4, borderRadius: 'var(--r-card)', border: '1px solid var(--proto-line)', background: 'var(--material-overlay-bg)', boxShadow: 'var(--material-overlay-shadow)' }}>
+        <div role="listbox" style={{ position: 'absolute', top: 31, left: 0, zIndex: 2, minWidth: 140, padding: 4, borderRadius: 'var(--r-card)', border: '1px solid var(--proto-line)', ...MENU_SURFACE }}>
           {choices.map((device) => (
             <button key={device ?? ''} type="button" role="option" aria-selected={device === browser.device} className={MENU_FOCUS}
               data-path-device-option={device ?? ''}
