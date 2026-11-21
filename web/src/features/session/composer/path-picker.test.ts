@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { FsListing, RecentPath } from '@cortex-agent/ui-contract';
 import {
   applyPathEnter, applyPathPick, browseQuery, buildPathSuggestions, filterEntries, findPathTrigger,
-  formatPathToken, joinPath, listTarget, parsePathQuery, splitDevicePrefix,
+  formatPathToken, insertPathAt, joinPath, listTarget, parsePathQuery, splitDevicePrefix,
 } from './path-picker';
 
 const LISTING: FsListing = {
@@ -119,6 +119,13 @@ describe('formatting', () => {
     const end = findPathTrigger('@/srv/or', 8)!;
     expect(applyPathPick('@/srv/or', end, { path: '/srv/orchard', kind: 'dir' }))
       .toEqual({ text: '/srv/orchard ', caret: 13 });
+  });
+
+  it('puts a browsed path at the caret, spaced from the words around it', () => {
+    const picked = { path: '/srv/orchard', kind: 'dir' as const };
+    expect(insertPathAt('', 0, picked)).toEqual({ text: '/srv/orchard ', caret: 13 });
+    expect(insertPathAt('read this', 9, picked)).toEqual({ text: 'read this /srv/orchard ', caret: 23 });
+    expect(insertPathAt('read  now', 5, picked)).toEqual({ text: 'read /srv/orchard now', caret: 18 });
   });
 
   it('completes into a folder by rewriting the query, quoting it once it has spaces', () => {

@@ -29,6 +29,8 @@ export interface PathCompletion {
   enter: (row: PathSuggestion) => void;
   /** Keyboard handling for an open menu; true when the key was taken. */
   onKey: (event: PathKeyEvent) => boolean;
+  /** Replace the text and put the caret (a path inserted from the browser). */
+  apply: (edit: Edit) => void;
 }
 
 export interface PathKeyEvent {
@@ -38,7 +40,7 @@ export interface PathKeyEvent {
   nativeEvent?: { isComposing?: boolean };
 }
 
-type Edit = { text: string; caret: number };
+export type Edit = { text: string; caret: number };
 
 function useCaretRestore(inputRef: RefObject<HTMLTextAreaElement> | undefined, text: string) {
   const pending = useRef<number | null>(null);
@@ -98,7 +100,7 @@ export function usePathCompletion(host: PathCompletionHost): PathCompletion {
   return {
     open, suggestions: open ? picker.suggestions : [], activeIndex, setActiveIndex,
     loading: open && picker.loading, error: open ? picker.error : null,
-    track, dismiss: () => setDismissedAt(trigger?.start ?? null), pick, enter, onKey,
+    track, dismiss: () => setDismissedAt(trigger?.start ?? null), pick, enter, onKey, apply: commit,
   };
 }
 

@@ -135,10 +135,20 @@ function replaceTrigger(text: string, trigger: PathTrigger, replacement: string)
 }
 
 /** Swap the `@query` for the picked path, followed by a space unless one is already there. */
-export function applyPathPick(text: string, trigger: PathTrigger, picked: PickedPath): { text: string; caret: number } {
+export function applyPathPick(
+  text: string, trigger: PathTrigger, picked: PickedPath, lead = '',
+): { text: string; caret: number } {
   const spaced = /^\s/.test(text.slice(trigger.end)) ? '' : ' ';
-  const next = replaceTrigger(text, trigger, formatPathToken(picked) + spaced);
+  const next = replaceTrigger(text, trigger, lead + formatPathToken(picked) + spaced);
   return spaced ? next : { ...next, caret: next.caret + 1 };
+}
+
+/** Put a path picked outside the text (the ＋ menu's browser) at the caret, spaced from its
+ *  neighbours. */
+export function insertPathAt(text: string, caret: number, picked: PickedPath): { text: string; caret: number } {
+  const at = Math.min(Math.max(caret, 0), text.length);
+  const lead = at > 0 && !/\s/.test(text[at - 1]) ? ' ' : '';
+  return applyPathPick(text, { start: at, end: at, query: '' }, picked, lead);
 }
 
 /** Rewrite the query to the entered folder, quoting it once it holds whitespace. */
