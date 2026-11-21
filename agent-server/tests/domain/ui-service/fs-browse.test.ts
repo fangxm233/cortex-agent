@@ -68,7 +68,7 @@ test('fs.list on the server host: folders first, dot-entries hidden unless asked
     { name: 'notes.md', kind: 'file' },
   ]);
   const all = await caller.fs.list({ path: tmp, showHidden: true });
-  assert.deepEqual(all.entries.map(e => e.name), ['.git', 'alpha', 'linked', 'zeta', 'notes.md']);
+  assert.deepEqual(all.entries.map(e => e.name), ['alpha', 'linked', 'zeta', '.git', 'notes.md']);
   assert.equal((await caller.fs.list({ path: '~' })).path, os.homedir());
   assert.equal((await caller.fs.list({ path: '/' })).parent, null);
 });

@@ -17,7 +17,7 @@ export interface DirListing {
   path: string;
   /** Its parent directory; null at a filesystem root. */
   parent: string | null;
-  /** Directories first, then files, each sorted by name. */
+  /** Directories first, then files; within each, dot-entries after the rest, then by name. */
   entries: Array<{ name: string; kind: DirEntryKind }>;
   truncated: boolean;
 }
@@ -64,7 +64,8 @@ async function kindOf(dir: string, dirent: Dirent): Promise<DirEntryKind> {
 
 function compareEntries(a: { name: string; kind: DirEntryKind }, b: { name: string; kind: DirEntryKind }): number {
   if (a.kind !== b.kind) return a.kind === 'dir' ? -1 : 1;
-  return a.name.localeCompare(b.name);
+  const hidden = Number(a.name.startsWith('.')) - Number(b.name.startsWith('.'));
+  return hidden || a.name.localeCompare(b.name);
 }
 
 /** List one directory on the server host; dot-entries only with `showHidden`. */

@@ -67,7 +67,7 @@ describe('usePathPicker', () => {
     await settle(60);
     await settle(10);
     expect(fsList).toHaveBeenCalledTimes(1);
-    expect(fsList).toHaveBeenCalledWith({ path: '/srv/', showHidden: false });
+    expect(fsList).toHaveBeenCalledWith({ path: '/srv/', showHidden: true });
     expect(out.current!.suggestions.map((row) => row.label)).toEqual(['nimbus', 'notes.md']);
     expect(out.current!.devices).toEqual(['gpu-box']);
 

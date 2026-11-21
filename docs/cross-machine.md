@@ -632,7 +632,8 @@ for one folder on the device: `{ path, showHidden? }` in, and
 `dir` or `file`. It reads names only, never contents. `~` and `~/…` start at
 the device user's home, Windows drive paths work in any of `D:\work`,
 `D:/work` and `/d/work`, a symlink is listed as the kind it points at, folders
-come before files, names starting with a dot appear only with `showHidden`, and
+come before files, names starting with a dot appear only with `showHidden` and
+after the other entries of their kind, and
 at most 500 entries are returned (`truncated` says when more exist). A client
 that answers `list` announces the `fs-list` capability; the server refuses to
 browse a device without it, with a message saying the device's client needs its

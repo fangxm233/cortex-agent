@@ -64,7 +64,8 @@ async function kindOf(dir: string, dirent: fs.Dirent): Promise<ListEntry['kind']
 
 function compareEntries(a: ListEntry, b: ListEntry): number {
   if (a.kind !== b.kind) return a.kind === 'dir' ? -1 : 1;
-  return a.name.localeCompare(b.name);
+  const hidden = Number(a.name.startsWith('.')) - Number(b.name.startsWith('.'));
+  return hidden || a.name.localeCompare(b.name);
 }
 
 async function readDirectory(dir: string): Promise<fs.Dirent[]> {

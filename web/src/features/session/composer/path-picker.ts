@@ -99,14 +99,12 @@ export function parsePathQuery(query: string): PathQuery {
 /** The `fs.list` input a folder query needs; null when the query lists nothing. */
 export function listTarget(query: PathQuery): { device?: string; path: string; showHidden: boolean } | null {
   if (query.kind !== 'dir') return null;
-  return { ...(query.device ? { device: query.device } : {}), path: query.dir, showHidden: query.leaf.startsWith('.') };
+  return { ...(query.device ? { device: query.device } : {}), path: query.dir, showHidden: true };
 }
 
 export function filterEntries(entries: FsEntry[], leaf: string): FsEntry[] {
   const needle = leaf.toLowerCase();
-  const hidden = leaf.startsWith('.');
-  const hits = entries.filter((entry) => (hidden || !entry.name.startsWith('.'))
-    && entry.name.toLowerCase().startsWith(needle));
+  const hits = entries.filter((entry) => entry.name.toLowerCase().startsWith(needle));
   return [...hits.filter((entry) => entry.kind === 'dir'), ...hits.filter((entry) => entry.kind !== 'dir')];
 }
 

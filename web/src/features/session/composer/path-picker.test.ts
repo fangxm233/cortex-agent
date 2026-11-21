@@ -72,8 +72,8 @@ describe('parsePathQuery', () => {
 });
 
 describe('listTarget and browseQuery', () => {
-  it('asks for hidden entries only when the leaf starts with a dot', () => {
-    expect(listTarget({ kind: 'dir', dir: '/srv/', leaf: 'no' })).toEqual({ path: '/srv/', showHidden: false });
+  it('always asks for hidden entries', () => {
+    expect(listTarget({ kind: 'dir', dir: '/srv/', leaf: 'no' })).toEqual({ path: '/srv/', showHidden: true });
     expect(listTarget({ kind: 'dir', device: 'gpu-box', dir: '~/', leaf: '.c' }))
       .toEqual({ device: 'gpu-box', path: '~/', showHidden: true });
     expect(listTarget({ kind: 'word', word: 'x' })).toBeNull();
@@ -91,10 +91,10 @@ describe('filterEntries', () => {
   it('matches the leaf as a case-insensitive prefix, folders first', () => {
     expect(filterEntries(LISTING.entries, 'no').map((entry) => entry.name)).toEqual(['Notes', 'notes.md']);
     expect(filterEntries(LISTING.entries, '').map((entry) => entry.name))
-      .toEqual(['Notes', 'nimbus', 'notes.md', 'atlas.py']);
+      .toEqual(['Notes', '.cache', 'nimbus', 'notes.md', 'atlas.py']);
   });
 
-  it('shows dot-entries only when the leaf starts with a dot', () => {
+  it('keeps dot-entries in the list and matches them by a leading dot', () => {
     expect(filterEntries(LISTING.entries, '.').map((entry) => entry.name)).toEqual(['.cache']);
   });
 });

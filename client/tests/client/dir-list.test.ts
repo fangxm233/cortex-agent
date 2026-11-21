@@ -33,7 +33,7 @@ test('listDirectory puts directories first, sorts by name and hides dot-entries'
     ]);
 
     const hidden = await listDirectory({ path: dir, showHidden: true });
-    assert.deepEqual(hidden.entries.map(e => e.name), ['.cache', 'alpha', 'zeta', '.env', 'a.txt', 'b.txt']);
+    assert.deepEqual(hidden.entries.map(e => e.name), ['alpha', 'zeta', '.cache', 'a.txt', 'b.txt', '.env']);
   });
 });
 

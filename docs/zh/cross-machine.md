@@ -395,7 +395,7 @@ send_file({ device: "trainer", files: [{ file_path: "/home/x/runs/loss.png" }, {
 
 ### list {#list}
 
-`list` 为输入框的[路径浏览器](./desktop-app.md#server-paths-in-the-composer)列出设备上的一个文件夹：输入 `{ path, showHidden? }`，返回 `{ path, parent, entries: [{ name, kind }], truncated }`，`kind` 为 `dir` 或 `file`。它只读名字，不读内容。`~` 和 `~/…` 从设备用户的家目录开始；Windows 盘符路径写成 `D:\work`、`D:/work` 或 `/d/work` 都可以；符号链接按其指向的类型列出；文件夹在前，文件在后；以点开头的名字只在 `showHidden` 时出现；最多返回 500 条（`truncated` 表示还有更多）。能应答 `list` 的客户端会上报 `fs-list` 能力；服务器不浏览没有该能力的设备，并提示该设备的客户端需要下一次[更新](#client-updates)。
+`list` 为输入框的[路径浏览器](./desktop-app.md#server-paths-in-the-composer)列出设备上的一个文件夹：输入 `{ path, showHidden? }`，返回 `{ path, parent, entries: [{ name, kind }], truncated }`，`kind` 为 `dir` 或 `file`。它只读名字，不读内容。`~` 和 `~/…` 从设备用户的家目录开始；Windows 盘符路径写成 `D:\work`、`D:/work` 或 `/d/work` 都可以；符号链接按其指向的类型列出；文件夹在前，文件在后；以点开头的名字只在 `showHidden` 时出现，排在同类条目之后；最多返回 500 条（`truncated` 表示还有更多）。能应答 `list` 的客户端会上报 `fs-list` 能力；服务器不浏览没有该能力的设备，并提示该设备的客户端需要下一次[更新](#client-updates)。
 
 ### 远程 AGENTS.md 文件 {#remote-agentsmd-files}
 
