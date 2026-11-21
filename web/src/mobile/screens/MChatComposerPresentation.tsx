@@ -1,6 +1,7 @@
-import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { SlashSuggestion } from '@/features/session/composer/composer-slash';
 import { PlusGlyph } from '@/design';
+import { CleanGlyph } from '@/features/workbench/composer/composer-chip';
 import { useVocabOptional } from '@/i18n';
 import { MC, MComposer, MONO, type MComposerProps } from '@/mobile/ui/kit';
 import { ComposerAttachmentStrip } from './MChatAttachments';
@@ -114,17 +115,67 @@ const composerChipStyle: CSSProperties = {
 
 const CHIP_LABEL: CSSProperties = { minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' };
 
-/** Model and thinking level share one chip: the model in the chip's ink, the level a step fainter
- *  after it. The level is also what goes first when the row runs out of width (it shrinks far faster
- *  than the model name), since the model is the fact worth keeping on screen. */
-function SelectionChip({ label, sub, onClick }: { label: string; sub?: string | null; onClick: () => void }): JSX.Element {
+const TOOL_GAP = 6;
+
+/** Whether the engine chip's full face fits the row. The room is the toolbar span's width less the
+ *  chips before this one; `full` is an unconstrained hidden copy of the face. Fractional widths, not
+ *  rounded ones: half a pixel short already ellipsizes the model name. */
+export function fullFaceFits(chip: HTMLElement, full: HTMLElement): boolean {
+  const row = chip.parentElement;
+  if (!row) return true;
+  let used = 0;
+  for (let el = chip.previousElementSibling; el; el = el.previousElementSibling) {
+    used += el.getBoundingClientRect().width + TOOL_GAP;
+  }
+  return full.getBoundingClientRect().width <= row.getBoundingClientRect().width - used;
+}
+
+/** Rechecked on every render (a clean flip resizes the chip before this one) and whenever the row or
+ *  the face itself resizes (rotation, a longer model name, fonts arriving). */
+function useFullFaceFits(chip: React.RefObject<HTMLElement>, full: React.RefObject<HTMLElement>): boolean {
+  const [fits, setFits] = useState(true);
+  useLayoutEffect(() => {
+    if (chip.current && full.current) setFits(fullFaceFits(chip.current, full.current));
+  });
+  useEffect(() => {
+    const button = chip.current;
+    const face = full.current;
+    const row = button?.parentElement;
+    if (!button || !face || !row || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(() => setFits(fullFaceFits(button, face)));
+    observer.observe(row);
+    observer.observe(face);
+    return () => observer.disconnect();
+  }, [chip, full]);
+  return fits;
+}
+
+function SelectionChipFace({ label, sub }: { label: string; sub?: string | null }): JSX.Element {
   return (
-    <button type="button" data-chip="selection" aria-label={sub ? `${label} · ${sub}` : label} onClick={onClick} style={{ ...composerChipStyle, flex: '0 1 auto' }}>
-      <span style={{ ...CHIP_LABEL, flex: '0 1 auto' }}>{label}</span>
-      {sub ? (
-        <span data-chip-sub style={{ ...CHIP_LABEL, flex: '0 12 auto', color: MC.muted, textOverflow: 'clip' }}>· {sub}</span>
-      ) : null}
-    </button>
+    <>
+      <span style={CHIP_LABEL}>{label}</span>
+      {sub ? <span data-chip-sub style={{ flex: 'none', whiteSpace: 'nowrap', color: MC.muted }}>· {sub}</span> : null}
+    </>
+  );
+}
+
+/** Model and thinking level share one chip: the model in the chip's ink, the level a step fainter
+ *  after it. When the whole face does not fit the row, the level goes first and goes whole, and only
+ *  then does the model name ellipsize, since the model is the fact worth keeping on screen. */
+function SelectionChip({ label, sub, onClick }: { label: string; sub?: string | null; onClick: () => void }): JSX.Element {
+  const chip = useRef<HTMLButtonElement>(null);
+  const full = useRef<HTMLSpanElement>(null);
+  const fits = useFullFaceFits(chip, full);
+  return (
+    <>
+      <button ref={chip} type="button" data-chip="selection" aria-label={sub ? `${label} · ${sub}` : label} onClick={onClick}
+        style={{ ...composerChipStyle, flex: '0 1 auto' }}>
+        <SelectionChipFace label={label} sub={fits ? sub : null} />
+      </button>
+      <span ref={full} aria-hidden="true" style={{ ...composerChipStyle, position: 'absolute', top: 0, right: 0, width: 'max-content', visibility: 'hidden', pointerEvents: 'none' }}>
+        <SelectionChipFace label={label} sub={sub} />
+      </span>
+    </>
   );
 }
 
@@ -133,9 +184,9 @@ function SelectionChip({ label, sub, onClick }: { label: string; sub?: string | 
  *  rules for the job at all, which is worth a glance rather than a sheet visit. A step fainter while
  *  the conversation is only following the host's default, so a name it chose for itself reads
  *  differently from a name it merely fell back to. On a draft it also carries clean mode (its sheet
- *  holds the switch and the allowed folders): inverted and suffixed while clean is on. It yields
- *  width first, but never down to an empty pill: of the two chips the model is the one that must
- *  stay legible on a phone. */
+ *  holds the switch and the allowed folders): inverted, with the clean glyph, while clean is on. It
+ *  keeps its width — environment names are short — and only a long one is capped, so the width a
+ *  phone lacks comes out of the engine chip's thinking level first. */
 function AgentChip({ axis, label, followingDefault, clean, onClick }: {
   /** What the chip IS, for the screen reader — the name alone would not say. */
   axis: string;
@@ -154,11 +205,11 @@ function AgentChip({ axis, label, followingDefault, clean, onClick }: {
       data-agent-clean={clean ? 'true' : undefined}
       aria-label={clean ? `${axis} · ${label} · ${cleanLabel}` : `${axis} · ${label}`}
       onClick={onClick}
-      style={{ ...composerChipStyle, flex: '0 3 auto', minWidth: 52, color,
+      style={{ ...composerChipStyle, flex: 'none', maxWidth: '38%', color,
         background: clean ? MC.inkSolid : composerChipStyle.background }}
     >
-      <span style={{ ...CHIP_LABEL, flex: '0 1 auto' }}>{label}</span>
-      {clean ? <span data-chip-sub style={{ ...CHIP_LABEL, flex: '0 2 auto', opacity: 0.7 }}>· {cleanLabel}</span> : null}
+      {clean ? <CleanGlyph /> : null}
+      <span style={CHIP_LABEL}>{label}</span>
     </button>
   );
 }

@@ -18,7 +18,7 @@ vi.mock('@/design', async (importOriginal) => {
 });
 
 import { AllowedPathsSheet, MobilePathMenu, MPathBrowserBody, PathBrowserSheet } from './MChatPaths';
-import { AttachMenu, ComposerTools } from './MChatComposerPresentation';
+import { AttachMenu, ComposerTools, fullFaceFits } from './MChatComposerPresentation';
 
 const DIR: PathSuggestion = { key: 'entry:atlas', kind: 'dir', label: 'atlas', pick: { path: '/srv/atlas', kind: 'dir' }, enter: '/srv/atlas/' };
 const FILE: PathSuggestion = { key: 'entry:notes.md', kind: 'file', label: 'notes.md', pick: { path: '/srv/notes.md', kind: 'file' } };
@@ -162,7 +162,16 @@ describe('mobile composer entry points', () => {
     expect(chips[0].props['data-agent-clean']).toBe('true');
     expect(chips[0].props['aria-label']).toBe('Agent · main · Clean');
     expect(chips[0].props.style.background).toBe('var(--ink-solid-bg)');
+    expect(chips[0].findAll((node) => node.type === 'svg')).toHaveLength(1);
     act(() => chips[0].props.onClick());
     expect(setAgentOpen).toHaveBeenCalledWith(true);
+  });
+
+  it('drops the thinking level only when the full engine chip outgrows the room the row leaves it', () => {
+    const box = (width: number, extra: object = {}) => ({ getBoundingClientRect: () => ({ width }), ...extra }) as never;
+    const agent = box(68, { previousElementSibling: null });
+    const chip = (rowWidth: number) => box(140, { parentElement: box(rowWidth), previousElementSibling: agent });
+    expect(fullFaceFits(chip(230), box(156))).toBe(true);
+    expect(fullFaceFits(chip(229.5), box(156))).toBe(false);
   });
 });

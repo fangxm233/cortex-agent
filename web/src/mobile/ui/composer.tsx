@@ -194,14 +194,14 @@ function ExpandButton({ onClick }: { onClick: () => void }): JSX.Element {
   );
 }
 
-/** ＋ and the mode keys at the left; the chips and the send keys gathered at the right
- *  — the chips carry the push themselves (an empty spacer would also claim a gap on each side, and
- *  on a phone toolbar those pixels are width the engine chip needs). */
+/** ＋ and the mode keys at the left; the chips and the send keys gathered at the right. The chips'
+ *  span takes all the width between and packs them to its end, so a chip that sizes itself to the
+ *  room it has (the engine chip) sees the whole of it, not only what it last used. */
 function ComposerToolbar(props: MComposerProps): JSX.Element {
   return (
     <div data-composer-toolbar style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 10 }}>
       {props.leading}
-      <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flex: '0 1 auto' }}>{props.tools}</span>
+      <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6, minWidth: 0, flex: '1 1 auto' }}>{props.tools}</span>
       <SendOrStopKey props={props} size={34} />
     </div>
   );
