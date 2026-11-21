@@ -3,7 +3,7 @@ import type { ExtensionContext, InlineExtension, ToolDefinition } from '@earendi
 import { findRole, loadRoles, type AgentRole } from '@core/agents/roles.js';
 import {
   MAX_SUBAGENT_TASKS, SUBAGENT_CHAIN_DESCRIPTION, SUBAGENT_CLEAN_DESCRIPTION, SUBAGENT_DESCRIPTION,
-  SUBAGENT_FILES_DESCRIPTION, SUBAGENT_PARALLEL_DESCRIPTION,
+  SUBAGENT_FILES_DESCRIPTION, SUBAGENT_PARALLEL_DESCRIPTION, SUBAGENT_ALLOW_DESCRIPTION,
   resolveInvocation,
 } from '@core/agents/subagent/schema.js';
 import {
@@ -27,6 +27,14 @@ import { checkTaskModels, type CheckDelegatedModel } from '@core/agents/subagent
 import type { SubagentNotice } from '@core/agents/subagent/types.js';
 import { openChildWorkspace, prepareCleanTasks, withWorkspaceNote } from '@core/agents/subagent/workspace.js';
 import { PI_CLEAN_WORKSPACE_ENV } from './session-options.js';
+import type { AllowedPath } from '@core/allowed-paths.js';
+
+/** One path granted to a child; validated again by `resolveInvocation`. */
+const AllowEntrySchema = Type.Object({
+  path: Type.String(),
+  device: Type.Optional(Type.String()),
+  write: Type.Optional(Type.Boolean()),
+});
 
 /** Optional per-task fields shared by single mode and each parallel / chain task. */
 function taskOptionFields(described: SubagentFieldDescriptions) {
@@ -37,6 +45,7 @@ function taskOptionFields(described: SubagentFieldDescriptions) {
     })),
     clean: Type.Optional(Type.Boolean({ description: SUBAGENT_CLEAN_DESCRIPTION })),
     files: Type.Optional(Type.Array(Type.String(), { description: SUBAGENT_FILES_DESCRIPTION })),
+    allow: Type.Optional(Type.Array(AllowEntrySchema, { description: SUBAGENT_ALLOW_DESCRIPTION })),
   };
 }
 
@@ -49,6 +58,7 @@ const TaskSchema = Type.Object({
   backend: Type.Optional(Type.Union([Type.Literal('claude'), Type.Literal('pi')])),
   clean: Type.Optional(Type.Boolean()),
   files: Type.Optional(Type.Array(Type.String())),
+  allow: Type.Optional(Type.Array(AllowEntrySchema)),
 });
 
 /** The field descriptions track the live catalog, so the schema is built per tool instead of being
@@ -154,6 +164,17 @@ export interface SubagentToolDeps {
   stopBackgroundSubagent?: StopBackgroundSubagent;
   /** Refuses a model the delegation policy does not admit. Absent: any model may be named. */
   checkModel?: CheckDelegatedModel;
+  /** A session's current authorized paths, which the children of a clean session inherit. Absent:
+   *  children get only what their own `allow` grants. */
+  sessionAllowedPaths?: (sessionId: string) => Promise<AllowedPath[]>;
+}
+
+/** A clean parent's authorized paths, read when the call is made: the list may change between
+ *  turns without restarting the session. Best-effort — a failed read grants nothing extra. */
+async function inheritedAllowedPaths(deps: SubagentToolDeps, parentWorkspace: string | null): Promise<AllowedPath[]> {
+  const sessionId = deps.parentEnv.CORTEX_SESSION_ID;
+  if (!parentWorkspace || !sessionId || !deps.sessionAllowedPaths) return [];
+  return deps.sessionAllowedPaths(sessionId).catch(() => []);
 }
 
 /**
@@ -332,7 +353,8 @@ function subagentExecutor(deps: SubagentToolDeps): ToolDefinition<SubagentParame
     const parentWorkspace = deps.parentEnv[PI_CLEAN_WORKSPACE_ENV] || null;
     // Fail before any child starts if a role or a given file is missing: a half-run fan-out is
     // worse than none.
-    const invocation = prepareCleanTasks(resolveInvocation(params), { cwd: ctx.cwd, parentWorkspace });
+    const parentAllowed = await inheritedAllowedPaths(deps, parentWorkspace);
+    const invocation = prepareCleanTasks(resolveInvocation(params), { cwd: ctx.cwd, parentWorkspace, parentAllowed });
     const roles = loadRoles(deps.rolesDir);
     for (const task of invocation.tasks) findRole(roles, task.subagent_type);
     const context = { cwd: ctx.cwd, model: fallbackModel(ctx), parentWorkspace };

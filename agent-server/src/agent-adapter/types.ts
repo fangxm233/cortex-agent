@@ -50,6 +50,8 @@ export interface CortexContextEnv {
   trackSessionId?: string | null;
   /** Cortex execution record id, surfaced as CORTEX_EXECUTION_ID to subprocess env. */
   executionId?: string | null;
+  /** A clean run, surfaced as CORTEX_CLEAN=1 so its Cortex tools add no Cortex context either. */
+  clean?: boolean;
 }
 
 /**

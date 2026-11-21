@@ -100,6 +100,17 @@ test('the agent tool advertises all three modes and the background flag', () => 
   assert.match(description, /children cannot delegate/);
 });
 
+test('the agent tool takes allow on single tasks and on each parallel or chain task', () => {
+  const { shape, description } = registerTools().get('agent')!;
+  const entries = [{ path: '/srv/orchard' }, { path: '/data/nimbus', device: 'atlas', write: false }];
+  assert.equal(shape.allow.safeParse(entries).success, true);
+  assert.equal(shape.allow.safeParse([{ device: 'atlas' }]).success, false);
+  assert.equal(shape.parallel.safeParse([{ description: 'd', prompt: 'p', subagent_type: 'r', allow: entries }]).success, true);
+  assert.equal(shape.chain.safeParse([{ description: 'd', prompt: 'p', subagent_type: 'r', allow: entries }]).success, true);
+  assert.match(description, /only paths the user authorized/);
+  assert.match(shape.allow.description, /write \(default true/);
+});
+
 // --- webhook proxy ---
 
 test('a foreground call starts the run, then polls until it settles', async () => {

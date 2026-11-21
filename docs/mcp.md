@@ -62,7 +62,7 @@ subagents included.
 | `remote_glob` | `device`, `pattern`, `path?` | Find files matching a glob pattern on a remote device |
 | `remote_grep` | `device`, `pattern`, `path?`, `glob?`, `type?`, `output_mode?`, `-A?`, `-B?`, `-C?` (alias `context?`), `-i?`, `-n?`, `head_limit?`, `offset?`, `multiline?` | Search file contents on a remote device using ripgrep |
 | `current_time` | `timezone?` | Get the current date/time; optional IANA timezone (defaults to server local). Returns Unix epoch, UTC ISO, and localized wall-clock with offset |
-| `agent` | single (`description`, `prompt`, `subagent_type`) **or** `parallel[]` **or** `chain[]` (each item `description`, `prompt`, `subagent_type`, `model?`, `backend?`, `clean?`, `files?`), plus `model?`, `backend?`, `clean?`, `files?`, `run_in_background?` | Delegate work to an isolated subagent on either backend |
+| `agent` | single (`description`, `prompt`, `subagent_type`) **or** `parallel[]` **or** `chain[]` (each item `description`, `prompt`, `subagent_type`, `model?`, `backend?`, `clean?`, `files?`, `allow?`), plus `model?`, `backend?`, `clean?`, `files?`, `allow?`, `run_in_background?` | Delegate work to an isolated subagent on either backend |
 | `agent_stop` | `agent_id` | Stop a running subagent and discard whatever it had produced |
 
 The remote tools are registered by
@@ -74,9 +74,12 @@ The remote tools share some behavior:
 - The first remote tool in a session's surface carries a catalog of the devices
   registered in `machines.json` in its description, Windows machines marked, so
   the agent knows which `device` values exist. A call to a device that is not
-  connected fails with the list of devices that are online.
+  connected fails with the list of devices that are online. The same
+  description says that `<device>:<path>` refers to a path on that device, the
+  form the path browser and authorized paths use.
 - `remote_read`, `remote_write` and `remote_edit` add the target's `AGENTS.md`
-  ancestor chain on that device to their result, once per file per session (see
+  ancestor chain on that device to their result, once per file per session,
+  except in a clean session (see
   [cross-machine.md](./cross-machine.md#remote-agentsmd-files)).
 - `remote_read` returns images and PDFs as media; the server downscales large
   images when `sharp` is available.
@@ -91,7 +94,10 @@ delegated run appears in the parent's transcript, is billed to the parent, and
 can be stopped from the UI. A foreground call that is still running after 25
 minutes is handed to the background and its result arrives later. `clean` runs
 a child in a workspace of its own without Cortex context, and `files` copies
-files into that workspace's `inputs/` (implying `clean`). See
+files into that workspace's `inputs/` (implying `clean`). `allow` lists paths
+the user authorized that the child may use where they are, each
+`{ path, device?, write? }` with `write` defaulting to true; the child receives
+them as an `[Authorized Paths]` block ahead of its task. See
 [backends.md](./backends.md#subagents).
 
 PI sessions never receive the MCP `agent` and `agent_stop`: PI registers its

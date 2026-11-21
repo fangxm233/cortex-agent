@@ -88,6 +88,15 @@ export const uimsgEn = {
   'ui.project.protected': 'The general project cannot be deleted',
   'ui.project.runningDelete': 'A session in this project is running — stop it before deleting the project',
   'ui.machine.unknown': 'Unknown machine: ${name}',
+  // path picker / authorized paths
+  'ui.fs.notFound': 'Folder not found: ${path}',
+  'ui.fs.notDirectory': 'Not a folder: ${path}',
+  'ui.fs.denied': 'No permission to open ${path}',
+  'ui.fs.notAbsolute': 'Enter an absolute path or one starting with ~: ${path}',
+  'ui.fs.deviceOffline': 'Device ${name} is offline',
+  'ui.fs.clientTooOld': 'Device ${name} can be browsed after its client updates, which happens on its next reconnect',
+  'ui.fs.pathMissing': 'Path not found: ${path}',
+  'ui.session.notClean': 'Only a clean session has authorized paths',
 } as const;
 
 export const uimsgZh: Record<keyof typeof uimsgEn, string> = {
@@ -167,4 +176,12 @@ export const uimsgZh: Record<keyof typeof uimsgEn, string> = {
   'ui.project.protected': 'general 项目不能删除。',
   'ui.project.runningDelete': '该项目有会话正在运行——请先停止，再删除项目。',
   'ui.machine.unknown': '未知机器：${name}',
+  'ui.fs.notFound': '找不到文件夹：${path}',
+  'ui.fs.notDirectory': '不是文件夹：${path}',
+  'ui.fs.denied': '没有权限打开：${path}',
+  'ui.fs.notAbsolute': '请输入绝对路径或以 ~ 开头的路径：${path}',
+  'ui.fs.deviceOffline': '设备 ${name} 不在线',
+  'ui.fs.clientTooOld': '设备 ${name} 的 client 更新后才能浏览，下次重连时会自动更新',
+  'ui.fs.pathMissing': '路径不存在：${path}',
+  'ui.session.notClean': '只有干净会话可以设置允许访问的路径',
 };

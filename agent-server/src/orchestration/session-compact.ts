@@ -27,6 +27,8 @@ export interface CompactSessionDeps {
     /** Compaction removes the already-delivered [Board] block from backend history, so the
      *  delivery marker has to go with it or the block is never seen again. */
     clearBoardBlockDelivery(sessionId: string): Promise<unknown>;
+    /** The same for the delivered [Authorized Paths] list of a clean session. */
+    clearAllowedPathsBlockDelivery(sessionId: string): Promise<unknown>;
   };
   /** The registry's one answer to "may a command touch this session's pooled engine": see
    *  `core/session-state.ts`'s `channelEngineBusy`. */
@@ -96,6 +98,7 @@ async function applyCompactResult(
     : null;
   await deps.sessions.updateContextUsage(session.sessionId, contextUsage);
   await deps.sessions.clearBoardBlockDelivery(session.sessionId);
+  await deps.sessions.clearAllowedPathsBlockDelivery(session.sessionId);
   deps.publish({
     sessionId: session.sessionId,
     channel: session.channel,

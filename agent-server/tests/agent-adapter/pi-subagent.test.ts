@@ -964,6 +964,47 @@ test('a clean PI parent runs its children in its own workspace, files copied in,
   }
 });
 
+test('a clean PI parent\'s children get the session\'s authorized paths, read when the call is made', async () => {
+  const workspace = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-pi-allow-')), 'ws');
+  fs.mkdirSync(path.join(workspace, 'inputs'), { recursive: true });
+  const asked: string[] = [];
+  const harness = createHarness({}, {
+    env: { [PI_CLEAN_WORKSPACE_ENV]: workspace, CORTEX_SESSION_ID: 'lead-1' },
+    deps: { sessionAllowedPaths: async (id) => { asked.push(id); return [{ path: '/srv/orchard', write: false }]; } },
+  });
+  try {
+    const run = harness.tool.execute('tool-allow', singleParams({ allow: [{ path: '/srv/extra' }] }), undefined, undefined, context(workspace));
+    await waitForPrompts(harness, 1);
+    assert.deepEqual(asked, ['lead-1']);
+    assert.equal(harness.sessions[0].prompts[0], [
+      '[Authorized Paths]', '- /srv/orchard (read only)', '- /srv/extra (read, write)', '', 'Task: Find the adapter entry point.',
+    ].join('\n'));
+    assert.equal(harness.childEnvs[0].CORTEX_CLEAN, '1', 'the clean child\'s tools stay clean');
+    harness.sessions[0].finish('ok');
+    await run;
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test('an ordinary PI parent does not look up a session list; its children get only their own allow', async () => {
+  const asked: string[] = [];
+  const harness = createHarness({}, {
+    env: { CORTEX_SESSION_ID: 'plain-1' },
+    deps: { sessionAllowedPaths: async (id) => { asked.push(id); return [{ path: '/srv/orchard', write: true }]; } },
+  });
+  try {
+    const run = harness.tool.execute('tool-plain', singleParams(), undefined, undefined, context(harness.root));
+    await waitForPrompts(harness, 1);
+    assert.deepEqual(asked, []);
+    assert.equal(harness.sessions[0].prompts[0], 'Task: Find the adapter entry point.');
+    harness.sessions[0].finish('ok');
+    await run;
+  } finally {
+    harness.cleanup();
+  }
+});
+
 test('a PI task naming a missing file is refused before any child session starts', async () => {
   const harness = createHarness();
   try {

@@ -14,6 +14,7 @@ import { handleRateLimitEvent } from '../costs/rate-limit-throttle.js';
 import { usageStore } from '../costs/usage-store.js';
 import { openBundledMcpServer } from '../mcp/bundled-server.js';
 import { runForeignSubagent } from '../agents/subagent/foreign.js';
+import { sessionStore } from '@store/session-registry-repo.js';
 import type {
   StartBackgroundSubagent, StopBackgroundSubagent,
 } from '../../agent-adapter/pi/background-subagent.js';
@@ -51,6 +52,8 @@ const PI_ADAPTER = new PIAdapter(undefined, PI_SESSIONS_DIR, {
     // An unregistered bridge has no run table, so no id it was given can exist — which is exactly
     // what "null" means to `agent_stop`. The tool stays registered either way.
     stopBackgroundSubagent: (id) => (piBackground.stop ? piBackground.stop(id) : Promise.resolve(null)),
+    // Read per call: a clean session's list changes between turns without a respawn.
+    sessionAllowedPaths: async (sessionId) => (await sessionStore.getById(sessionId))?.allowedPaths ?? [],
   },
 });
 

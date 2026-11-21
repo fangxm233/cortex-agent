@@ -109,6 +109,42 @@ export const modelsCatalogInput = z.object({});
 
 export const machinesListInput = z.object({});
 
+// ── fs.* — browse directories on the server host or a connected device (path picker) ──
+
+/** Most paths one session may hold in its authorized list. */
+export const MAX_ALLOWED_PATHS = 50;
+
+/** A device name as `fs.*` and authorized paths take it; absent means the server host. */
+const deviceNameInput = z.string().min(1).optional();
+
+export const fsListInput = z.object({
+  device: deviceNameInput,
+  /** Absolute path on that machine; `~` and `~/…` start at its home directory. */
+  path: z.string().min(1),
+  /** Include dot-entries. Omitted → false. */
+  showHidden: z.boolean().optional(),
+});
+
+export const fsRecentInput = z.object({});
+
+/** Record a path the user just picked, at the top of the shared recent list. */
+export const fsTouchRecentInput = z.object({
+  device: deviceNameInput,
+  path: z.string().min(1),
+  kind: z.enum(['dir', 'file']),
+});
+
+/** One path a clean session may use outside its workspace. */
+export const allowedPathInput = z.object({
+  device: deviceNameInput,
+  /** Absolute path on that machine (`~` is expanded when the path is checked). */
+  path: z.string().min(1),
+  /** Write access; false means read only. */
+  write: z.boolean(),
+});
+
+const allowedPathsInput = z.array(allowedPathInput).max(MAX_ALLOWED_PATHS);
+
 export const machineDetailInput = z.object({
   /** Machine name as registered in machines.json. */
   machine: z.string().min(1),
@@ -353,6 +389,13 @@ export const sessionsResolveMediaInput = z.object({
   src: z.string().min(1),
 });
 
+/** Args for `sessions.setAllowedPaths`: replace a clean session's authorized paths. The agent gets
+ *  the new list on its next turn. Paths not already in the list must exist. */
+export const sessionsSetAllowedPathsInput = z.object({
+  sessionId: z.string().min(1),
+  allowedPaths: allowedPathsInput,
+});
+
 /** Args for `sessions.cancelResume`: decline the auto-resume promised when a rate limit
  *  interrupted this session's turn. */
 export const sessionsCancelResumeInput = z.object({
@@ -382,6 +425,9 @@ export const sessionsCreateAndSendInput = z.object({
   /** Clean mode: the session works in its own folder without project context. Fixed for the
    *  session's life. Omitted → false. */
   clean: z.boolean().optional(),
+  /** Paths outside the workspace the clean session may use; only valid with `clean`. Each must
+   *  exist. Omitted → none. */
+  allowedPaths: allowedPathsInput.optional(),
   /** First user message text. */
   text: z.string(),
   /** Temporary upload directory id (draft mode). Attachments were uploaded under this id
@@ -888,6 +934,8 @@ export const queryInputSchemas = {
   'hooks.list': hooksListInput,
   'machines.list': machinesListInput,
   'machines.detail': machineDetailInput,
+  'fs.list': fsListInput,
+  'fs.recent': fsRecentInput,
   'skills.list': skillsListInput,
   'skills.session': skillsSessionInput,
   'plugins.list': pluginsListInput,
@@ -926,6 +974,8 @@ export const mutateInputSchemas = {
   'sessions.cancelResume': sessionsCancelResumeInput,
   'sessions.rewind': sessionsRewindInput,
   'sessions.resolveMedia': sessionsResolveMediaInput,
+  'sessions.setAllowedPaths': sessionsSetAllowedPathsInput,
+  'fs.touchRecent': fsTouchRecentInput,
   'executions.cancel': executionsCancelInput,
   'waitpoints.cancel': waitpointsCancelInput,
   'schedules.pause': scheduleActionInput,

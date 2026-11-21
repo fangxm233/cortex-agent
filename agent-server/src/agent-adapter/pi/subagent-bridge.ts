@@ -1,6 +1,7 @@
 import type { StartBackgroundSubagent, StopBackgroundSubagent } from './background-subagent.js';
 import type { RunForeignSubagent } from './subagent.js';
 import type { CheckDelegatedModel } from '@core/agents/subagent/delegation-policy.js';
+import type { AllowedPath } from '@core/allowed-paths.js';
 
 /**
  * What the `agent` tool cannot do on its own.
@@ -18,4 +19,6 @@ export interface PiSubagentBridge {
   runForeignSubagent?: RunForeignSubagent;
   startBackgroundSubagent?: StartBackgroundSubagent;
   stopBackgroundSubagent?: StopBackgroundSubagent;
+  /** A session's current authorized paths, for the children of a clean session. */
+  sessionAllowedPaths?: (sessionId: string) => Promise<AllowedPath[]>;
 }

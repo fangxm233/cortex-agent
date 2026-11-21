@@ -22,7 +22,9 @@ import type {
   SessionsRewindReturn,
   SessionsCancelResumeReturn,
   MutateArgs,
+  AllowedPath,
 } from '../types.js';
+import { pathFailure, settleAllowedPaths } from '../fs-paths.js';
 import type { AttachmentMeta } from '@core/types/agent-types.js';
 import { removeDirectResume } from '@domain/costs/resume-registry.js';
 import { projectBoardDecisionAction } from '@domain/boards/decision-projection.js';
@@ -191,6 +193,21 @@ export async function handleMarkManyReadSessions(
   return { ok: true, data: { marked } };
 }
 
+/** A draft's authorized paths, checked before the session exists; only a clean draft has them. */
+async function draftAllowedPaths(
+  deps: UiServiceDeps,
+  args: MutateArgs<'sessions.createAndSend'>,
+): Promise<Result<AllowedPath[]>> {
+  const requested = args.allowedPaths ?? [];
+  if (requested.length === 0) return { ok: true, data: [] };
+  if (!args.clean) return { ok: false, code: 'invalid-args', message: t('ui.session.notClean') };
+  try {
+    return { ok: true, data: await settleAllowedPaths(deps, requested) };
+  } catch (error) {
+    return pathFailure(error);
+  }
+}
+
 // Create a fresh session AND send the first message in one atomic operation. Used by the workbench
 // "New Conversation" draft flow (task 15b): the session is created only when the user sends their
 // first message, at which point the engine choice is known and the backend is resolved correctly.
@@ -204,6 +221,8 @@ export async function handleCreateAndSend(
   if (!args.text.trim() && (!args.attachments || args.attachments.length === 0)) {
     return { ok: false, code: 'invalid-args', message: t('ui.session.textOrAttachments') };
   }
+  const allowed = await draftAllowedPaths(deps, args);
+  if (!allowed.ok) return allowed as Err;
   const { sessionId, channel } = await deps.createDirectSession({
     projectId: args.projectId,
     // The draft composer's environment choice, applied at creation for the same reason as the
@@ -213,6 +232,7 @@ export async function handleCreateAndSend(
     // Apply the complete engine choice before the first turn.
     selection: args.selection,
     ...(args.clean ? { clean: true } : {}),
+    ...(allowed.data.length > 0 ? { allowedPaths: allowed.data } : {}),
   });
 
   // If the client uploaded files under a draft upload id, move them to the real

@@ -12,6 +12,7 @@ import { isOpenStream, openReverseStream } from './reverse-stream.js';
 import { isOpenFileStream, openFileStream } from './file-stream.js';
 import { resolveServerUrl } from './server-url.js';
 import { detectGpuCount } from './gpu-detect.js';
+import { listDirectory } from './dir-list.js';
 import { computeSelfBundleHash, handleUpdateMessage, defaultRespawn } from './self-update.js';
 import type { ClientAction, ClientCapability, ClientFrame, CommandFrame, ServerFrame, UpdateFrame } from './protocol.js';
 
@@ -44,7 +45,7 @@ function getClientHelp(): string {
     '',
     'Behavior:',
     '  • Opens a WebSocket to CORTEX_SERVER_URL, else serverUrl, else ws://<serverHost>:<serverPort>.',
-    '  • Receives bash/read/write/edit/glob/grep commands.',
+    '  • Receives bash/read/write/edit/glob/grep/list commands.',
     '  • Exits if the server rejects the handshake (e.g. device already connected).',
     '  • Reconnects automatically on transient disconnects.',
     '',
@@ -189,7 +190,8 @@ function detectCapabilities(): ClientCapability[] {
   // `file-stream` is a protocol capability, not a probed binary: it tells the server this client
   // is new enough to answer `file.stat` + `open-file-stream`, so the server can fail with a clear
   // message on an old client instead of timing out waiting for a callback that never comes.
-  const caps: ClientCapability[] = ['file-stream'];
+  // `fs-list` is the same kind of protocol capability: this client answers the `list` action.
+  const caps: ClientCapability[] = ['file-stream', 'fs-list'];
   try {
     execFileSync('rg', ['--version'], { timeout: 5000, stdio: 'pipe', windowsHide: true });
     caps.push('rg');
@@ -567,6 +569,7 @@ const COMMAND_HANDLERS: Record<ClientAction, (params: any) => Promise<CommandOut
   edit: async (params) => settle(handleEdit(params)),
   glob: async (params) => settle(await handleGlob(params)),
   grep: async (params) => settle(await handleGrep(params)),
+  list: async (params) => ({ success: true, data: await listDirectory(params) }),
 };
 
 async function handleCommand(action: string, params: any): Promise<CommandOutcome> {

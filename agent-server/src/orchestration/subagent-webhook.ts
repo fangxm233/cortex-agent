@@ -12,6 +12,7 @@ import type { SubagentParentContext } from '@domain/agents/subagent/runner.js';
 import type { SubagentToolResult } from '@core/agents/subagent/orchestrate.js';
 import { resolveRunSelection } from '@domain/runs/config-resolver.js';
 import { cleanWorkspaceOf } from '@core/workspace.js';
+import type { AllowedPath } from '@core/allowed-paths.js';
 
 export interface SubagentWebhookReply {
   success: boolean;
@@ -32,9 +33,11 @@ async function parentContextFor(data: Record<string, any>): Promise<SubagentPare
   };
 }
 
-/** A clean parent's workspace, which its children share. */
-async function parentWorkspaceFor(sessionId: string | null): Promise<string | null> {
-  return sessionId ? cleanWorkspaceOf(await sessionStore.getById(sessionId)) : null;
+/** A clean parent's workspace, which its children share, and its authorized paths, which they get. */
+async function cleanParentFor(sessionId: string | null): Promise<{ parentWorkspace: string | null; parentAllowed: AllowedPath[] }> {
+  const session = sessionId ? await sessionStore.getById(sessionId) : null;
+  const parentWorkspace = cleanWorkspaceOf(session);
+  return { parentWorkspace, parentAllowed: parentWorkspace ? session?.allowedPaths ?? [] : [] };
 }
 
 function resultText(result: SubagentToolResult | null): string {
@@ -63,7 +66,7 @@ export async function handleSubagentWebhook(data: Record<string, any>): Promise<
         params: data.params,
         background,
         cwd: typeof data.cwd === 'string' && data.cwd ? data.cwd : process.cwd(),
-        parentWorkspace: await parentWorkspaceFor(sessionId),
+        ...await cleanParentFor(sessionId),
         parent,
         sessionId,
         checkModel: checkDelegatedModel,

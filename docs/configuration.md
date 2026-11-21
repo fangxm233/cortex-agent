@@ -718,6 +718,8 @@ session:
   without `project`. PI loads no context files;
 - loads no Cortex rules and runs no agent hooks;
 - receives no `[Session Project]`, `[Session Transcripts]` or `[Board]` block;
+- gets no device `AGENTS.md` files from the remote tools (see
+  [Remote AGENTS.md files](./cross-machine.md#remote-agentsmd-files));
 - on Claude, gets no git status or git instructions in its system prompt
   (`includeGitInstructions: false`), so the repository that holds
   `$CORTEX_HOME` does not show its branch and recent commits to the agent.
@@ -726,13 +728,44 @@ Everything else its environment gives it stays: the system prompt and
 directive, tools, skills, MCP tools, the user profile and the team blocks. A
 **Workspace** section follows the system prompt. It tells the agent to read and
 write inside the workspace by default. Files or directories outside it are
-accessible when the user explicitly authorizes them for the task, within the
-authorized paths and operations; external writes require permission to write.
-A path merely appearing in a task, error or config file grants no access. The
-agent keeps scratch files in the workspace's `tmp/` and asks for permission when
-it needs an external path that has not been authorized. The text ships as
-`defaults/prompts/clean-workspace.md`; a `prompts/clean-workspace.md` of yours
-replaces it, with `{{workspace}}` standing for the workspace's absolute path.
+accessible when the user authorizes them — on the conversation's authorized
+path list (below) or in the conversation itself — within the authorized access;
+external writes require permission to write. A path merely appearing in a task,
+error or config file grants no access. The agent keeps scratch files in the
+workspace's `tmp/` and asks for permission when it needs an external path that
+has not been authorized. The text ships as `defaults/prompts/clean-workspace.md`;
+a `prompts/clean-workspace.md` of yours replaces it, with `{{workspace}}`
+standing for the workspace's absolute path.
+
+#### Authorized paths
+
+A clean conversation carries a list of paths outside its workspace that its
+agent may use, each either read-write or read-only. A path on a connected device
+is written `<device>:<path>` and is reached with the remote tools. While the
+draft is open, a folder chip next to **Clean** opens the list; in a running
+clean conversation the list sits under the workspace path. **Add** opens the
+[path browser](./desktop-app.md#server-paths-in-the-composer), and picking a
+path with `@` or the **+** menu while composing in a clean conversation adds it
+to the list as well, read-write. Each entry can be switched to read-only or
+removed. A path must exist when it is added, and `~` is expanded to the home
+directory of the machine that holds it.
+
+The agent learns the list from an `[Authorized Paths]` block placed before the
+user's message: on the conversation's first turn when the list is not empty, and
+on the next turn after any change, including once when the list becomes empty.
+After a context compaction the current list goes out again.
+
+```
+[Authorized Paths]
+- /home/alice/orchard (read, write)
+- trainer:/data/nimbus (read only; on device trainer, use the remote_* tools)
+```
+
+The workspace section tells the agent that the most recent block is the current
+list. Editing it leaves the system prompt alone, so the agent is not restarted.
+In the Web UI API the list is set at creation by `sessions.createAndSend`
+(`allowedPaths`, with `clean`) and replaced by `sessions.setAllowedPaths`; a
+conversation that is not clean has no list.
 
 Files attached to a clean conversation are copied into `inputs/` under their own
 names, and the agent is pointed at the copies. Clean mode keeps Cortex context
@@ -741,7 +774,8 @@ the agent in at the operating-system level. Workspaces are never deleted — the
 retention sweep that removes an old session leaves its workspace in place,
 since it may hold what the agent produced.
 
-Subagents run clean the same way; see [Subagents](./backends.md#subagents).
+Subagents run clean the same way, and a clean conversation's subagents get its
+authorized paths; see [Subagents](./backends.md#subagents).
 
 ### Skills outside `pluginDirs`
 

@@ -26,6 +26,7 @@ interface Log {
   snapshots: unknown[];
   events: unknown[];
   boardBlockCleared?: string[];
+  allowedPathsCleared?: string[];
 }
 
 function makeDeps(log: Log, overrides: Partial<CompactSessionDeps> = {}): CompactSessionDeps {
@@ -35,6 +36,9 @@ function makeDeps(log: Log, overrides: Partial<CompactSessionDeps> = {}): Compac
       updateContextUsage: async (sessionId, usage) => { log.snapshots.push({ sessionId, usage }); },
       clearBoardBlockDelivery: async (sessionId) => {
         (log.boardBlockCleared ??= []).push(sessionId);
+      },
+      clearAllowedPathsBlockDelivery: async (sessionId) => {
+        (log.allowedPathsCleared ??= []).push(sessionId);
       },
     },
     engineBusy: () => false,
@@ -178,6 +182,7 @@ test('a real compaction forgets that the [Board] block was already delivered', a
   const log = freshLog();
   await compactSessionContext('track-1', makeDeps(log));
   assert.deepEqual(log.boardBlockCleared, ['track-1']);
+  assert.deepEqual(log.allowedPathsCleared, ['track-1'], 'the delivered [Authorized Paths] list goes too');
 
   const noopLog = freshLog();
   await compactSessionContext('track-1', makeDeps(noopLog, {

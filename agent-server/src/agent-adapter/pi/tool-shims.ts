@@ -27,6 +27,7 @@ import { webSearchTool } from './web-search.js';
 import { allowedToolLabels, hasNativeAgent } from './native-tool-policy.js';
 import { installDescribedBash } from './bash-description.js';
 import { bashOutputDir } from './bash-output-cap.js';
+import type { AllowedPath } from '@core/allowed-paths.js';
 
 export interface ToolShimHooks {
   /** Receives each event a subagent forwards for the parent's transcript. */
@@ -46,6 +47,8 @@ export interface ToolShimHooks {
   stopBackgroundSubagent?: StopBackgroundSubagent;
   /** Refuses a model the host's delegation policy does not admit; absent, any model may be named. */
   checkDelegatedModel?: CheckDelegatedModel;
+  /** A session's current authorized paths, inherited by the children of a clean session. */
+  sessionAllowedPaths?: (sessionId: string) => Promise<AllowedPath[]>;
   /** Builds the in-process Cortex bundle server, for this session and for the children it spawns. */
   openBundledMcpServer?: OpenBundledMcpServer;
 }
@@ -176,6 +179,7 @@ function registerRuntimeAgent(pi: ExtensionAPI, env: NodeJS.ProcessEnv, hooks: T
     startBackgroundSubagent: hooks.startBackgroundSubagent,
     stopBackgroundSubagent: hooks.stopBackgroundSubagent,
     checkModel: hooks.checkDelegatedModel,
+    sessionAllowedPaths: hooks.sessionAllowedPaths,
   };
   pi.on('session_start', (_event, ctx) => {
     sessionProvider = ctx.model?.provider ?? null;

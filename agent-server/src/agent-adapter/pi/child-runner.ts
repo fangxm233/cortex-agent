@@ -10,7 +10,8 @@ import { createChildSession, type ChildSessionFactory, type ChildSessionHandle }
 import { messageEndMessage, textFromMessage } from './child-events.js';
 import { withoutUnseenImages } from './event-parser.js';
 import { PI_INTERACTION_BRIDGE_ENV, PI_TEAM_LEAD_ENV, PI_TEAM_WORKER_ENV } from './session-options.js';
-import { workspacePrompt } from '@core/workspace.js';
+import { CLEAN_RUN_ENV, workspacePrompt } from '@core/workspace.js';
+import { childPrompt } from '@core/agents/subagent/workspace.js';
 
 export interface PiChildRequest {
   task: SubagentTask;
@@ -38,11 +39,13 @@ export interface PiChildRequest {
 
 /** The child's env: the parent's, marked as a subagent and stripped of the interaction bridge, so the child's tool shims skip the Agent tool and its MCP bridge loads only
  *  the core bundle. */
-export function buildChildEnv(parentEnv: NodeJS.ProcessEnv, agentDir: string): NodeJS.ProcessEnv {
+export function buildChildEnv(parentEnv: NodeJS.ProcessEnv, agentDir: string, clean = false): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...parentEnv, PI_CODING_AGENT_DIR: agentDir, CORTEX_PI_SUBAGENT: '1' };
   delete env[PI_INTERACTION_BRIDGE_ENV];
   delete env[PI_TEAM_LEAD_ENV];
   delete env[PI_TEAM_WORKER_ENV];
+  // A clean child of an ordinary parent is clean in its tools too.
+  if (clean) env[CLEAN_RUN_ENV] = '1';
   return env;
 }
 
@@ -65,7 +68,7 @@ export async function runPiChild(request: PiChildRequest): Promise<SubagentResul
     ],
     ...(workspace ? { noContextFiles: true } : {}),
     extensions: request.childExtensions(
-      buildChildEnv(request.parentEnv, request.agentDir),
+      buildChildEnv(request.parentEnv, request.agentDir, workspace !== null),
       selection.provider ?? null,
     ),
   });
@@ -98,7 +101,7 @@ async function collectChild(
   const onAbort = (): void => { void handle.session.abort().catch(() => undefined); };
   signal?.addEventListener('abort', onAbort, { once: true });
   try {
-    await handle.session.prompt(`Task: ${task.prompt}`);
+    await handle.session.prompt(childPrompt(task));
   } finally {
     signal?.removeEventListener('abort', onAbort);
     unsubscribe();

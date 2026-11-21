@@ -174,11 +174,18 @@ async function processImage(
   };
 }
 
+/** How a path on a device is written anywhere Cortex names one (the path picker, authorized paths). */
+const DEVICE_PATH_NOTE = ' `<device>:<path>` refers to a path on that device.';
+
 export function registerRemoteOpsTools(server: McpServer, ctx: CortexToolContext): void {
   const remoteNames = ['remote_bash', 'remote_read', 'remote_write', 'remote_edit', 'remote_glob', 'remote_grep'];
   const owner = remoteNames.find(name => !ctx.toolAllowlist || ctx.toolAllowlist.has(name));
   const catalog = describeDeviceCatalog(readKnownDevices());
-  const describe = (name: string, text: string) => text + (name === owner ? catalog : '');
+  const describe = (name: string, text: string) => text + (name === owner ? DEVICE_PATH_NOTE + catalog : '');
+  // A clean session's tools add no Cortex context: the device's AGENTS.md chain stays out too.
+  const agentsMDBlocks: typeof agentsMDContentBlocks = (device, entries, file) => (
+    ctx.clean ? [] : agentsMDContentBlocks(device, entries, file)
+  );
 
   // --- remote_bash ---
 
@@ -234,7 +241,7 @@ export function registerRemoteOpsTools(server: McpServer, ctx: CortexToolContext
           return { content: [{ type: 'text', text: 'file_path must be absolute' }], isError: true };
         }
         const result = await proxySendCommand(ctx, device, 'read', { file_path, offset, limit });
-        const cmdBlocks = agentsMDContentBlocks(device, result.cortexMDs, file_path);
+        const cmdBlocks = agentsMDBlocks(device, result.cortexMDs, file_path);
 
         // Image response path
         if (result.image) {
@@ -318,7 +325,7 @@ export function registerRemoteOpsTools(server: McpServer, ctx: CortexToolContext
           return { content: [{ type: 'text', text: 'file_path must be absolute' }], isError: true };
         }
         const result = await proxySendCommand(ctx, device, 'write', { file_path, content });
-        const cmdBlocks = agentsMDContentBlocks(device, result?.cortexMDs, file_path);
+        const cmdBlocks = agentsMDBlocks(device, result?.cortexMDs, file_path);
         return {
           content: [{ type: 'text', text: `File written: ${file_path}` }, ...cmdBlocks],
         };
@@ -348,7 +355,7 @@ export function registerRemoteOpsTools(server: McpServer, ctx: CortexToolContext
           return { content: [{ type: 'text', text: 'file_path must be absolute' }], isError: true };
         }
         const result = await proxySendCommand(ctx, device, 'edit', { file_path, old_string, new_string, replace_all: replace_all || false });
-        const cmdBlocks = agentsMDContentBlocks(device, result?.cortexMDs, file_path);
+        const cmdBlocks = agentsMDBlocks(device, result?.cortexMDs, file_path);
         return {
           content: [{ type: 'text', text: `File edited: ${file_path}` }, ...cmdBlocks],
         };

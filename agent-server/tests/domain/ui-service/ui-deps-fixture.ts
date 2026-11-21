@@ -18,6 +18,7 @@ export function makeUiDeps(overrides: UiDepsOverrides = {}): UiServiceDeps {
     sessionStore: {
       listByProject: async () => [], listByOrigin: async () => [], listResumable: async () => [], getById: async () => null,
       touchSessionUse: async () => true, markRead: async () => {}, setStarred: async () => null, rename: async () => null,
+      setAllowedPaths: async () => null,
     },
     supportsSessionCompaction: () => false,
     getSessionTodos: () => null,
@@ -57,7 +58,10 @@ export function makeUiDeps(overrides: UiDepsOverrides = {}): UiServiceDeps {
     applySessionSelection: async (selection) => ({ ...selection, ok: true, backendChanged: false }),
     getModelMemory: () => ({}),
     getSelectionDefault: () => null,
-    clientRegistry: { getOnlineDevices: () => [], isDeviceOnline: () => false, getMachineRegistry: () => ({}), probeMachine: async () => '' },
+    clientRegistry: {
+      getOnlineDevices: () => [], isDeviceOnline: () => false, getMachineRegistry: () => ({}), probeMachine: async () => '',
+      listDirectory: async () => { throw new Error('stub'); },
+    },
     adapter: { getProjectConduits: async () => ({}) } as any,
     getPendingAskUser: () => null,
     getPendingPlan: () => null,

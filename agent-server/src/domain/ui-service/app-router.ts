@@ -92,6 +92,10 @@ import {
   modelsSetDelegationInput,
   modelsCatalogInput,
   machinesListInput,
+  fsListInput,
+  fsRecentInput,
+  fsTouchRecentInput,
+  sessionsSetAllowedPathsInput,
   machineDetailInput,
   skillsListInput,
   skillsSessionInput,
@@ -248,6 +252,7 @@ function sessionsRouter(service: UiService) {
     cancelResume: makeMutation(service, 'sessions.cancelResume', sessionsCancelResumeInput),
     rewind: makeMutation(service, 'sessions.rewind', sessionsRewindInput),
     resolveMedia: makeMutation(service, 'sessions.resolveMedia', sessionsResolveMediaInput),
+    setAllowedPaths: makeMutation(service, 'sessions.setAllowedPaths', sessionsSetAllowedPathsInput),
   });
 }
 
@@ -438,6 +443,14 @@ function machinesRouter(service: UiService) {
   });
 }
 
+function fsRouter(service: UiService) {
+  return router({
+    list: makeQuery(service, 'fs.list', fsListInput),
+    recent: makeQuery(service, 'fs.recent', fsRecentInput),
+    touchRecent: makeMutation(service, 'fs.touchRecent', fsTouchRecentInput),
+  });
+}
+
 function skillsRouter(service: UiService) {
   return router({
     list: makeQuery(service, 'skills.list', skillsListInput),
@@ -508,6 +521,7 @@ export function createAppRouter(service: UiService) {
     telemetry: telemetryRouter(service),
     hooks: hooksRouter(service),
     machines: machinesRouter(service),
+    fs: fsRouter(service),
     skills: skillsRouter(service),
     plugins: pluginsRouter(service),
     environments: environmentsRouter(service),

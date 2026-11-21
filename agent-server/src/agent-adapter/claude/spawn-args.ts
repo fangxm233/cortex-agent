@@ -10,6 +10,7 @@ import {
 } from './defaults.js';
 import { getSettings } from '@core/settings.js';
 import { CLAUDE_CONFIG_HOME } from '@core/paths.js';
+import { CLEAN_RUN_ENV } from '@core/workspace.js';
 import { materializeMcpToolAllowlistConfigs } from '@core/config-generator.js';
 import { MCP_INFRASTRUCTURE_TIMEOUT_MS } from '@core/mcp-timeout.js';
 import { SUBAGENT_TOOLS } from '@core/mcp-tool-gate.js';
@@ -267,6 +268,7 @@ export function buildSpawnArgs(options: ClaudeSpawnOptions): string[] {
 const CORTEX_CONTEXT_RESET_KEYS = [
   'CORTEX_PROFILE', 'CORTEX_MODE', 'CORTEX_PROJECT', 'CORTEX_SESSION_NAME', // Never inherit retired keys.
   'CORTEX_BACKEND', 'CORTEX_MODEL', 'CORTEX_PROVIDER', 'CORTEX_THINKING', 'CORTEX_CONNECTION',
+  CLEAN_RUN_ENV,
 ] as const;
 
 function setIfPresent(env: NodeJS.ProcessEnv, key: string, value?: string | null): void {
@@ -410,6 +412,7 @@ function cortexContextEnv(context?: CortexContextEnv): Record<string, string | n
     CORTEX_CONNECTION: context?.selection?.connection,
     CORTEX_PROJECT: context?.project,
     CORTEX_EXECUTION_ID: context?.executionId,
+    [CLEAN_RUN_ENV]: context?.clean ? '1' : undefined,
   };
 }
 

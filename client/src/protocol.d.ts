@@ -16,10 +16,36 @@ export type AuthHeader = 'x-cortex-token';
  * protocol feature, because devices self-update on their own schedule and an old client must get a
  * clear error rather than a timeout.
  */
-export type ClientCapability = 'file-stream' | 'rg';
+export type ClientCapability = 'file-stream' | 'rg' | 'fs-list';
 
 /** Commands a client executes and answers with a `result` frame. */
-export type ClientAction = 'bash' | 'read' | 'file.stat' | 'write' | 'edit' | 'glob' | 'grep';
+export type ClientAction = 'bash' | 'read' | 'file.stat' | 'write' | 'edit' | 'glob' | 'grep' | 'list';
+
+/** `list` params: one directory's entries, for the path picker. Needs capability `fs-list`. */
+export interface ListParams {
+  /** Absolute path on the device; `~` and `~/…` start at the device user's home directory. */
+  path: string;
+  /** Include dot-entries. */
+  showHidden?: boolean;
+}
+
+export interface ListEntry {
+  name: string;
+  /** A symlink reports its target's kind; a dangling link is a file. */
+  kind: 'dir' | 'file';
+}
+
+/** `list` result data: names and kinds only, never contents. */
+export interface ListResult {
+  /** The listed directory, absolute in the device's own path syntax. */
+  path: string;
+  /** Its parent directory; null at a filesystem root. */
+  parent: string | null;
+  /** Directories first, then files, each sorted by name. */
+  entries: ListEntry[];
+  /** The directory held more entries than the cap; the rest were dropped. */
+  truncated: boolean;
+}
 
 // --- Client → server ---
 

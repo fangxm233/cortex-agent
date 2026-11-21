@@ -26,6 +26,7 @@ import {
   type TurnRecord,
 } from './session-registry-journal.js';
 import { registerFlushable } from '@core/json-repository.js';
+import type { AllowedPath } from '@core/types/allowed-path.js';
 
 export const REGISTRY_FILE = path.join(STORE_DIR, 'session-registry.jsonl');
 
@@ -97,6 +98,7 @@ export interface RegisterSessionOpts {
   workerBrief?: string | null;
   clean?: boolean;
   workspaceDir?: string | null;
+  allowedPaths?: AllowedPath[];
 }
 
 /** Mutators available inside `batch(fn)` — each shares the one locked state so several events land
@@ -203,6 +205,7 @@ export class SessionRegistryRepo {
         }
         : {}),
       ...(opts.clean ? { clean: true, workspaceDir: opts.workspaceDir ?? null } : {}),
+      ...(opts.clean && opts.allowedPaths?.length ? { allowedPaths: opts.allowedPaths.map(p => ({ ...p })) } : {}),
     });
   }
 
@@ -327,6 +330,26 @@ export class SessionRegistryRepo {
   async clearBoardBlockDelivery(sessionId: string): Promise<Session | null> {
     return this.updateById(sessionId, (record) => (
       record.boardBlockFor == null ? record : { ...record, boardBlockFor: null }
+    ));
+  }
+
+  /** Replace a session's authorized paths. `allowedPathsBlockFor` is left alone: a list that no
+   *  longer matches it is what delivers the `[Authorized Paths]` block on the next turn. */
+  async setAllowedPaths(sessionId: string, allowedPaths: AllowedPath[]): Promise<Session | null> {
+    return this.updateById(sessionId, (record) => ({ ...record, allowedPaths: allowedPaths.map(p => ({ ...p })) }));
+  }
+
+  /** Record which list (its serialized key, null for none) the backend history now holds. */
+  async markAllowedPathsBlockDelivered(sessionId: string, key: string | null): Promise<Session | null> {
+    return this.updateById(sessionId, (record) => (
+      (record.allowedPathsBlockFor ?? null) === key ? record : { ...record, allowedPathsBlockFor: key }
+    ));
+  }
+
+  /** Forget the delivered list so the next turn re-sends it; compaction drops the delivered copy. */
+  async clearAllowedPathsBlockDelivery(sessionId: string): Promise<Session | null> {
+    return this.updateById(sessionId, (record) => (
+      record.allowedPathsBlockFor == null ? record : { ...record, allowedPathsBlockFor: null }
     ));
   }
 

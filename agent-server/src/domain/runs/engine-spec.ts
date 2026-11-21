@@ -57,6 +57,7 @@ function spawnContext(
     project: request.context.project ?? null,
     trackSessionId: request.session.sessionId ?? request.session.backendSessionId ?? null,
     executionId: executionId ?? null,
+    ...(request.policy.clean ? { clean: true } : {}),
   };
 }
 

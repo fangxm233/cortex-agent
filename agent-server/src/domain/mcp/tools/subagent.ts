@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { requestLoopbackJson } from '@core/loopback-http.js';
 import {
   MAX_SUBAGENT_TASKS, SUBAGENT_CHAIN_DESCRIPTION, SUBAGENT_CLEAN_DESCRIPTION, SUBAGENT_DESCRIPTION,
-  SUBAGENT_FILES_DESCRIPTION, SUBAGENT_PARALLEL_DESCRIPTION,
+  SUBAGENT_FILES_DESCRIPTION, SUBAGENT_PARALLEL_DESCRIPTION, SUBAGENT_ALLOW_DESCRIPTION,
 } from '@core/agents/subagent/schema.js';
 import {
   hostModelOptions, describeSubagent, roleOptionsFrom, type SubagentFieldDescriptions,
@@ -32,6 +32,13 @@ export const CLIENT_IDLE_FLOOR_MS = 30 * 60 * 1000;
  */
 export const FOREGROUND_DEADLINE_MS = 25 * 60 * 1000;
 
+/** One path granted to a child; validated again by the daemon (`resolveInvocation`). */
+const allowEntrySchema = z.object({
+  path: z.string(),
+  device: z.string().optional(),
+  write: z.boolean().optional(),
+});
+
 /** Optional per-task fields shared by single mode and each parallel / chain task. */
 function taskOptionFields(described: SubagentFieldDescriptions) {
   return {
@@ -39,6 +46,7 @@ function taskOptionFields(described: SubagentFieldDescriptions) {
     backend: z.enum(['claude', 'pi']).optional().describe(described.backend),
     clean: z.boolean().optional().describe(SUBAGENT_CLEAN_DESCRIPTION),
     files: z.array(z.string()).optional().describe(SUBAGENT_FILES_DESCRIPTION),
+    allow: z.array(allowEntrySchema).optional().describe(SUBAGENT_ALLOW_DESCRIPTION),
   };
 }
 
@@ -51,6 +59,7 @@ const taskSchema = z.object({
   backend: z.enum(['claude', 'pi']).optional(),
   clean: z.boolean().optional(),
   files: z.array(z.string()).optional(),
+  allow: z.array(allowEntrySchema).optional(),
 });
 
 /** Build the agent shape from the host's live catalog. The descriptions name the real roles and
