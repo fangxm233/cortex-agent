@@ -49,7 +49,7 @@ describe('PathBrowserView', () => {
     const state = browser();
     const onPick = mount(state, 'add');
     const takeFolder = renderer.root.findByProps({ 'data-action': 'take-folder' });
-    expect(takeFolder.props.children).toBe('Add current folder');
+    expect(takeFolder.props.children).toBe('Add this folder');
     act(() => takeFolder.props.onClick());
     expect(onPick).toHaveBeenCalledWith({ path: '/srv', kind: 'dir' });
     act(() => renderer.root.findByProps({ 'data-action': 'parent' }).props.onClick());

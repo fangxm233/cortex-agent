@@ -202,6 +202,39 @@ describe('MChatView slash shortcuts', () => {
   });
 });
 
+describe('MChatView @ path completion', () => {
+  it('shows the path menu in the slash menu\'s place and reports the caret with each edit', () => {
+    const track = vi.fn();
+    const onComposerChange = vi.fn();
+    const completion = {
+      open: true, activeIndex: 0, loading: false, error: null,
+      suggestions: [{ key: 'entry:atlas', kind: 'dir' as const, label: 'atlas', pick: { path: '/srv/atlas', kind: 'dir' as const }, enter: '/srv/atlas/' }],
+      setActiveIndex: vi.fn(), track, dismiss: vi.fn(), pick: vi.fn(), enter: vi.fn(), onKey: vi.fn(), apply: vi.fn(),
+    };
+    let renderer!: ReactTestRenderer;
+    act(() => {
+      renderer = create(
+        <MChatView
+          {...baseProps}
+          status={{ running: false, tone: 'idle', text: 'idle' }}
+          rows={[]}
+          composerValue="@/srv/a"
+          onComposerChange={onComposerChange}
+          paths={{ completion, allowed: null, insert: vi.fn() }}
+          slashSuggestions={[{ command: '/new', description: 'new', action: { type: 'new' }, disabled: false }]}
+          onSlashPick={vi.fn()}
+        />,
+      );
+    });
+    expect(renderer.root.findAllByProps({ 'data-mobile-path-menu': '' })).toHaveLength(1);
+    expect(renderer.root.findAllByProps({ 'data-mobile-slash-command': '/new' })).toHaveLength(0);
+    const field = renderer.root.findAllByType('textarea')[0];
+    act(() => field.props.onChange({ target: { value: '@/srv/at', selectionStart: 8 } }));
+    expect(onComposerChange).toHaveBeenCalledWith('@/srv/at');
+    expect(track).toHaveBeenCalledWith('@/srv/at', 8);
+  });
+});
+
 describe('mobile attachment error actions', () => {
   it('requires an explicit retry or remove action for an error chip', () => {
     const retry = vi.fn();

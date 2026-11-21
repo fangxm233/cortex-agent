@@ -117,7 +117,8 @@ export interface MComposerProps {
   tools?: ReactNode;
   sendEnabled?: boolean;
   value?: string;
-  onChange?: (value: string) => void;
+  /** The new text and where the caret is in it. */
+  onChange?: (value: string, caret?: number) => void;
   onSend?: () => void;
   running?: boolean;
   /** Text or attachments in the draft; defaults to non-blank `value`. */
@@ -168,7 +169,7 @@ function ComposerField(props: ComposerCardProps): JSX.Element {
         ref={props.textareaRef}
         rows={1}
         value={props.value}
-        onChange={(event) => props.onChange?.(event.target.value)}
+        onChange={(event) => props.onChange?.(event.target.value, event.target.selectionStart ?? undefined)}
         onFocus={() => props.onFocus(true)}
         onBlur={() => props.onFocus(false)}
         placeholder={props.placeholder}
@@ -239,7 +240,7 @@ export function MComposer(props: MComposerProps): JSX.Element {
 export interface ComposerFullscreenProps {
   value: string;
   placeholder: string;
-  onChange?: (value: string) => void;
+  onChange?: (value: string, caret?: number) => void;
   onSend?: () => void;
   sendEnabled?: boolean;
   running?: boolean;
@@ -284,7 +285,7 @@ function FullscreenField({ props, textareaRef }: {
   const vocab = useVocabOptional();
   return (
     <>
-      <textarea ref={textareaRef} value={props.value} onChange={(event) => props.onChange?.(event.target.value)} placeholder={props.placeholder} style={fullscreenTextareaStyle} />
+      <textarea ref={textareaRef} value={props.value} onChange={(event) => props.onChange?.(event.target.value, event.target.selectionStart ?? undefined)} placeholder={props.placeholder} style={fullscreenTextareaStyle} />
       <button type="button" aria-label={vocab.cmCollapse} onClick={props.onCollapse} style={{ position: 'absolute', top: 11, right: 11, width: 26, height: 26, borderRadius: '50%', background: 'var(--m-gray)', border: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
         <CollapseIcon />
       </button>

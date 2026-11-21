@@ -7,10 +7,12 @@ import { useCurrentProject } from '@/features/projects/CurrentProjectProvider';
 import { useAllSessions } from '@/features/projects/useProjectSessions';
 import { useChatSession } from '@/features/session/chat/useChatSession';
 import { useComposerSend } from '@/features/session/chat/useComposerSend';
+import { useComposerPaths } from '@/features/session/composer/useComposerPaths';
 import { useSessionSelection } from '@/features/session/composer/useSessionSelection';
 import { useDraftSelection } from '@/features/session/state/useDraftSelection';
 import {
-  draftCleanInput, resolveTransitionClean, type DraftSelection, type PendingCreatedSession, type SelectionChange,
+  draftCleanInput, resolveTransitionAllowedPaths, resolveTransitionClean,
+  type DraftSelection, type PendingCreatedSession, type SelectionChange,
 } from '@/features/session/state/selected-session';
 import { sessionSpanMs, sessionStatsView, type SessionStatsRow } from '@/features/session/list/session-stats';
 import { sessionDisplayTitle } from '@/features/session/metadata/session-display-title';
@@ -216,6 +218,12 @@ export function MChatScreen(): JSX.Element {
   const routing = useMobileInteractions({
     rows, sessionId, actions: chat.interactionActions, editing: edit.armed, setText,
   });
+  const cleanSession = !isDraft && resolveTransitionClean(active?.clean, pendingCreatedSession, sessionId);
+  const paths = useComposerPaths({
+    sessionId, isDraft, text, setText, draft: draftSelection, setDraft: setDraftSelection, cleanSession,
+    sessionPaths: resolveTransitionAllowedPaths(active?.allowedPaths, pendingCreatedSession, sessionId),
+    disabled: edit.armed || routing.rejectArmed || routing.answering,
+  });
   const { sendEnabled, onSend } = sendRoute({
     edit, routing, composer, text, uploadsBusy: uploads.hasNonDone,
     rewindPending: chat.rewind.pending, interactionsBusy: !!chat.interactionActions.busy,
@@ -272,6 +280,7 @@ export function MChatScreen(): JSX.Element {
       waitpoints={chat.waitpoints}
       composerValue={text}
       onComposerChange={setText}
+      paths={paths}
       onSend={onSend}
       onCommands={composer.openCommands}
       slashSuggestions={edit.armed || routing.rejectArmed || routing.answering ? [] : composer.slashSuggestions}
@@ -284,7 +293,7 @@ export function MChatScreen(): JSX.Element {
       onPickSelection={onPickSelection}
       {...cleanViewProps({
         isDraft, draft: draftSelection, setDraft: setDraftSelection, creating: composer.creating,
-        clean: resolveTransitionClean(active?.clean, pendingCreatedSession, sessionId),
+        clean: cleanSession,
         workspaceDir: active?.workspaceDir ?? null,
       })}
       contextUsage={chat.contextUsage}

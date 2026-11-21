@@ -29,6 +29,9 @@ const harness = vi.hoisted(() => ({
   liveState: {} as any,
   liveSyncArgs: null as any[] | null,
   attachmentItems: [] as any[],
+  fsListings: {} as Record<string, unknown>,
+  touchRecent: vi.fn(),
+  setAllowedPathsMutate: vi.fn(),
 }));
 
 vi.mock('@tanstack/react-query', async (importOriginal) => {
@@ -37,6 +40,7 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
     ...actual,
     useQuery: (options: any) => {
       if (options.__kind === 'sessions.list') return { data: harness.sessions, isPending: false };
+      if (options.__kind === 'fs.list') return { data: harness.fsListings[options.input.path], isPending: false, error: null };
       if (options.__kind === 'sessions.transcript') {
         const sessionId = options.input.sessionId as string;
         return { data: sessionId ? harness.transcripts[sessionId] : undefined, isPending: false };
@@ -85,6 +89,8 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
       if (options.__kind === 'sessions.cancel') return { mutate: harness.cancelMutate, isPending: false };
       if (options.__kind === 'sessions.setSelection') return { mutate: harness.setSelectionMutate, isPending: false };
       if (options.__kind === 'sessions.setAgent') return { mutate: harness.setAgentMutate, isPending: false };
+      if (options.__kind === 'fs.touchRecent') return { mutate: harness.touchRecent, isPending: false };
+      if (options.__kind === 'sessions.setAllowedPaths') return { mutate: harness.setAllowedPathsMutate, isPending: false, error: null };
       return { mutate: vi.fn(), isPending: false };
     },
     useQueryClient: () => ({ invalidateQueries: harness.invalidateQueries }),
@@ -112,7 +118,11 @@ vi.mock('@/lib/trpc', () => ({
         cancel: mutation('sessions.cancel'),
         rewind: mutation('sessions.rewind'),
         resolveUnsent: mutation('sessions.resolveUnsent'),
+        setAllowedPaths: mutation('sessions.setAllowedPaths'),
       },
+      // The composer's `@` path completion and ＋ path browser.
+      fs: { list: query('fs.list'), recent: { ...query('fs.recent'), queryKey: () => ['fs.recent'] }, touchRecent: mutation('fs.touchRecent') },
+      machines: { list: query('machines.list') },
       config: { get: query('config.get') },
       connections: { list: query('connections.list') },
       auth: { status: query('auth.status') },
@@ -181,6 +191,8 @@ vi.mock('./MChatView', async () => {
         metadataSession: props.metadataSession,
         'data-system-lines': JSON.stringify(props.systemLines ?? []),
         onComposerChange: props.onComposerChange,
+        paths: props.paths,
+        composerValue: props.composerValue,
         onSend: props.onSend,
         onSlashPick: props.onSlashPick,
         slashSuggestions: props.slashSuggestions,
@@ -742,5 +754,57 @@ describe('mobile clean mode', () => {
     harness.sessions = [{ ...SESSION, clean: false, workspaceDir: null }];
     mounted = mountChat();
     expect(view(mounted).props.cleanWorkspace).toBeNull();
+  });
+});
+
+describe('mobile server paths', () => {
+  const SRV = { path: '/srv', parent: '/', truncated: false, entries: [{ name: 'atlas', kind: 'dir' }, { name: 'notes.md', kind: 'file' }] };
+  afterEach(() => {
+    harness.fsListings = {};
+    harness.touchRecent.mockReset();
+    harness.setAllowedPathsMutate.mockReset();
+  });
+  const typeAt = (renderer: ReactTestRenderer, text: string): void => {
+    act(() => { view(renderer).props.onComposerChange(text); view(renderer).props.paths.completion.track(text, text.length); });
+  };
+
+  it('completes @ in the composer and a clean draft sends the pick as an allowed folder', () => {
+    harness.routeParam = 'new';
+    harness.sessions = [];
+    harness.fsListings['/srv/'] = SRV;
+    harness.createAndSendMutateAsync.mockReset().mockReturnValue(new Promise(() => {}));
+    mounted = mountChat();
+    expect(view(mounted).props.paths.allowed).toBeNull();
+    act(() => view(mounted!).props.cleanDraft.onToggle());
+    typeAt(mounted, 'read @/srv/a');
+    const completion = view(mounted).props.paths.completion;
+    expect(completion.open).toBe(true);
+    expect(completion.suggestions.map((row: { label: string }) => row.label)).toEqual(['atlas']);
+    act(() => completion.pick(completion.suggestions[0]));
+    expect(view(mounted).props.composerValue).toBe('read /srv/atlas ');
+    expect(harness.touchRecent).toHaveBeenCalledWith({ path: '/srv/atlas', kind: 'dir' });
+    expect(view(mounted).props.paths.allowed.paths).toEqual([{ path: '/srv/atlas', write: true }]);
+    act(() => { view(mounted!).props.onSend(); });
+    expect(harness.createAndSendMutateAsync.mock.calls[0][0]).toMatchObject({
+      clean: true, allowedPaths: [{ path: '/srv/atlas', write: true }], text: 'read /srv/atlas',
+    });
+  });
+
+  it('saves a running clean session\'s list right away and leaves a plain session\'s alone', () => {
+    harness.routeParam = 's1';
+    harness.sessions = [{ ...SESSION, clean: true, workspaceDir: '/w', allowedPaths: [{ path: '/srv/notes.md', write: false }] }];
+    mounted = mountChat();
+    act(() => view(mounted!).props.paths.insert({ path: '/srv/atlas', kind: 'dir' }));
+    expect(view(mounted).props.composerValue).toBe('/srv/atlas ');
+    expect(harness.setAllowedPathsMutate.mock.calls[0][0]).toEqual({
+      sessionId: 's1', allowedPaths: [{ path: '/srv/notes.md', write: false }, { path: '/srv/atlas', write: true }],
+    });
+    act(() => mounted!.unmount());
+
+    harness.sessions = [{ ...SESSION, clean: false }];
+    mounted = mountChat();
+    expect(view(mounted).props.paths.allowed).toBeNull();
+    act(() => view(mounted!).props.paths.insert({ path: '/srv/atlas', kind: 'dir' }));
+    expect(harness.setAllowedPathsMutate).toHaveBeenCalledTimes(1);
   });
 });

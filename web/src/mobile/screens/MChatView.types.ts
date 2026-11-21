@@ -9,6 +9,7 @@ import type { ReadMark } from '@/features/session/transcript/unseen';
 import type { SessionStatsRow } from '@/features/session/list/session-stats';
 import type { ChatHeaderStatus, PendingAttachmentVM, SelectionSheetRow } from './m-chat-vm';
 import type { MChatSelection } from './m-chat-selection';
+import type { ComposerPaths } from '@/features/session/composer/useComposerPaths';
 
 export interface MChatInteractions {
   askState: (requestId: string) => AskAnswerState;
@@ -105,6 +106,9 @@ export interface MChatViewProps {
   waitpoints?: SessionWaitpoints | null;
   composerValue: string;
   onComposerChange: (value: string) => void;
+  /** Server paths: the `@` completion, the ＋ menu's browser and a clean conversation's allowed
+   *  folders. Absent in presentation previews. */
+  paths?: ComposerPaths | null;
   onSend: () => void;
   onCommands?: () => void;
   slashSuggestions?: SlashSuggestion[];
