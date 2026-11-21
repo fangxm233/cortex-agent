@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { PROJECTS_DIR } from '@core/paths.js';
 import { createLogger } from '@core/log.js';
+import { createSnapshotWatchMonitor, type WatchMonitor } from '@core/resilient-watch.js';
 import type { Project } from './project-types.js';
 
 const log = createLogger('project-store');
@@ -59,7 +60,7 @@ export class ProjectStore {
   private readonly watchEnabled: boolean;
   private projects: Project[] = [];
   private initialized = false;
-  private watcher: fs.FSWatcher | null = null;
+  private watchMonitor: WatchMonitor | null = null;
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(opts: ProjectStoreOptions = {}) {
@@ -204,10 +205,8 @@ export class ProjectStore {
       clearTimeout(this.debounceTimer);
       this.debounceTimer = null;
     }
-    if (this.watcher) {
-      this.watcher.close();
-      this.watcher = null;
-    }
+    this.watchMonitor?.close();
+    this.watchMonitor = null;
     this.initialized = false;
   }
 
@@ -236,25 +235,24 @@ export class ProjectStore {
     // Always synthesize "general"
     result.push(this.makeGeneralProject());
 
-    // Enumerate real project directories
-    try {
-      const entries = fs.readdirSync(this.projectsDir, { withFileTypes: true });
-      for (const entry of entries) {
-        if (!entry.isDirectory()) continue;
-        if (entry.name.startsWith('.')) continue;
-        if (entry.name === 'general') continue; // already added
-        result.push({
-          id: entry.name,
-          name: entry.name,
-          kind: 'user',
-          contextDir: path.join(this.projectsDir, entry.name),
-        });
-      }
-    } catch {
-      // PROJECTS_DIR missing or unreadable — only "general" will be present
+    // A missing or unreadable PROJECTS_DIR leaves only "general"
+    for (const name of this.readProjectDirNames() ?? []) {
+      if (name === 'general') continue; // already added
+      result.push({ id: name, name, kind: 'user', contextDir: path.join(this.projectsDir, name) });
     }
 
     this.projects = result;
+  }
+
+  /** Visible subdirectory names of PROJECTS_DIR, or null when it cannot be read. */
+  private readProjectDirNames(): string[] | null {
+    try {
+      return fs.readdirSync(this.projectsDir, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
+        .map((entry) => entry.name);
+    } catch {
+      return null;
+    }
   }
 
   private makeGeneralProject(): Project {
@@ -266,25 +264,16 @@ export class ProjectStore {
     };
   }
 
-  /** Watch PROJECTS_DIR for add/remove of subdirectories. */
+  /** Watch PROJECTS_DIR for added, removed or renamed project directories; poll its listing
+   *  when fs.watch is unavailable (e.g. EMFILE once the user's inotify instances run out). */
   private startWatcher(): void {
-    try {
-      this.watcher = fs.watch(this.projectsDir, (eventType, filename) => {
-        // On Linux 'rename' fires for create/delete; filter to directory-relevant events
-        if (!filename) return;
-        // Ignore events for dotfiles and non-directory files (we can't easily check
-        // what type the changed entry is from the event alone, so we just debounce-scan)
-        if (filename.startsWith('.')) return;
-
-        this.debouncedRescan();
-      });
-
-      this.watcher.on('error', (err) => {
-        log.error(`Watcher error for ${this.projectsDir}:`, err.message);
-      });
-    } catch (err) {
-      log.error(`Failed to start watcher for ${this.projectsDir}:`, err);
-    }
+    this.watchMonitor = createSnapshotWatchMonitor({
+      label: 'projects directory',
+      snapshot: () => this.readProjectDirNames()?.sort().join('\n') ?? null,
+      startWatching: (onChange) => [fs.watch(this.projectsDir, onChange)],
+      onChange: () => this.debouncedRescan(),
+      warn: (message) => log.error(message),
+    });
   }
 
   private debouncedRescan(): void {

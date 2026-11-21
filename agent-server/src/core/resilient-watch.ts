@@ -37,7 +37,7 @@ interface WatchMonitorState {
   closed: boolean;
 }
 
-function formatWatchError(error: unknown): string {
+export function formatWatchError(error: unknown): string {
   if (!(error instanceof Error)) return String(error);
   const code = (error as NodeJS.ErrnoException).code;
   return code ? `${code}: ${error.message}` : error.message;

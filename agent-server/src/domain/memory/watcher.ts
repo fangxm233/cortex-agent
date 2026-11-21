@@ -3,6 +3,7 @@ import * as path from 'path';
 import { PROJECTS_DIR } from '@core/paths.js';
 import { MEMORY_SUBDIRS, regenProject } from './index-regen.js';
 import { createLogger } from '@core/log.js';
+import { formatWatchError, WATCH_FALLBACK_MS } from '@core/resilient-watch.js';
 
 const log = createLogger('memory-watcher');
 
@@ -14,9 +15,13 @@ const MEMORY_SUBDIR_NAMES: ReadonlySet<string> = new Set(MEMORY_SUBDIRS);
 // fs.watch is not recursive here on purpose: project directories hold arbitrary trees (papers,
 // data), so only three levels are watched — the projects root (new projects), each project
 // (new memory subdirectories) and each memory subdirectory (atomic file writes).
+// Once fs.watch fails (EMFILE when the user's inotify instances run out), every watcher is dropped
+// and the memory files are polled instead.
 const watchers = new Map<string, fs.FSWatcher>();
 const pendingRegens = new Map<string, NodeJS.Timeout>();
 let rescanTimer: NodeJS.Timeout | null = null;
+let pollTimer: NodeJS.Timeout | null = null;
+let polledStamps = new Map<string, string>();
 let projectsDir = PROJECTS_DIR;
 let regen: (project: string) => unknown = regenProject;
 let debounceMs = DEBOUNCE_MS;
@@ -36,9 +41,13 @@ function scheduleRegen(projectName: string, reason: string): void {
   }, debounceMs));
 }
 
+/** Only .md files count; index.md is ours (regen writes it). */
+function isMemoryFile(filename: string | null): filename is string {
+  return !!filename && filename.endsWith('.md') && filename !== 'index.md';
+}
+
 function onFileChange(projectName: string, subdir: string, filename: string | null): void {
-  // Only care about .md file changes (ignore index.md — we generate it)
-  if (!filename || !filename.endsWith('.md') || filename === 'index.md') return;
+  if (!isMemoryFile(filename)) return;
   scheduleRegen(projectName, `triggered by ${subdir}/${filename}`);
 }
 
@@ -51,7 +60,7 @@ function scheduleRescan(): void {
 }
 
 function watchDir(dir: string, listener: (filename: string | null) => void): boolean {
-  if (watchers.has(dir)) return false;
+  if (pollTimer || watchers.has(dir)) return false;
   try {
     const watcher = fs.watch(dir, (_eventType, filename) => listener(filename ? String(filename) : null));
     watcher.on('error', (err) => {
@@ -63,8 +72,67 @@ function watchDir(dir: string, listener: (filename: string | null) => void): boo
     watchers.set(dir, watcher);
     return true;
   } catch (err) {
-    log.error(`Failed to watch ${dir}:`, err);
+    startPolling(err);
     return false;
+  }
+}
+
+function closeWatchers(): void {
+  for (const watcher of watchers.values()) watcher.close();
+  watchers.clear();
+}
+
+function startPolling(error: unknown): void {
+  log.error(`memory watcher failed (${formatWatchError(error)}); polling every ${WATCH_FALLBACK_MS}ms`);
+  closeWatchers();
+  polledStamps = readMemoryStamps();
+  pollTimer = setInterval(pollMemory, WATCH_FALLBACK_MS);
+  pollTimer.unref?.();
+}
+
+/** Regen every project whose memory files changed since the last poll. A project that is new since
+ *  then counts as having had none. */
+function pollMemory(): void {
+  const stamps = readMemoryStamps();
+  for (const [project, stamp] of stamps) {
+    if (stamp !== (polledStamps.get(project) ?? '')) scheduleRegen(project, 'memory files changed');
+  }
+  polledStamps = stamps;
+}
+
+function readMemoryStamps(): Map<string, string> {
+  const stamps = new Map<string, string>();
+  for (const project of readProjectNames() ?? []) stamps.set(project, projectStamp(path.join(projectsDir, project)));
+  return stamps;
+}
+
+/** Memory subdirectories and the size and mtime of each memory file in them. */
+function projectStamp(projectDir: string): string {
+  const parts: string[] = [];
+  for (const subdir of MEMORY_SUBDIRS) {
+    const dir = path.join(projectDir, subdir);
+    if (isDirectory(dir)) parts.push(`${subdir}/`, ...memoryFileStamps(dir));
+  }
+  return parts.join('\n');
+}
+
+function memoryFileStamps(dir: string): string[] {
+  let names: string[];
+  try { names = fs.readdirSync(dir).filter(isMemoryFile).sort(); } catch { return []; }
+  return names.map((name) => {
+    const stat = fs.statSync(path.join(dir, name), { throwIfNoEntry: false });
+    return stat ? `${name}:${stat.size}:${stat.mtimeMs}` : name;
+  });
+}
+
+function readProjectNames(): string[] | null {
+  try {
+    return fs.readdirSync(projectsDir, { withFileTypes: true })
+      .filter(d => d.isDirectory() && !d.name.startsWith('.'))
+      .map(d => d.name)
+      .sort();
+  } catch {
+    return null;
   }
 }
 
@@ -86,13 +154,8 @@ function syncWatches(regenNewDirs: boolean): void {
       watchers.delete(dir);
     }
   }
-  let projects: string[];
-  try {
-    projects = fs.readdirSync(projectsDir, { withFileTypes: true })
-      .filter(d => d.isDirectory() && !d.name.startsWith('.'))
-      .map(d => d.name)
-      .sort();
-  } catch {
+  const projects = readProjectNames();
+  if (!projects) {
     log.error('Cannot read projects directory');
     return;
   }
@@ -121,18 +184,18 @@ export function startMemoryWatcher(options: MemoryWatcherOptions = {}): void {
   projectsDir = options.projectsDir ?? PROJECTS_DIR;
   regen = options.regen ?? regenProject;
   debounceMs = options.debounceMs ?? DEBOUNCE_MS;
-  if (!watchDir(projectsDir, () => scheduleRescan())) {
-    log.error('Cannot watch projects directory');
-    return;
-  }
+  if (!watchDir(projectsDir, () => scheduleRescan())) return;
   syncWatches(false);
+  if (pollTimer) return;
   const memoryDirs = [...watchers.keys()].filter(dir => MEMORY_SUBDIR_NAMES.has(path.basename(dir))).length;
   log.info(`Watching ${memoryDirs} memory directories; new projects are picked up as they appear`);
 }
 
 export function stopMemoryWatcher(): void {
-  for (const watcher of watchers.values()) watcher.close();
-  watchers.clear();
+  closeWatchers();
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = null;
+  polledStamps = new Map();
   for (const timer of pendingRegens.values()) clearTimeout(timer);
   pendingRegens.clear();
   if (rescanTimer) clearTimeout(rescanTimer);
