@@ -7,6 +7,8 @@ import {
   mergeRestoredDraft,
   loadDraftClean,
   saveDraftClean,
+  loadDraftAllowedPaths,
+  saveDraftAllowedPaths,
   DRAFT_KEY_PREFIX,
   type ComposerDraft,
 } from './composer-draft';
@@ -42,6 +44,19 @@ describe('draft clean choice', () => {
     expect(store.has(atlas!)).toBe(false);
     saveDraftClean(atlas, false);
     expect(loadDraftClean(atlas)).toBe(false);
+    expect(store.size).toBe(0);
+  });
+
+  it('keeps the clean draft\'s authorized paths until clean is turned off', () => {
+    const store = stubStorage();
+    const atlas = draftStorageKey({ isDraft: true, projectId: 'atlas' });
+    const paths = [{ path: '/srv/orchard', write: true }, { device: 'gpu-box', path: '/data', write: false }];
+    saveDraftClean(atlas, true);
+    saveDraftAllowedPaths(atlas, paths);
+    expect(loadDraftAllowedPaths(atlas)).toEqual(paths);
+    expect(loadDraftAllowedPaths(draftStorageKey({ isDraft: true, projectId: 'orchard' }))).toEqual([]);
+    saveDraftClean(atlas, false);
+    expect(loadDraftAllowedPaths(atlas)).toEqual([]);
     expect(store.size).toBe(0);
   });
 

@@ -1,4 +1,4 @@
-import type { ConfigSelectionDefault, EngineSelection, SessionInfo } from '@cortex-agent/ui-contract';
+import type { AllowedPath, ConfigSelectionDefault, EngineSelection, SessionInfo } from '@cortex-agent/ui-contract';
 
 export const DRAFT_SENTINEL = '__draft__';
 export interface DraftSelection {
@@ -7,6 +7,8 @@ export interface DraftSelection {
   /** The session this draft creates works in its own folder without project context. Kept with
    *  the project's draft like its text; the session it creates consumes it. */
   clean?: boolean;
+  /** The clean session's authorized paths outside its workspace; dropped with clean. */
+  allowedPaths?: AllowedPath[];
 }
 export interface PendingCreatedSession extends DraftSelection {
   sessionId: string;
@@ -17,19 +19,34 @@ export interface SelectionChange {
   agentName?: string | null;
   /** Draft only: a running session's clean mode is fixed at creation. */
   clean?: boolean;
+  /** Draft only: a running session changes its list on the server. */
+  allowedPaths?: AllowedPath[];
 }
 export const EMPTY_DRAFT_SELECTION: DraftSelection = { selection: null };
 
 export function applyDraftSelection(current: DraftSelection, change: SelectionChange): DraftSelection {
-  return { ...current, ...change };
+  const next = { ...current, ...change };
+  if (change.clean !== false) return next;
+  // The paths were authorized for the clean session; switching clean off drops them.
+  const { allowedPaths: _paths, ...rest } = next;
+  return rest;
 }
 
-/** Set the draft's clean choice as stored for its scope; off leaves no field. */
-export function withDraftClean(current: DraftSelection, on: boolean): DraftSelection {
-  if (on) return current.clean ? current : { ...current, clean: true };
-  if (current.clean === undefined) return current;
-  const { clean: _clean, ...rest } = current;
-  return rest;
+/** Set the draft's clean choice and its paths as stored for its scope; off leaves neither field.
+ *  An unchanged draft comes back as the same object. */
+export function withDraftClean(current: DraftSelection, on: boolean, allowedPaths: AllowedPath[] = []): DraftSelection {
+  const paths = on && allowedPaths.length > 0 ? allowedPaths : undefined;
+  const unchanged = (current.clean ?? false) === on
+    && JSON.stringify(current.allowedPaths) === JSON.stringify(paths);
+  if (unchanged) return current;
+  const { clean: _clean, allowedPaths: _paths, ...rest } = current;
+  return on ? { ...rest, clean: true, ...(paths ? { allowedPaths: paths } : {}) } : rest;
+}
+
+/** What a draft's clean choice sends with `createAndSend`. */
+export function draftCleanInput(selection: DraftSelection): { clean?: true; allowedPaths?: AllowedPath[] } {
+  if (!selection.clean) return {};
+  return { clean: true, ...(selection.allowedPaths?.length ? { allowedPaths: selection.allowedPaths } : {}) };
 }
 
 export function seedDraftSelection(
@@ -94,6 +111,16 @@ export function resolveTransitionClean(
 ): boolean {
   if (rowClean !== undefined) return rowClean;
   return !!sessionId && pendingCreated?.sessionId === sessionId && pendingCreated.clean === true;
+}
+
+/** A clean session's authorized paths: its row once it is listed, the draft's until then. */
+export function resolveTransitionAllowedPaths(
+  rowPaths: AllowedPath[] | undefined,
+  pendingCreated: PendingCreatedSession | null,
+  sessionId: string | null | undefined,
+): AllowedPath[] {
+  if (rowPaths !== undefined) return rowPaths;
+  return sessionId && pendingCreated?.sessionId === sessionId ? pendingCreated.allowedPaths ?? [] : [];
 }
 
 export function resolveTransitionSelection(

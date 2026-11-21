@@ -3,7 +3,7 @@ import type { EngineSelection, SessionInfo } from '@cortex-agent/ui-contract';
 import {
   applyDraftSelection, deriveMostRecentSessionId, DRAFT_SENTINEL, EMPTY_DRAFT_SELECTION,
   resolveSelectedSessionId, resolveTransitionAgent, resolveTransitionClean, resolveTransitionSelection,
-  seedDraftSelection, withDraftClean,
+  seedDraftSelection, withDraftClean, draftCleanInput, resolveTransitionAllowedPaths,
   type PendingCreatedSession,
 } from './selected-session';
 
@@ -107,6 +107,32 @@ describe('clean mode', () => {
     const off = { selection: pi };
     expect(withDraftClean(off, false)).toBe(off);
     expect(withDraftClean(off, true)).toEqual({ selection: pi, clean: true });
+  });
+
+  it('keeps the authorized paths only while clean is on', () => {
+    const paths = [{ path: '/srv/orchard', write: true }];
+    const on = applyDraftSelection({ selection: pi, clean: true }, { allowedPaths: paths });
+    expect(on).toEqual({ selection: pi, clean: true, allowedPaths: paths });
+    expect(applyDraftSelection(on, { clean: false })).toEqual({ selection: pi, clean: false });
+    expect(withDraftClean(on, true, paths)).toBe(on);
+    expect(withDraftClean(on, true)).toEqual({ selection: pi, clean: true });
+    expect(withDraftClean({ selection: pi }, true, paths)).toEqual(on);
+    expect(withDraftClean(on, false, paths)).toEqual({ selection: pi });
+  });
+
+  it('sends the paths with clean only', () => {
+    const paths = [{ device: 'gpu-box', path: '/data', write: false }];
+    expect(draftCleanInput({ selection: pi, clean: true, allowedPaths: paths })).toEqual({ clean: true, allowedPaths: paths });
+    expect(draftCleanInput({ selection: pi, clean: true, allowedPaths: [] })).toEqual({ clean: true });
+    expect(draftCleanInput({ selection: pi, allowedPaths: paths })).toEqual({});
+  });
+
+  it('shows the created draft\'s paths until the row brings its own', () => {
+    const paths = [{ path: '/srv/orchard', write: true }];
+    const created = { ...pending, clean: true, allowedPaths: paths };
+    expect(resolveTransitionAllowedPaths(undefined, created, 'new')).toBe(paths);
+    expect(resolveTransitionAllowedPaths([], created, 'new')).toEqual([]);
+    expect(resolveTransitionAllowedPaths(undefined, created, 'other')).toEqual([]);
   });
 
   it('is never seeded from the remembered selection', () => {

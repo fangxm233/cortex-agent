@@ -10,7 +10,7 @@ import { useComposerSend } from '@/features/session/chat/useComposerSend';
 import { useSessionSelection } from '@/features/session/composer/useSessionSelection';
 import { useDraftSelection } from '@/features/session/state/useDraftSelection';
 import {
-  resolveTransitionClean, type DraftSelection, type PendingCreatedSession, type SelectionChange,
+  draftCleanInput, resolveTransitionClean, type DraftSelection, type PendingCreatedSession, type SelectionChange,
 } from '@/features/session/state/selected-session';
 import { sessionSpanMs, sessionStatsView, type SessionStatsRow } from '@/features/session/list/session-stats';
 import { sessionDisplayTitle } from '@/features/session/metadata/session-display-title';
@@ -199,7 +199,7 @@ export function MChatScreen(): JSX.Element {
         sessionId: createdId,
         selection: draftSelection.selection,
         agentName: draftSelection.agentName ?? null,
-        ...(draftSelection.clean ? { clean: true } : {}),
+        ...draftCleanInput(draftSelection),
       });
       // The same screen carries on as the created session, so the row and chip stay put.
       navigate(`/m/session/${createdId}`, { replace: true, state: SAME_SCREEN_STATE });

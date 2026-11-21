@@ -1,4 +1,5 @@
 import { readDesktopConfig } from '@/lib/desktop-config';
+import type { AllowedPath } from '@cortex-agent/ui-contract';
 import type { AttachmentMeta } from '@/features/attachments/types';
 
 /** A persisted composer draft. `draftUploadId` is only set for a new-session (draft-mode) composer,
@@ -138,11 +139,47 @@ export function prefillProjectDraft(projectId: string, text: string): void {
 }
 
 const CLEAN_KEY_PREFIX = 'cortex.composerDraftClean.';
+const PATHS_KEY_PREFIX = 'cortex.composerDraftPaths.';
 
-/** A new-session draft keeps its clean choice beside its text, under the same scope. */
-function draftCleanKey(draftKey: string | null): string | null {
+/** A new-session draft keeps its clean choice (and that choice's authorized paths) beside its
+ *  text, under the same scope. */
+function draftScopedKey(prefix: string, draftKey: string | null): string | null {
   if (!draftKey?.startsWith(`${DRAFT_KEY_PREFIX}new.`)) return null;
-  return CLEAN_KEY_PREFIX + draftKey.slice(DRAFT_KEY_PREFIX.length);
+  return prefix + draftKey.slice(DRAFT_KEY_PREFIX.length);
+}
+
+function draftCleanKey(draftKey: string | null): string | null {
+  return draftScopedKey(CLEAN_KEY_PREFIX, draftKey);
+}
+
+function isAllowedPath(value: unknown): value is AllowedPath {
+  if (!value || typeof value !== 'object') return false;
+  const item = value as Record<string, unknown>;
+  return typeof item.path === 'string' && typeof item.write === 'boolean'
+    && (item.device === undefined || typeof item.device === 'string');
+}
+
+export function loadDraftAllowedPaths(draftKey: string | null): AllowedPath[] {
+  const key = draftScopedKey(PATHS_KEY_PREFIX, draftKey);
+  try {
+    const parsed: unknown = key ? JSON.parse(storage()?.getItem(key) ?? '[]') : [];
+    return Array.isArray(parsed) ? parsed.filter(isAllowedPath) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Remember a clean draft's authorized paths; an empty list removes them. */
+export function saveDraftAllowedPaths(draftKey: string | null, paths: AllowedPath[]): void {
+  const key = draftScopedKey(PATHS_KEY_PREFIX, draftKey);
+  const s = key ? storage() : null;
+  if (!key || !s) return;
+  try {
+    if (paths.length > 0) s.setItem(key, JSON.stringify(paths));
+    else s.removeItem(key);
+  } catch {
+    // best-effort, like the draft text
+  }
 }
 
 export function loadDraftClean(draftKey: string | null): boolean {
@@ -155,11 +192,13 @@ export function loadDraftClean(draftKey: string | null): boolean {
   }
 }
 
-/** Remember a draft's clean choice; off removes it, as does the session the draft creates. */
+/** Remember a draft's clean choice; off removes it and its paths, as does the session the draft
+ *  creates. */
 export function saveDraftClean(draftKey: string | null, on: boolean): void {
   const key = draftCleanKey(draftKey);
   const s = key ? storage() : null;
   if (!key || !s) return;
+  if (!on) saveDraftAllowedPaths(draftKey, []);
   try {
     if (on) s.setItem(key, '1');
     else s.removeItem(key);
