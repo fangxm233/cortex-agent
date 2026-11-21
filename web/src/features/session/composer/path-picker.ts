@@ -48,7 +48,6 @@ export interface PathPickerData {
 }
 
 export const MAX_RECENT_ROWS = 8;
-export const MAX_FOLDER_ROWS = 50;
 
 // `@` at the start or after whitespace, then either a plain run or a backtick-quoted one that may
 // hold spaces until its closing backtick.
@@ -206,7 +205,7 @@ function folderRow(query: Extract<PathQuery, { kind: 'dir' }>, listing: FsListin
 
 function dirRows(query: Extract<PathQuery, { kind: 'dir' }>, listing: FsListing | null): PathSuggestion[] {
   if (!listing) return [];
-  const rows = filterEntries(listing.entries, query.leaf).slice(0, MAX_FOLDER_ROWS)
+  const rows = filterEntries(listing.entries, query.leaf)
     .map((entry) => entryRow(entry, query, listing));
   return query.leaf === '' ? [...rows, folderRow(query, listing)] : rows;
 }

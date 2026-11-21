@@ -139,6 +139,17 @@ describe('formatting', () => {
 describe('buildPathSuggestions', () => {
   const data = { recent: RECENT, devices: ['gpu-box', 'lab-pc'], listing: null };
 
+  it('lists every entry of a large folder, dot-entries at the end included', () => {
+    const entries = [
+      ...Array.from({ length: 60 }, (_, i) => ({ name: `proj-${String(i).padStart(2, '0')}`, kind: 'dir' as const })),
+      { name: '.config', kind: 'dir' as const },
+    ];
+    const listing: FsListing = { path: '/home/orchard', parent: '/home', truncated: false, entries };
+    const rows = buildPathSuggestions({ kind: 'dir', dir: '~/', leaf: '' }, { ...data, listing });
+    expect(rows.filter((row) => row.kind === 'dir').map((row) => row.label)).toContain('.config');
+    expect(rows.filter((row) => row.kind === 'dir')).toHaveLength(61);
+  });
+
   it('offers recents then the server home and each online device for an empty query', () => {
     const rows = buildPathSuggestions({ kind: 'roots' }, data);
     expect(rows.map((row) => [row.kind, row.label, row.enter ?? null])).toEqual([
@@ -175,9 +186,4 @@ describe('buildPathSuggestions', () => {
     expect(rows[0].enter).toBe('gpu-box:/srv/orchard/Notes/');
   });
 
-  it('caps the folder rows', () => {
-    const entries = Array.from({ length: 80 }, (_, index) => ({ name: `f${index}`, kind: 'file' as const }));
-    const rows = buildPathSuggestions({ kind: 'dir', dir: '/x/', leaf: 'f' }, { ...data, listing: { ...LISTING, entries } });
-    expect(rows).toHaveLength(50);
-  });
 });
