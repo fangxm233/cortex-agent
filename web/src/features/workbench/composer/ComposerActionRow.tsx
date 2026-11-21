@@ -80,7 +80,7 @@ const MENU_ROW_STYLE: CSSProperties = {
 /** Row glyphs for the ＋ menu — same 16-unit line-art family the mobile attach menu uses, so the
  *  two surfaces read as one menu. Muted stroke: the label carries the row, the icon only anchors it. */
 function MenuIcon({ kind, size = 14, color = 'var(--proto-muted)' }: {
-  kind: 'attach' | 'commands';
+  kind: 'attach' | 'commands' | 'path';
   size?: number;
   color?: string;
 }): JSX.Element {
@@ -89,6 +89,13 @@ function MenuIcon({ kind, size = 14, color = 'var(--proto-muted)' }: {
     return (
       <svg {...common} strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round">
         <path d="M14.29 7.37l-6.13 6.13a4 4 0 0 1-5.66-5.66l5.71-5.71A2.67 2.67 0 1 1 12 5.89l-5.73 5.71a1.33 1.33 0 0 1-1.89-1.89l5.66-5.65" />
+      </svg>
+    );
+  }
+  if (kind === 'path') {
+    return (
+      <svg {...common} strokeWidth={1.4} strokeLinejoin="round">
+        <path d="M2 12.5v-8A1.5 1.5 0 0 1 3.5 3h2.8l1.4 1.6h4.8A1.5 1.5 0 0 1 14 6.1v6.4a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 12.5z" />
       </svg>
     );
   }
@@ -101,12 +108,13 @@ function MenuIcon({ kind, size = 14, color = 'var(--proto-muted)' }: {
 
 /**
  * The ＋ button and its menu — the single left-side entry point of the composer toolbar. Rarely-used
- * controls (attach, local slash commands) fold in here so the toolbar itself stays three elements:
- * ＋, model, send.
+ * controls (attach, local slash commands, a server path) fold in here so the toolbar itself stays
+ * three elements: ＋, model, send.
  */
-function ComposerPlusMenu({ onAttach, onCommands }: {
+function ComposerPlusMenu({ onAttach, onCommands, onServerPath }: {
   onAttach: () => void;
   onCommands: () => void;
+  onServerPath?: () => void;
 }): JSX.Element {
   const L = useVocab();
   const [open, setOpen] = useState(false);
@@ -159,6 +167,17 @@ function ComposerPlusMenu({ onAttach, onCommands }: {
             <MenuIcon kind="commands" />
             {L.commands}
           </button>
+          {onServerPath ? (
+            <button
+              type="button" className={MENU_FOCUS}
+              data-plus-item="server-path"
+              onClick={(e) => { e.stopPropagation(); close(); onServerPath(); }}
+              style={MENU_ROW_STYLE}
+            >
+              <MenuIcon kind="path" />
+              {L.ppServerPath}
+            </button>
+          ) : null}
         </MenuCard>
       )}
     </span>
@@ -173,9 +192,11 @@ function ComposerPlusMenu({ onAttach, onCommands }: {
  * The right cluster reads outside-in: WHERE the turn runs (clean mode, the environment), then WHAT
  * runs it (the engine), then how much room is left, then send.
  */
-export function ComposerActionRow({ onAttach, onCommands, cleanControl, agentControl, selectionControl, contextControl, sendControl }: {
+export function ComposerActionRow({ onAttach, onCommands, onServerPath, cleanControl, agentControl, selectionControl, contextControl, sendControl }: {
   onAttach: () => void;
   onCommands: () => void;
+  /** Browse the server's and the online devices' folders for a path to insert. */
+  onServerPath?: () => void;
   /** Clean mode: a draft's toggle, or a running clean session's workspace chip. */
   cleanControl?: ReactNode;
   /** The environment chip (which agent the conversation runs in). Draws nothing of its own on a
@@ -188,7 +209,7 @@ export function ComposerActionRow({ onAttach, onCommands, cleanControl, agentCon
 }): JSX.Element {
   return (
     <div data-composer-actions style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 }}>
-      <ComposerPlusMenu onAttach={onAttach} onCommands={onCommands} />
+      <ComposerPlusMenu onAttach={onAttach} onCommands={onCommands} onServerPath={onServerPath} />
       <span style={{ marginLeft: 'auto' }} />
       {cleanControl}
       {agentControl}

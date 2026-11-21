@@ -19,13 +19,11 @@ import { DecisionList } from '@/features/session/interaction/DecisionRows';
 import { fmt, useVocabOptional } from '@/i18n';
 import { assistantTurnCopyTargets, liveToolsIndex, regenNoteIndexes, systemOriginDisplay, systemOriginLabel, type ChatRow } from '@/features/session/transcript/transcript-vm';
 import { interactionView, emptyAskAnswers, type PlanCardModel } from '@/features/session/interaction/interaction-vm';
-import { MBackChevron, MComposer, MC, M_NUM } from '@/mobile/ui/kit';
+import { MBackChevron, MC, M_NUM } from '@/mobile/ui/kit';
 import { MAskCard, MPlanCard } from './MInteractionCards';
 import { AttachmentGroup } from './MChatAttachments';
 import { AssistantTurnCopyAction, longPressHandlers, MsgActionMenu } from './MChatMessageActions';
-import {
-  ComposerAbove, ComposerLeading, ComposerTools, MobileSlashMenu, useFilePicker,
-} from './MChatComposerPresentation';
+import { MChatComposer, useFilePicker } from './MChatComposerPresentation';
 import { MChatOverlays } from './MChatOverlays';
 import { selectionView, type MChatSelectionView } from './m-chat-selection';
 import { useChatOverlay, type ChatOverlay } from './useChatOverlay';
@@ -682,36 +680,6 @@ function MChatTranscript({ props, shellHeight, tailHeight, onShowOriginal, onOpe
       </div>
       <UnseenJumpPill target={unseen.target} onJump={unseen.jump} touch bottom={`calc(${shellHeight + 30}px + env(safe-area-inset-bottom))`} />
     </>
-  );
-}
-
-function MChatComposer({ props, shellRef, overlay, selection }: {
-  props: MChatViewProps;
-  shellRef: ReturnType<typeof useComposerClearance>['composerRef'];
-  overlay: ChatOverlay;
-  selection: MChatSelectionView;
-}): JSX.Element {
-  const L = useVocabOptional();
-  const takenOver = !!(props.editing || props.rejectBar);
-  const commandMenu = !takenOver && props.slashSuggestions?.length && props.onSlashPick
-    ? <MobileSlashMenu suggestions={props.slashSuggestions} onPick={props.onSlashPick} />
-    : undefined;
-  return (
-    <MComposer
-      shellRef={shellRef}
-      placeholder={props.composerPlaceholder ?? (props.attachments.length > 0 ? L.chatAttachPlaceholder : L.chatComposerPh)}
-      value={props.composerValue} onChange={props.onComposerChange} onSend={props.onSend} sendEnabled={props.sendEnabled}
-      running={props.status.running} hasDraft={!!props.composerValue.trim() || props.attachments.length > 0}
-      onStop={props.onStop} stopEnabled={props.stopEnabled}
-      leading={takenOver ? undefined : <ComposerLeading onClick={() => overlay.toggle('attach')} />}
-      tools={takenOver ? null : <ComposerTools selection={props.selection} view={selection} clean={props.cleanDraft} />}
-      above={<ComposerAbove props={props} overlay={overlay} />}
-      commandMenu={commandMenu}
-      onPlus={() => overlay.toggle('attach')}
-      lineUnit={L.chatLineUnit}
-      charUnit={L.chatCharUnit}
-      tone={props.editing ? 'accent' : props.rejectBar ? 'amber' : 'default'}
-    />
   );
 }
 

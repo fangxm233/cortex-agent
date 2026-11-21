@@ -1,4 +1,4 @@
-import { MENU_FOCUS } from '@/design/MenuChrome';
+import { MENU_FOCUS, MENU_SURFACE, useDismissMenu } from '@/design/MenuChrome';
 import {
   useRef, useState, useCallback, useEffect, useLayoutEffect, useMemo,
   type ReactNode, type RefObject,
@@ -6,7 +6,10 @@ import {
 import { useLang, useVocab } from '@/i18n';
 import type { SlashSuggestion } from '@/features/session/composer/composer-slash';
 import { useSelectedSession } from '@/features/session/state/SelectedSessionProvider';
-import { DRAFT_SENTINEL, resolveTransitionClean } from '@/features/session/state/selected-session';
+import {
+  DRAFT_SENTINEL, resolveTransitionAllowedPaths, resolveTransitionClean,
+} from '@/features/session/state/selected-session';
+import { useComposerPaths } from '@/features/session/composer/useComposerPaths';
 import { useComposerSend, type SlashFeedbackKey } from '@/features/session/chat/useComposerSend';
 import { runStatusLine } from '@/features/session/chat/run-status-line';
 import { useSessionSelection } from '@/features/session/composer/useSessionSelection';
@@ -22,11 +25,14 @@ import type { SessionWaitpoints } from '@/features/session/live/useSessionWaitpo
 import { ComposerActionRow, ComposerSlashMenu } from './ComposerActionRow';
 import { AgentSelectorView, CleanToggleView, CleanWorkspaceChip, SessionSelectorView } from './SessionSelector';
 import type { ContextCompactAction } from '@/features/session/composer/ContextUsageControl';
-import type { EngineSelection, SessionTotals, TodoSnapshot } from '@cortex-agent/ui-contract';
+import type { AllowedPath, EngineSelection, SessionTotals, TodoSnapshot } from '@cortex-agent/ui-contract';
 import { awaitsModel, type TurnClock } from '@/features/session/transcript/transcript-vm';
 import { DraftProjectSelector } from './DraftProjectSelector';
 import { useFileDropTarget } from './useFileDropTarget';
 import { ChatDropOverlay } from './ChatDropOverlay';
+import { ComposerPathMenu } from './ComposerPathMenu';
+import { PathBrowserPanel } from './PathBrowserPanel';
+import { AllowedPathsChip } from './AllowedPaths';
 
 // Composer — a unified card: full-width input on top, one toolbar row below. The toolbar keeps the
 // ＋ menu (attach · local slash commands) on the left and the model chip, context
@@ -68,6 +74,8 @@ export interface ComposerProps {
   /** Clean mode and its workspace, from that same row. */
   currentClean?: boolean;
   workspaceDir?: string | null;
+  /** A clean session's allowed folders, from that same row. */
+  allowedPaths?: AllowedPath[];
   hasHistory: boolean;
   projectId?: string;
   /** The chat's optimistic sends: a send shows its row before the server answers, and a locally
@@ -106,6 +114,7 @@ export function Composer({
   currentAgent = null,
   currentClean,
   workspaceDir = null,
+  allowedPaths,
   hasHistory,
   projectId = 'general',
   optimistic,
@@ -162,6 +171,16 @@ export function Composer({
     },
   });
   const { text: composer, setText: setComposer, uploads } = composerSend;
+  const cleanSession = !isDraft && resolveTransitionClean(currentClean, pendingCreatedSession, sessionId);
+  const paths = useComposerPaths({
+    sessionId, isDraft, text: composer, setText: setComposer, inputRef,
+    draft: draftSelection, setDraft: setDraftSelection, cleanSession,
+    sessionPaths: resolveTransitionAllowedPaths(allowedPaths, pendingCreatedSession, sessionId),
+  });
+  const pathMenu = paths.completion;
+  const [browsing, setBrowsing] = useState(false);
+  const closeBrowser = useCallback(() => setBrowsing(false), []);
+  useDismissMenu(browsing, closeBrowser, closeBrowser);
   // Quoting is a step toward replying: the cursor goes where the reply is written.
   useEffect(() => { if (quote) inputRef.current?.focus(); }, [quote]);
   useEffect(() => { setSlashErrorKey(null); }, [composer, composerSend.identity]);
@@ -209,7 +228,7 @@ export function Composer({
   // while the slash palette is anchored to it. Deliberately neutral: the composer holds focus almost
   // all the time, so an accent ring here would be a permanent one, and the ink send button already
   // says "press ⏎".
-  const composerRing = focused || canSend || slashOpen;
+  const composerRing = focused || canSend || slashOpen || pathMenu.open || browsing;
   const statusLine = runStatusLine({
     isDraft, running, backgroundRunning, starting: awaitsModel(optimistic.pendingUser), turns, cost, turnClock,
     waitingOn,
@@ -271,7 +290,7 @@ export function Composer({
   };
 
   const onKey = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
-    if (onSlashKey(e)) return;
+    if (pathMenu.onKey(e) || onSlashKey(e)) return;
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       // Sending while a turn is running is intentional, not a fall-through: the server injects the
@@ -291,14 +310,19 @@ export function Composer({
           prose it answers rather than inset from it. */}
       <div style={{ position: 'relative', padding: '6px 32px 14px' }}>
         <div style={{ maxWidth: 760, margin: '0 auto', position: 'relative' }}>
-          {/* Slash palette */}
-          {slashOpen ? (
+          {/* `@` path completion, else the slash palette; the ＋ menu's path browser */}
+          {pathMenu.open ? <ComposerPathMenu completion={pathMenu} /> : slashOpen ? (
             <ComposerSlashMenu
               suggestions={slashSuggestions}
               activeIndex={slashIndex}
               onHover={setSlashIndex}
               onPick={onSlashPick}
             />
+          ) : null}
+          {browsing ? (
+            <div data-menu="path-browser" style={{ position: 'absolute', left: 0, bottom: '100%', marginBottom: -2, width: 460, maxWidth: '100%', boxSizing: 'border-box', padding: 6, border: '1px solid var(--proto-line)', borderRadius: 'var(--r-card)', ...MENU_SURFACE, zIndex: 10 }}>
+              <PathBrowserPanel mode="insert" onPick={(picked) => { setBrowsing(false); paths.insert(picked); }} />
+            </div>
           ) : null}
 
           {/* The task list and the waitpoints, one capsule each, directly above the input: they answer
@@ -361,8 +385,10 @@ export function Composer({
                 setComposer(v);
                 setSendError(null);
                 setSlashOpen(v.startsWith('/'));
+                pathMenu.track(v, e.target.selectionStart ?? v.length);
                 // Height is re-fit by the useLayoutEffect on `composer`.
               }}
+              onSelect={(e) => pathMenu.track(e.currentTarget.value, e.currentTarget.selectionStart ?? 0)}
               onKeyDown={onKey}
               onPaste={onPaste}
               placeholder={hasAttachments ? L.wbAttachPlaceholder : L.composerPh}
@@ -391,11 +417,15 @@ export function Composer({
             <ComposerActionRow
               onAttach={() => fileInputRef.current?.click()}
               onCommands={() => { composerSend.openCommands(); setSlashOpen(true); }}
+              onServerPath={() => setBrowsing(true)}
               cleanControl={isDraft ? (
-                <CleanToggleView on={!!draftSelection.clean} disabled={composerSend.creating}
-                  onToggle={() => setDraftSelection({ clean: !draftSelection.clean })} />
-              ) : resolveTransitionClean(currentClean, pendingCreatedSession, sessionId) ? (
-                <CleanWorkspaceChip workspaceDir={workspaceDir} />
+                <>
+                  <CleanToggleView on={!!draftSelection.clean} disabled={composerSend.creating}
+                    onToggle={() => setDraftSelection({ clean: !draftSelection.clean })} />
+                  {paths.allowed ? <AllowedPathsChip control={paths.allowed} disabled={composerSend.creating} /> : null}
+                </>
+              ) : cleanSession ? (
+                <CleanWorkspaceChip workspaceDir={workspaceDir} allowed={paths.allowed} />
               ) : null}
               agentControl={<AgentSelectorView selection={engineSelection} />}
               selectionControl={<SessionSelectorView selection={engineSelection} />}

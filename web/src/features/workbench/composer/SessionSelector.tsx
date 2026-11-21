@@ -9,6 +9,8 @@ import { useClipboardFeedback } from '@/design/useClipboardFeedback';
 import { canRevealServerPath, revealPath } from '@/lib/files';
 import { SelectionMenu } from './SelectionMenu';
 import { AgentGlyph, CleanGlyph, ModelGlyph, quietChipStyle } from './composer-chip';
+import type { AllowedPathsControl } from '@/features/session/composer/useAllowedPaths';
+import { AllowedPathsSection } from './AllowedPaths';
 
 // The composer's chips, drawn off the one headless `useSessionSelection`: the engine chip and, to
 // its left, the environment chip. The rules behind both live in that hook. Both are the toolbar's
@@ -149,12 +151,16 @@ const WORKSPACE_ACTION_STYLE = {
   background: 'var(--material-control-bg)', boxShadow: 'var(--material-control-shadow)', cursor: 'pointer',
 } as const;
 
-/** What the running clean session's chip opens: where its workspace is, to copy or open. */
-export function CleanWorkspacePanel({ workspaceDir }: { workspaceDir: string }): JSX.Element {
+/** What the running clean session's chip opens: where its workspace is, to copy or open, and the
+ *  folders it may use besides it. */
+export function CleanWorkspacePanel({ workspaceDir, allowed = null }: {
+  workspaceDir: string;
+  allowed?: AllowedPathsControl | null;
+}): JSX.Element {
   const L = useVocab();
   const { copiedKey, copy } = useClipboardFeedback<'path'>();
   const copied = copiedKey === 'path';
-  return <div data-clean-workspace="" style={{ display: 'flex', flexDirection: 'column', gap: 6, width: 360, maxWidth: '80vw', padding: 4 }}>
+  return <div data-clean-workspace="" style={{ display: 'flex', flexDirection: 'column', gap: 6, width: allowed ? 420 : 360, maxWidth: '80vw', padding: 4 }}>
     <div style={{ fontSize: 12, fontWeight: 550, color: 'var(--proto-muted)' }}>{L.wbCleanWorkspace}</div>
     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
       <span style={{ flex: 1, minWidth: 0, font: `500 12px ${MONO}`, color: 'var(--proto-ink)', wordBreak: 'break-all', userSelect: 'all' }}>
@@ -168,12 +174,20 @@ export function CleanWorkspacePanel({ workspaceDir }: { workspaceDir: string }):
         style={{ ...WORKSPACE_ACTION_STYLE, color: copied ? 'var(--proto-ink)' : WORKSPACE_ACTION_STYLE.color }}
         onClick={() => void copy(workspaceDir, 'path')}>{copied ? L.wbCopied : L.wbCopy}</button>
     </div>
+    {allowed ? (
+      <div style={{ borderTop: '1px solid var(--proto-line)', marginTop: 4, paddingTop: 8 }}>
+        <AllowedPathsSection control={allowed} />
+      </div>
+    ) : null}
   </div>;
 }
 
 /** A running clean session: the same chip, read-only, opening its workspace. The path arrives with
  *  the session's row, so a session created a moment ago shows the chip before it can open. */
-export function CleanWorkspaceChip({ workspaceDir }: { workspaceDir: string | null }): JSX.Element {
+export function CleanWorkspaceChip({ workspaceDir, allowed = null }: {
+  workspaceDir: string | null;
+  allowed?: AllowedPathsControl | null;
+}): JSX.Element {
   const L = useVocab();
   const [hover, setHover] = useState(false);
   const [open, setOpen] = useState(false);
@@ -187,6 +201,6 @@ export function CleanWorkspaceChip({ workspaceDir }: { workspaceDir: string | nu
   </button>;
   if (!workspaceDir) return chip;
   return <Popover trigger={chip} side="top" align="end" open={open} onOpenChange={setOpen}>
-    <CleanWorkspacePanel workspaceDir={workspaceDir} />
+    <CleanWorkspacePanel workspaceDir={workspaceDir} allowed={allowed} />
   </Popover>;
 }

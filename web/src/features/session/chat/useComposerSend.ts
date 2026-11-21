@@ -9,7 +9,7 @@ import {
   type SlashAction, type SlashSuggestion,
 } from '@/features/session/composer/composer-slash';
 import type { ModelOption } from '@/features/session/list/selection-menu';
-import type { DraftSelection } from '@/features/session/state/selected-session';
+import { draftCleanInput, type DraftSelection } from '@/features/session/state/selected-session';
 import { runOptimisticMutation } from '@/features/session/transcript/optimistic-message';
 import type { OptimisticUserMessages } from '@/features/session/transcript/useOptimisticUserMessages';
 import { quoteMessage } from '@/features/session/transcript/message-quote';
@@ -148,7 +148,7 @@ export function useComposerSend(options: ComposerSendOptions): ComposerSend {
       projectId: options.projectId,
       ...(selection.selection ? { selection: selection.selection } : {}),
       ...(selection.agentName ? { agentName: selection.agentName } : {}),
-      ...(selection.clean ? { clean: true } : {}),
+      ...draftCleanInput(selection),
       text,
       draftUploadId,
       ...withAttachments,
@@ -160,7 +160,7 @@ export function useComposerSend(options: ComposerSendOptions): ComposerSend {
       options.optimistic.accept(clientId, { acceptedAt: data.acceptedAt });
       return;
     }
-    // The created session took the draft's clean choice; the next draft starts without it.
+    // The created session took the draft's clean choice and paths; the next draft starts without them.
     saveDraftClean(sentKey, false);
     const follow = options.optimistic.accept(clientId, { acceptedAt: data.acceptedAt, createdSessionId: data.sessionId });
     queryClient.invalidateQueries(trpc.sessions.list.queryFilter());

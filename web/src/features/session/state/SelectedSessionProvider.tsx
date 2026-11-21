@@ -3,6 +3,7 @@ import { useCurrentProject } from '@/features/projects/CurrentProjectProvider';
 import { useAllSessions, useProjectSessions } from '@/features/projects/useProjectSessions';
 import {
   resolveSelectedSessionId,
+  draftCleanInput,
   DRAFT_SENTINEL,
   type DraftSelection,
   type PendingCreatedSession,
@@ -100,7 +101,7 @@ export function SelectedSessionProvider({ children }: { children: ReactNode }) {
       sessionId: id,
       selection: draftSelection.selection,
       agentName: draftSelection.agentName ?? null,
-      ...(draftSelection.clean ? { clean: true } : {}),
+      ...draftCleanInput(draftSelection),
     });
     setOverride(id);
   }, [draftSelection]);

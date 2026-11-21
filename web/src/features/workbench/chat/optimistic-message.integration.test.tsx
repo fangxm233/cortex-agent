@@ -65,6 +65,8 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
       if (options.__kind === 'waitpoints.list') return { data: [], isPending: false };
       // The slash palette's skills; these scenarios never open it.
       if (options.__kind === 'skills.session') return { data: [], isPending: false };
+      // The `@` path completion; these scenarios never type it.
+      if (['fs.list', 'fs.recent', 'machines.list'].includes(options.__kind)) return { data: undefined, isPending: false };
       if (options.__kind === 'sessions.transcript') {
         if (harness.transcriptError) return { data: undefined, isError: true, isPending: false, refetch: harness.retryTranscript };
         const sessionId = options.input.sessionId as string;
@@ -124,7 +126,15 @@ vi.mock('@/lib/trpc', () => ({
         resolveUnsent: mutation('sessions.resolveUnsent'),
         setAgent: mutation('sessions.setAgent'),
         setSelection: mutation('sessions.setSelection'),
+        setAllowedPaths: mutation('sessions.setAllowedPaths'),
       },
+      // The composer's `@` path completion and ＋ path browser.
+      fs: {
+        list: query('fs.list'),
+        recent: { ...query('fs.recent'), queryKey: () => ['fs.recent'] },
+        touchRecent: mutation('fs.touchRecent'),
+      },
+      machines: { list: query('machines.list') },
       schedules: {
         list: query('schedules.list'),
       },

@@ -290,6 +290,7 @@ export function CenterChat({ grow = 1, onOpenSettings, onOpenUsage }: {
           currentAgent={active?.agentName}
           currentClean={active?.clean}
           workspaceDir={active?.workspaceDir ?? null}
+          allowedPaths={active?.allowedPaths}
           hasHistory={chat.hasHistory}
           projectId={currentProjectId ?? 'general'}
           optimistic={chat.optimistic}

@@ -85,7 +85,7 @@ describe('ComposerSlashMenu', () => {
   });
 });
 
-function renderRow(agentControl: JSX.Element | null = null) {
+function renderRow(agentControl: JSX.Element | null = null, onServerPath?: () => void) {
   const onAttach = vi.fn();
   const onCommands = vi.fn();
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -97,6 +97,7 @@ function renderRow(agentControl: JSX.Element | null = null) {
           <ComposerActionRow
             onAttach={onAttach}
             onCommands={onCommands}
+            onServerPath={onServerPath}
             agentControl={agentControl}
             selectionControl={<span data-chip="selection">claude-opus-5 · high</span>}
             sendControl={<button type="button" data-action="send" />}
@@ -178,6 +179,17 @@ describe('ComposerActionRow plus menu', () => {
     expect(menu.props.style.backdropFilter).toBe('var(--glass-filter)');
     act(() => renderer.root.findByProps({ 'data-plus-item': 'attach' }).props.onClick(click));
     expect(onAttach).toHaveBeenCalledOnce();
+    expect(renderer.root.findAllByProps({ 'data-menu': 'plus' })).toHaveLength(0);
+  });
+
+  it('adds the server path browser when the composer offers it', () => {
+    const onServerPath = vi.fn();
+    const { renderer } = renderRow(null, onServerPath);
+    openPlus(renderer);
+    const item = renderer.root.findByProps({ 'data-plus-item': 'server-path' });
+    expect(item.props.children[1]).toBe('Server path…');
+    act(() => item.props.onClick(click));
+    expect(onServerPath).toHaveBeenCalledOnce();
     expect(renderer.root.findAllByProps({ 'data-menu': 'plus' })).toHaveLength(0);
   });
 });

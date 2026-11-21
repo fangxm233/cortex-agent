@@ -12,6 +12,8 @@ import { useClipboardFeedback } from '@/design/useClipboardFeedback';
 import { SelectionPane } from '@/design/SelectionPane';
 import { useVocabOptional } from '@/i18n';
 import { HEADER_BOTTOM_VAR } from './useHeaderClearance';
+import type { AllowedPathsControl } from '@/features/session/composer/useAllowedPaths';
+import { MAllowedPathsSection } from './MChatPaths';
 
 export function MoreMenu({ onClose, onSessionId, onSessionStats, metadataItems }: {
   onClose: () => void;
@@ -81,8 +83,13 @@ export function SessionIdSheet({ sessionId, backendUuid, onClose }: {
   );
 }
 
-/** A clean session's workspace: what the mode means, and the folder to copy. */
-export function CleanWorkspaceSheet({ dir, onClose }: { dir: string; onClose: () => void }): JSX.Element {
+/** A clean session's workspace: what the mode means, the folder to copy, and the folders it may
+ *  use besides it. */
+export function CleanWorkspaceSheet({ dir, allowed = null, onClose }: {
+  dir: string;
+  allowed?: AllowedPathsControl | null;
+  onClose: () => void;
+}): JSX.Element {
   const copy = useVocabOptional();
   const { copiedKey, copy: writeCopy } = useClipboardFeedback<'workspace'>();
   return (
@@ -92,6 +99,7 @@ export function CleanWorkspaceSheet({ dir, onClose }: { dir: string; onClose: ()
         <div style={{ fontSize: 12.5, lineHeight: 1.55, color: MC.muted, padding: '0 2px 12px' }}>{copy.wbCleanHint}</div>
         <SessionIdRow row={{ key: 'workspace', label: copy.wbCleanWorkspace, value: dir }} copied={copiedKey === 'workspace'}
           onCopy={() => void writeCopy(dir, 'workspace')} />
+        {allowed ? <div style={{ paddingTop: 14 }}><MAllowedPathsSection control={allowed} /></div> : null}
       </div>
     </MBottomSheet>
   );

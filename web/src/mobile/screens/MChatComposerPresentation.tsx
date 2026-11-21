@@ -2,13 +2,14 @@ import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import type { SlashSuggestion } from '@/features/session/composer/composer-slash';
 import { PlusGlyph } from '@/design';
 import { useVocabOptional } from '@/i18n';
-import { MC, MONO } from '@/mobile/ui/kit';
+import { MC, MComposer, MONO, type MComposerProps } from '@/mobile/ui/kit';
 import { ComposerAttachmentStrip } from './MChatAttachments';
 import { EditBar } from './MChatMessageActions';
 import { MChatActivityStrip } from './MChatActivity';
 import type { MChatViewProps, MCleanDraft } from './MChatView.types';
 import type { MChatSelection, MChatSelectionView } from './m-chat-selection';
 import type { ChatOverlay } from './useChatOverlay';
+import { MobilePathMenu } from './MChatPaths';
 
 function CameraIcon(): JSX.Element {
   return <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke={MC.ink} strokeWidth="1.5"><rect x="1.5" y="4" width="13" height="9.5" rx="2" /><circle cx="8" cy="8.7" r="2.6" /><path d="M5.5 4l1-1.7h3l1 1.7" /></svg>;
@@ -24,6 +25,10 @@ function FileIcon(): JSX.Element {
 
 function CommandsIcon(): JSX.Element {
   return <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke={MC.ink} strokeWidth="1.6"><path d="M10.5 2.5 5.5 13.5" /></svg>;
+}
+
+function FolderIcon(): JSX.Element {
+  return <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke={MC.ink} strokeWidth="1.4" strokeLinejoin="round"><path d="M2 12.5v-8A1.5 1.5 0 0 1 3.5 3h2.8l1.4 1.6h4.8A1.5 1.5 0 0 1 14 6.1v6.4a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 12.5z" /></svg>;
 }
 
 interface AttachMenuItemProps {
@@ -44,12 +49,14 @@ function AttachMenuItem(props: AttachMenuItemProps): JSX.Element {
   );
 }
 
-export function AttachMenu({ onClose, onCamera, onLibrary, onFile, onCommands }: {
+export function AttachMenu({ onClose, onCamera, onLibrary, onFile, onCommands, onServerPath }: {
   onClose: () => void;
   onCamera: () => void;
   onLibrary: () => void;
   onFile: () => void;
   onCommands: () => void;
+  /** Browse the server's and the online devices' folders for a path to insert. */
+  onServerPath?: () => void;
 }): JSX.Element {
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => { if (event.key === 'Escape') onClose(); };
@@ -64,7 +71,8 @@ export function AttachMenu({ onClose, onCamera, onLibrary, onFile, onCommands }:
       <AttachMenuItem label={copy.chatAttachCamera} onTap={onCamera} onClose={onClose} icon={<CameraIcon />} />
       <AttachMenuItem label={copy.chatAttachLibrary} onTap={onLibrary} onClose={onClose} icon={<LibraryIcon />} />
       <AttachMenuItem label={copy.chatAttachFile} onTap={onFile} onClose={onClose} icon={<FileIcon />} />
-      <AttachMenuItem label={copy.chatAttachCommands} onTap={onCommands} onClose={onClose} icon={<CommandsIcon />} itemKey="commands" last />
+      <AttachMenuItem label={copy.chatAttachCommands} onTap={onCommands} onClose={onClose} icon={<CommandsIcon />} itemKey="commands" last={!onServerPath} />
+      {onServerPath ? <AttachMenuItem label={copy.ppServerPath} onTap={onServerPath} onClose={onClose} icon={<FolderIcon />} itemKey="server-path" last /> : null}
     </div></>
   );
 }
@@ -162,6 +170,19 @@ function CleanChip({ clean }: { clean: MCleanDraft }): JSX.Element {
   );
 }
 
+/** A clean draft's allowed folders, beside the clean switch: a folder and + while empty, else the
+ *  count. Opens the list sheet. */
+function AllowedPathsChip({ count, onOpen }: { count: number; onOpen: () => void }): JSX.Element {
+  const vocab = useVocabOptional();
+  return (
+    <button type="button" data-chip="allowed-paths" aria-label={`${vocab.ppAllowed} · ${count}`} onClick={onOpen}
+      style={{ ...composerChipStyle, flex: 'none', gap: 3, padding: '0 8px' }}>
+      <FolderIcon />
+      <span style={{ fontVariantNumeric: 'tabular-nums' }}>{count === 0 ? '+' : count}</span>
+    </button>
+  );
+}
+
 export function ComposerLeading({ onClick }: { onClick: () => void }): JSX.Element {
   const vocab = useVocabOptional();
   return (
@@ -172,15 +193,18 @@ export function ComposerLeading({ onClick }: { onClick: () => void }): JSX.Eleme
 }
 
 /** The chips at the right of the composer toolbar, ahead of context usage and the send keys. */
-export function ComposerTools({ selection, view, clean }: {
+export function ComposerTools({ selection, view, clean, allowed }: {
   selection: MChatSelection;
   view: MChatSelectionView;
   clean?: MCleanDraft | null;
+  /** A clean draft's allowed folders; absent while clean is off. */
+  allowed?: { count: number; onOpen: () => void } | null;
 }): JSX.Element {
   const axis = useVocabOptional().wbAgent;
   return (
     <>
       {clean ? <CleanChip clean={clean} /> : null}
+      {allowed ? <AllowedPathsChip count={allowed.count} onOpen={allowed.onOpen} /> : null}
       {view.agentChip ? (
         <AgentChip
           axis={axis}
@@ -232,5 +256,51 @@ export function MobileSlashMenu({ suggestions, onPick }: {
     <div data-mobile-slash-menu style={{ margin: '0 0 7px', maxHeight: 264, overflowY: 'auto', border: `1px solid ${MC.hairline}`, borderRadius: 'var(--r-card)', background: 'var(--material-inset-bg)', boxShadow: 'var(--material-control-shadow)' }}>
       {suggestions.map((suggestion) => <div key={suggestion.command} data-mobile-slash-command={suggestion.command} onClick={() => { if (!suggestion.disabled) onPick(suggestion); }} style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, padding: '0 12px', borderBottom: `1px solid ${MC.divider}`, opacity: suggestion.disabled ? 0.45 : 1, cursor: suggestion.disabled ? 'default' : 'pointer' }}><span style={{ flex: 'none', font: `600 12px ${MONO}`, color: MC.ink }}>{suggestion.command}</span><span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 12.5, color: MC.muted }}>{suggestion.description}</span></div>)}
     </div>
+  );
+}
+
+/** The `@` path menu while it is open, else the slash palette; nothing while an edit or an answer
+ *  has the composer. */
+function commandMenuFor(props: MChatViewProps, takenOver: boolean): ReactNode {
+  if (takenOver) return undefined;
+  const completion = props.paths?.completion;
+  if (completion?.open) return <MobilePathMenu completion={completion} />;
+  if (props.slashSuggestions?.length && props.onSlashPick) {
+    return <MobileSlashMenu suggestions={props.slashSuggestions} onPick={props.onSlashPick} />;
+  }
+  return undefined;
+}
+
+export function MChatComposer({ props, shellRef, overlay, selection }: {
+  props: MChatViewProps;
+  shellRef: MComposerProps['shellRef'];
+  overlay: ChatOverlay;
+  selection: MChatSelectionView;
+}): JSX.Element {
+  const L = useVocabOptional();
+  const takenOver = !!(props.editing || props.rejectBar);
+  const allowed = props.cleanDraft?.on && props.paths?.allowed
+    ? { count: props.paths.allowed.paths.length, onOpen: () => overlay.open('allowed') }
+    : null;
+  const onChange = (value: string, caret?: number): void => {
+    props.onComposerChange(value);
+    props.paths?.completion.track(value, caret ?? value.length);
+  };
+  return (
+    <MComposer
+      shellRef={shellRef}
+      placeholder={props.composerPlaceholder ?? (props.attachments.length > 0 ? L.chatAttachPlaceholder : L.chatComposerPh)}
+      value={props.composerValue} onChange={onChange} onSend={props.onSend} sendEnabled={props.sendEnabled}
+      running={props.status.running} hasDraft={!!props.composerValue.trim() || props.attachments.length > 0}
+      onStop={props.onStop} stopEnabled={props.stopEnabled}
+      leading={takenOver ? undefined : <ComposerLeading onClick={() => overlay.toggle('attach')} />}
+      tools={takenOver ? null : <ComposerTools selection={props.selection} view={selection} clean={props.cleanDraft} allowed={allowed} />}
+      above={<ComposerAbove props={props} overlay={overlay} />}
+      commandMenu={commandMenuFor(props, takenOver)}
+      onPlus={() => overlay.toggle('attach')}
+      lineUnit={L.chatLineUnit}
+      charUnit={L.chatCharUnit}
+      tone={props.editing ? 'accent' : props.rejectBar ? 'amber' : 'default'}
+    />
   );
 }

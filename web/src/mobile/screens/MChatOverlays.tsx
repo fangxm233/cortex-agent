@@ -9,6 +9,7 @@ import { MTeamSheet } from './MChatTeam';
 import { MBoardSheet } from './MChatBoard';
 import { MAgentBrowserSheet } from './MChatAgentBrowser';
 import { MTodoSheet, MWaitSheet } from './MChatActivity';
+import { AllowedPathsSheet, PathBrowserSheet } from './MChatPaths';
 import type { MChatSelectionView } from './m-chat-selection';
 import type { MChatViewProps } from './MChatView.types';
 import type { ChatOverlay } from './useChatOverlay';
@@ -43,7 +44,8 @@ function SessionOverlays({ props, overlay }: OverlayProps): JSX.Element {
         <SessionIdSheet sessionId={props.sessionId} backendUuid={props.backendUuid} onClose={() => overlay.close('sessionId')} />
       )}
       {overlay.is('workspace') && props.cleanWorkspace?.dir && (
-        <CleanWorkspaceSheet dir={props.cleanWorkspace.dir} onClose={() => overlay.close('workspace')} />
+        <CleanWorkspaceSheet dir={props.cleanWorkspace.dir} allowed={props.paths?.allowed ?? null}
+          onClose={() => overlay.close('workspace')} />
       )}
       {overlay.originalText != null && (
         <OriginalMessageSheet text={overlay.originalText} onClose={() => overlay.close('original')} />
@@ -72,11 +74,20 @@ function SessionOverlays({ props, overlay }: OverlayProps): JSX.Element {
 function ComposerOverlays({ props, overlay, files }: OverlayProps & {
   files: { camera: () => void; library: () => void; file: () => void };
 }): JSX.Element {
+  const paths = props.paths;
   return (
     <>
       {overlay.is('attach') && (
         <AttachMenu onClose={() => overlay.close('attach')} onCamera={files.camera} onLibrary={files.library}
-          onFile={files.file} onCommands={() => { if (props.onCommands) props.onCommands(); else if (!props.composerValue) props.onComposerChange('/'); }} />
+          onFile={files.file} onCommands={() => { if (props.onCommands) props.onCommands(); else if (!props.composerValue) props.onComposerChange('/'); }}
+          onServerPath={paths ? () => overlay.open('paths') : undefined} />
+      )}
+      {overlay.is('paths') && paths && (
+        <PathBrowserSheet onClose={() => overlay.close('paths')}
+          onPick={(picked) => { overlay.close('paths'); paths.insert(picked); }} />
+      )}
+      {overlay.is('allowed') && paths?.allowed && (
+        <AllowedPathsSheet control={paths.allowed} onClose={() => overlay.close('allowed')} />
       )}
     </>
   );

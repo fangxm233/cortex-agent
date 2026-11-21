@@ -20,18 +20,23 @@ const harness = vi.hoisted(() => ({
   attachmentItems: [] as any[],
   attachmentRetry: vi.fn(),
   createPending: false,
-  draftSelection: { selection: null, agentName: null } as { selection: null; agentName: null; clean?: boolean },
+  draftSelection: { selection: null, agentName: null } as {
+    selection: null; agentName: null; clean?: boolean; allowedPaths?: { device?: string; path: string; write: boolean }[];
+  },
   setDraftSelection: vi.fn(),
   // Query data by key root; every query stays empty unless a test stocks it.
   queries: {} as Record<string, unknown>,
+  touchRecent: vi.fn(),
+  setAllowedPaths: vi.fn(),
 }));
 
 vi.mock('@tanstack/react-query', () => ({
-  useMutation: (options: { __kind?: string }) => options.__kind === 'cancel'
-    ? { mutate: harness.cancel, isPending: false }
-    : options.__kind === 'create'
-      ? { mutateAsync: harness.send, isPending: harness.createPending }
-      : { mutateAsync: harness.send, isPending: false },
+  useMutation: (options: { __kind?: string }) => ({
+    cancel: { mutate: harness.cancel, isPending: false },
+    create: { mutateAsync: harness.send, isPending: harness.createPending },
+    touch: { mutate: harness.touchRecent, isPending: false },
+    setAllowed: { mutate: harness.setAllowedPaths, isPending: false, error: null },
+  } as Record<string, unknown>)[options.__kind ?? ''] ?? { mutateAsync: harness.send, isPending: false },
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
   useQuery: (options: { queryKey?: unknown[] }) => ({
     data: harness.queries[String(options?.queryKey?.[0] ?? '')],
@@ -45,8 +50,16 @@ vi.mock('@/lib/trpc', () => ({
       send: { mutationOptions: () => ({ __kind: 'send' }) },
       cancel: { mutationOptions: () => ({ __kind: 'cancel' }) },
       createAndSend: { mutationOptions: () => ({ __kind: 'create' }) },
+      setAllowedPaths: { mutationOptions: () => ({ __kind: 'setAllowed' }) },
       list: { queryFilter: () => ({}) },
     },
+    // A folder listing is stocked per path: `fs.list:<path>`.
+    fs: {
+      list: { queryOptions: (input: { path: string }) => ({ queryKey: [`fs.list:${input.path}`] }) },
+      recent: { queryOptions: () => ({ queryKey: ['fs.recent'] }), queryKey: () => ['fs.recent'] },
+      touchRecent: { mutationOptions: () => ({ __kind: 'touch' }) },
+    },
+    machines: { list: { queryOptions: () => ({ queryKey: ['machines.list'] }) } },
     config: { get: { queryOptions: () => ({ queryKey: ['config.get'] }) } },
     skills: { session: { queryOptions: () => ({ queryKey: ['skills.session'] }) } },
   }),
@@ -75,6 +88,11 @@ vi.mock('./SessionSelector', async () => {
     CleanToggleView: (props: object) => React.createElement('clean-toggle', props),
     CleanWorkspaceChip: (props: object) => React.createElement('clean-workspace-chip', props),
   };
+});
+
+vi.mock('./AllowedPaths', async () => {
+  const React = await import('react');
+  return { AllowedPathsChip: (props: object) => React.createElement('allowed-paths-chip', props) };
 });
 
 vi.mock('@/features/session/composer/useSessionSelection', () => {
@@ -114,6 +132,7 @@ vi.mock('@/features/attachments/useAttachmentUploads', () => ({
 }));
 
 import { Composer } from './Composer';
+import { ComposerActionRow } from './ComposerActionRow';
 
 function mountComposer(
   compact: () => void,
@@ -442,5 +461,162 @@ describe('Composer quote', () => {
     expect(harness.send.mock.calls[0][0]).toMatchObject({ sessionId: 's1', text: '> the plan\n> step two\n\nwhy?' });
     expect(onClearQuote).toHaveBeenCalledTimes(1);
     act(() => tree.unmount());
+  });
+});
+
+describe('Composer @ path completion', () => {
+  const SRV = {
+    path: '/srv', parent: '/', truncated: false,
+    entries: [{ name: 'nimbus', kind: 'dir' }, { name: 'notes.md', kind: 'file' }, { name: 'atlas', kind: 'dir' }],
+  };
+  const NIMBUS = { path: '/srv/nimbus', parent: '/srv', truncated: false, entries: [{ name: 'run log.txt', kind: 'file' }] };
+  afterEach(() => {
+    harness.queries = {};
+    harness.draftSelection = { selection: null, agentName: null };
+    harness.setDraftSelection.mockReset();
+    harness.touchRecent.mockReset();
+    harness.setAllowedPaths.mockReset();
+    harness.send.mockReset();
+  });
+  const input = (renderer: ReactTestRenderer) => renderer.root.findByProps({ 'data-composer-input': true });
+  const type = (renderer: ReactTestRenderer, value: string): void => {
+    act(() => input(renderer).props.onChange({ target: { value, selectionStart: value.length } }));
+  };
+  const key = (renderer: ReactTestRenderer, name: string): void => {
+    act(() => input(renderer).props.onKeyDown({ key: name, shiftKey: false, preventDefault: vi.fn() }));
+  };
+  const rows = (renderer: ReactTestRenderer): string[] =>
+    renderer.root.findAll((node) => node.type === 'button' && node.props['data-path-row'] !== undefined)
+      .map((node) => node.props['data-path-row']);
+  const active = (renderer: ReactTestRenderer): string =>
+    renderer.root.findByProps({ 'data-path-active': true }).props['data-path-row'];
+  const menus = (renderer: ReactTestRenderer) => renderer.root.findAll((node) => node.props['data-menu'] === 'path');
+
+  it('opens on @ with recents, the server home and online devices', () => {
+    harness.queries['fs.recent'] = [{ path: '/srv/nimbus', kind: 'dir', usedAt: '2026-01-01T00:00:00Z' }];
+    harness.queries['machines.list'] = [{ name: 'gpu-box', online: true }, { name: 'old-box', online: false }];
+    const renderer = mountComposer(() => {}, { running: false });
+    type(renderer, 'mail a@b');
+    expect(menus(renderer)).toHaveLength(0);
+    type(renderer, 'see @');
+    expect(rows(renderer)).toEqual(['recent:/srv/nimbus', 'device:', 'device:gpu-box']);
+    act(() => renderer.unmount());
+  });
+
+  it('walks folders with the keys and inserts the pick, recording it as recent', () => {
+    harness.queries['fs.list:/srv/'] = SRV;
+    harness.queries['fs.list:/srv/nimbus/'] = NIMBUS;
+    const renderer = mountComposer(() => {}, { running: false });
+    type(renderer, 'read @/srv/n');
+    expect(rows(renderer)).toEqual(['entry:nimbus', 'entry:notes.md']);
+    key(renderer, 'Tab');
+    expect(input(renderer).props.value).toBe('read @/srv/nimbus/');
+    expect(rows(renderer)).toEqual(['entry:run log.txt', 'folder']);
+    key(renderer, 'ArrowDown');
+    expect(active(renderer)).toBe('folder');
+    key(renderer, 'ArrowUp');
+    key(renderer, 'Enter');
+    expect(input(renderer).props.value).toBe('read `/srv/nimbus/run log.txt` ');
+    expect(menus(renderer)).toHaveLength(0);
+    expect(harness.touchRecent).toHaveBeenCalledWith({ path: '/srv/nimbus/run log.txt', kind: 'file' });
+    expect(harness.send).not.toHaveBeenCalled();
+    act(() => renderer.unmount());
+  });
+
+  it('closes on Escape keeping the text, and Enter then sends', () => {
+    harness.queries['fs.list:/srv/'] = SRV;
+    harness.send.mockResolvedValue({ accepted: true, acceptedAt: 'now' });
+    const renderer = mountComposer(() => {}, { running: false });
+    type(renderer, 'see @/srv/zz');
+    expect(renderer.root.findByProps({ 'data-path-status': 'empty' })).toBeTruthy();
+    key(renderer, 'Escape');
+    expect(menus(renderer)).toHaveLength(0);
+    expect(input(renderer).props.value).toBe('see @/srv/zz');
+    const select = (caret: number) => act(() => input(renderer).props.onSelect({ currentTarget: { value: 'see @/srv/zz', selectionStart: caret } }));
+    select(0);
+    select(12);
+    expect(menus(renderer)).toHaveLength(0);
+    key(renderer, 'Enter');
+    expect(harness.send).toHaveBeenCalledWith({ sessionId: 's1', text: 'see @/srv/zz' });
+    act(() => renderer.unmount());
+  });
+
+  it('opens again once the text moves on to a new @', () => {
+    const renderer = mountComposer(() => {}, { running: false });
+    type(renderer, 'see @/srv/zz');
+    key(renderer, 'Escape');
+    type(renderer, 'see @/srv/zz and');
+    type(renderer, 'see @/srv/zz and @');
+    expect(menus(renderer)).toHaveLength(1);
+    act(() => renderer.unmount());
+  });
+
+  it('shows why a folder cannot be listed in the menu', () => {
+    const renderer = mountComposer(() => {}, { running: false });
+    type(renderer, '@gpu-box:/data/');
+    expect(renderer.root.findByProps({ 'data-path-status': 'loading' })).toBeTruthy();
+    act(() => renderer.unmount());
+  });
+
+  it('adds a pick to a clean draft\'s allowed folders, with write access', () => {
+    harness.queries['fs.list:/srv/'] = SRV;
+    harness.draftSelection = { selection: null, agentName: null, clean: true };
+    const renderer = mountComposer(() => {}, { isDraft: true, sessionId: '', running: false });
+    expect(renderer.root.findByType('allowed-paths-chip' as any).props.control.paths).toEqual([]);
+    type(renderer, '@/srv/at');
+    key(renderer, 'Enter');
+    expect(input(renderer).props.value).toBe('/srv/atlas ');
+    expect(harness.setDraftSelection).toHaveBeenCalledWith({ allowedPaths: [{ path: '/srv/atlas', write: true }] });
+    act(() => renderer.unmount());
+  });
+
+  it('saves a pick into a running clean session\'s list and leaves other sessions alone', () => {
+    harness.queries['fs.list:/srv/'] = SRV;
+    const clean = mountComposer(() => {}, {
+      running: false, currentClean: true, workspaceDir: '/w', allowedPaths: [{ path: '/srv/nimbus', write: false }],
+    });
+    expect(clean.root.findByType('clean-workspace-chip' as any).props.allowed.paths).toEqual([{ path: '/srv/nimbus', write: false }]);
+    type(clean, '@/srv/at');
+    key(clean, 'Enter');
+    expect(harness.setAllowedPaths).toHaveBeenCalledWith(
+      { sessionId: 's1', allowedPaths: [{ path: '/srv/nimbus', write: false }, { path: '/srv/atlas', write: true }] },
+      expect.anything(),
+    );
+    act(() => clean.unmount());
+
+    const plain = mountComposer(() => {}, { running: false });
+    type(plain, '@/srv/at');
+    key(plain, 'Enter');
+    expect(input(plain).props.value).toBe('/srv/atlas ');
+    expect(harness.setAllowedPaths).toHaveBeenCalledTimes(1);
+    expect(harness.setDraftSelection).not.toHaveBeenCalled();
+    act(() => plain.unmount());
+  });
+
+  it('sends a clean draft\'s folders with the session it creates', () => {
+    harness.send.mockResolvedValue({ sessionId: 'new', acceptedAt: 'now' });
+    harness.draftSelection = { selection: null, agentName: null, clean: true, allowedPaths: [{ device: 'gpu-box', path: '/data', write: false }] };
+    const renderer = mountComposer(() => {}, { isDraft: true, sessionId: '', running: false });
+    type(renderer, 'hello');
+    key(renderer, 'Enter');
+    expect(harness.send.mock.calls[0][0]).toMatchObject({
+      clean: true, allowedPaths: [{ device: 'gpu-box', path: '/data', write: false }], text: 'hello',
+    });
+    act(() => renderer.unmount());
+  });
+
+  it('opens the path browser from the ＋ menu and inserts its pick at the end of the text', () => {
+    vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn() });
+    harness.queries['fs.list:~/'] = SRV;
+    const renderer = mountComposer(() => {}, { running: false });
+    type(renderer, 'look at');
+    act(() => renderer.root.findByType(ComposerActionRow).props.onServerPath());
+    expect(renderer.root.findAll((node) => node.props['data-menu'] === 'path-browser')).toHaveLength(1);
+    act(() => renderer.root.findByProps({ 'data-browser-take': 'atlas' }).props.onClick());
+    expect(input(renderer).props.value).toBe('look at /srv/atlas ');
+    expect(renderer.root.findAll((node) => node.props['data-menu'] === 'path-browser')).toHaveLength(0);
+    expect(harness.touchRecent).toHaveBeenCalledWith({ path: '/srv/atlas', kind: 'dir' });
+    act(() => renderer.unmount());
+    vi.unstubAllGlobals();
   });
 });

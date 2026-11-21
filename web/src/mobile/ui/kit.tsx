@@ -10,7 +10,7 @@ export { MC, MONO, M_FLOAT_BOTTOM, M_GUTTER, M_NUM, M_TAB_BODY_PADDING } from '@
 // MBottomSheet lives in design/ (both chromes use it); the mobile screens keep importing it from
 // the kit they compose everything else from.
 export { MBottomSheet } from '@/design';
-export { MComposer } from './composer';
+export { MComposer, type MComposerProps } from './composer';
 export { MSelect, type MSelectOption, type MSelectProps } from '@/design/MSelect';
 
 // ── Palette (scheme-mobile.dc.html system tokens, L57-73) ─────────────────────
