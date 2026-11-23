@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,6 +9,8 @@ import { expect, test } from 'vitest';
 const run = promisify(execFile);
 const serverDir = fileURLToPath(new URL('../../', import.meta.url));
 const runner = fileURLToPath(new URL('./smoke-runner.ts', import.meta.url));
+const hasFd = ['fd', 'fdfind'].some(command =>
+  spawnSync(command, ['--version'], { stdio: 'ignore', timeout: 5000 }).status === 0);
 
 // Do not inherit API keys, proxy settings, package sources, hooks, or live homes.
 function isolatedEnv(home: string): NodeJS.ProcessEnv {
@@ -35,7 +37,23 @@ test('real SDK preserves Cortex tools, system, history and quota across turns/re
       cwd: serverDir, env: isolatedEnv(home), timeout: 60_000, maxBuffer: 1024 * 1024,
     });
     expect(stderr).toBe('');
-    expect(stdout).toMatch(/PI_SDK_SMOKE_OK version=\S+ requests=6 tools=6 quota=6/);
+    expect(stdout).toMatch(/PI_SDK_SMOKE_OK version=1\.6\.0 requests=6 tools=6 quota=6/);
+    console.log(stdout.trim());
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test('real SDK find anchors path patterns to the requested search directory', {
+  timeout: 30_000, skip: !hasFd, // Never download fd or substitute a mocked glob implementation.
+}, async () => {
+  const home = await mkdtemp(join(tmpdir(), 'pi-sdk-find-'));
+  try {
+    const { stdout, stderr } = await run(process.execPath, ['--import', 'tsx', runner, '--find'], {
+      cwd: serverDir, env: isolatedEnv(home), timeout: 25_000, maxBuffer: 1024 * 1024,
+    });
+    expect(stderr).toBe('');
+    expect(stdout).toContain('PI_SDK_FIND_OK relative=anchored globstar=nested basename=recursive');
     console.log(stdout.trim());
   } finally {
     await rm(home, { recursive: true, force: true });

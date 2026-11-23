@@ -3,6 +3,10 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, vi } from 'vitest';
+import { getSupportedThinkingLevels } from '@earendil-works/pi-ai';
+import { openaiProvider } from '@earendil-works/pi-ai/providers/openai';
+import { azureProvider } from '@earendil-works/pi-ai/providers/azure';
+import { openaiCodexProvider } from '@earendil-works/pi-ai/providers/openai-codex';
 
 const piSdkMock = vi.hoisted(() => ({ create: vi.fn(), loadPiSdk: vi.fn() }));
 vi.mock('../../src/core/pi-sdk.js', async (importOriginal) => {
@@ -45,6 +49,19 @@ test('an agent dir scan reads that dir\'s auth and catalog with its runtime keys
     { provider: 'openai', model: 'gpt-x' },
   ]);
 });
+
+test.each([openaiProvider, azureProvider, openaiCodexProvider].flatMap(createProvider =>
+  ['gpt-6.2-astra', 'gpt-6.2-sol'].map(id => ({ createProvider, id }))))(
+  'published $createProvider.name/$id thinking levels agree with the SDK', ({ createProvider, id }) => {
+    const model = createProvider().getModels().find(model => model.id === id);
+    assert.ok(model, `published catalog must contain ${id}`);
+    const levels = piModelThinkingLevels(model);
+    assert.deepEqual(levels, getSupportedThinkingLevels(model));
+    assert.ok(levels?.includes('high'));
+    assert.ok(!levels?.includes('off'));
+    // Codex aliases minimal to low; OpenAI/Azure explicitly disable it.
+    assert.equal(levels?.includes('minimal'), model.provider === 'openai-codex');
+  });
 
 test('thinking levels: none for a non-reasoning model, unknown without either field', () => {
   assert.deepEqual(piModelThinkingLevels({ reasoning: false }), []);

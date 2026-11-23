@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { loadPiSdk } from '../../src/core/pi-sdk.js';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { loadPiDefaultModels, loadPiSdk } from '../../src/core/pi-sdk.js';
 import type { CodexQuotaReading } from '../../src/core/codex-quota.js';
 import {
   createPiRuntime, type PiRuntimeHandle, type PiRawEvent,
@@ -130,10 +131,47 @@ async function runTurns(runtime: PiRuntimeHandle, requests: CapturedRequest[]): 
   }
 }
 
+async function assertReleaseDefaults(): Promise<void> {
+  const sdk = await loadPiSdk();
+  assert.equal(sdk.VERSION, '1.6.0');
+  const defaults = await loadPiDefaultModels(); // Real private model-resolver, not a fixture.
+  const runtime = await sdk.ModelRuntime.create({ refreshOnCreate: false, allowModelNetwork: false });
+  for (const provider of ['openai', 'azure', 'openai-codex']) {
+    assert.equal(defaults[provider], 'gpt-6.2-sol');
+    assert.ok(runtime.getModel(provider, defaults[provider]), `${provider} default is in the catalog`);
+  }
+}
+
+async function assertFindPaths(): Promise<void> {
+  const sdk = await loadPiSdk();
+  const cwd = join(process.env.HOME!, 'find-workspace');
+  for (const file of ['src/root.ts', 'pkg/src/nested.ts']) {
+    await mkdir(join(cwd, file, '..'), { recursive: true });
+    await writeFile(join(cwd, file), 'export {};\n');
+  }
+  const tool = sdk.createFindTool(cwd);
+  const find = async (pattern: string, path = '.') => {
+    const result = await tool.execute('find-smoke', { pattern, path });
+    const text = result.content.find(block => block.type === 'text');
+    assert.ok(text?.type === 'text');
+    return text.text.split('\n').sort();
+  };
+  assert.deepEqual(await find('src/*.ts'), ['src/root.ts']);
+  assert.deepEqual(await find('**/src/*.ts'), ['pkg/src/nested.ts', 'src/root.ts']);
+  assert.deepEqual(await find('src/*.ts', 'pkg'), ['src/nested.ts']);
+  assert.deepEqual(await find('*.ts'), ['pkg/src/nested.ts', 'src/root.ts']);
+}
+
 async function main(): Promise<void> {
+  if (process.argv.includes('--find')) {
+    await assertFindPaths();
+    console.log('PI_SDK_FIND_OK relative=anchored globstar=nested basename=recursive');
+    return;
+  }
   const provider = await startProvider();
   const network = restrictFetch(provider.baseUrl);
   try {
+    await assertReleaseDefaults();
     await exercise(provider);
     assert.deepEqual(provider.errors, []);
     assert.deepEqual(network.blocked, []);
