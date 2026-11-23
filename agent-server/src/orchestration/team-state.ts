@@ -9,6 +9,7 @@ import type { Session } from '@store/session-registry-repo.js';
 import { sessionStore } from '@store/session-registry-repo.js';
 import { conversationHistory, type SessionHistory } from '@store/conversation-history-repo.js';
 import { waitpointRepo, type Waitpoint } from '@store/waitpoint-repo.js';
+import { monitorRepo } from '@store/monitor-repo.js';
 import { ownsWaitpoint } from '@domain/waitpoints/view.js';
 import { sessionState } from '@core/session-state.js';
 import { shortSessionId } from '@core/short-session-id.js';
@@ -26,7 +27,7 @@ export interface WorkerReport {
 }
 
 /** `waiting`: on a question or plan of its own. `external`: no turn running, but an open
- *  waitpoint will wake it. */
+ *  waitpoint or a running monitor will wake it. */
 export type WorkerStatus = 'running' | 'idle' | 'waiting' | 'external' | 'error';
 
 export interface WorkerView {
@@ -38,6 +39,8 @@ export interface WorkerView {
   waitingOn: string[];
   /** Open waitpoints the worker armed (armed, or fired with the wake not yet delivered). */
   waitpoints: number;
+  /** Monitors the worker started that have not yet delivered their final wake. */
+  monitors: number;
   brief: string | null;
   lastReport: WorkerReport | null;
   userTouched: boolean;
@@ -149,11 +152,19 @@ export async function countOpenWaitpoints(sessionId: string, channel: string | n
   return all.filter(wp => isOpenWaitpoint(wp) && ownsWaitpoint(wp, sessionId, channel)).length;
 }
 
+/** How many monitors this session owns, by the same rule. A monitor's record lives until its final
+ *  wake is delivered, so every one of them will still wake the session. */
+export async function countMonitors(sessionId: string, channel: string | null): Promise<number> {
+  const all = await monitorRepo.list();
+  return all.filter(m => ownsWaitpoint(m, sessionId, channel)).length;
+}
+
 export interface WorkerViewDeps {
   isRunning: (sessionId: string) => boolean;
   isQueued: (channel: string) => boolean;
   pendingInteractions: (channel: string) => Pick<InteractionIndexEntry, 'id'>[];
   openWaitpoints: (sessionId: string, channel: string) => Promise<number>;
+  monitors: (sessionId: string, channel: string) => Promise<number>;
   history: (sessionId: string) => Promise<SessionHistory | null>;
   now: () => number;
 }
@@ -164,6 +175,7 @@ const defaultViewDeps: WorkerViewDeps = {
   // A non-blocking ask never expires and does not stall the worker, so it is not "waiting".
   pendingInteractions: (channel) => interactionRecords.getPendingByChannel(channel).filter((e) => e.payload.blocking !== false),
   openWaitpoints: (id, channel) => countOpenWaitpoints(id, channel),
+  monitors: (id, channel) => countMonitors(id, channel),
   history: (id) => conversationHistory.getHistory(id, { includeToolDebug: false }),
   now: () => Date.now(),
 };
@@ -202,10 +214,11 @@ export async function describeWorker(
     || (dispatched !== undefined && deps.now() - dispatched < DISPATCH_PENDING_MS));
   const waitingOn = deps.pendingInteractions(worker.channel).map(e => e.id);
   const waitpoints = await deps.openWaitpoints(worker.sessionId, worker.channel);
+  const monitors = await deps.monitors(worker.sessionId, worker.channel);
   const lastReport = reports.get(worker.sessionId) ?? null;
   const status: WorkerStatus = waitingOn.length > 0 ? 'waiting'
     : running ? 'running'
-      : waitpoints > 0 ? 'external'
+      : waitpoints + monitors > 0 ? 'external'
         : lastReport?.status === 'failed' ? 'error'
           : 'idle';
   const name = worker.workerName ?? shortSessionId(worker.sessionId);
@@ -217,6 +230,7 @@ export async function describeWorker(
     status,
     waitingOn,
     waitpoints,
+    monitors,
     brief: briefs.get(worker.sessionId) ?? null,
     lastReport,
     userTouched: userTouched.has(worker.sessionId),
@@ -249,7 +263,8 @@ export function formatAge(ms: number): string {
 export function statusLabel(view: WorkerView): string {
   if (view.status === 'waiting') return `waiting(${view.waitingOn.join(', ')})`;
   if (view.status === 'external') {
-    return `waiting on external (${view.waitpoints} waitpoint${view.waitpoints === 1 ? '' : 's'})`;
+    const count = (n: number, noun: string): string[] => (n > 0 ? [`${n} ${noun}${n === 1 ? '' : 's'}`] : []);
+    return `waiting on external (${[...count(view.waitpoints, 'waitpoint'), ...count(view.monitors, 'monitor')].join(', ')})`;
   }
   return view.status;
 }

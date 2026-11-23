@@ -1,13 +1,14 @@
 // Keep-warm for Claude prompt caches.
 //
 // A Claude subscription session's prompt cache lives one hour past its last read. A session that
-// still expects a wake (an open waitpoint, a busy worker, a background `agent` run) is often woken
-// later than that, and the wake then rewrites its whole context at the cache-write price. Every few
-// minutes this sweep finds such sessions whose cache is nearing the hour and reads it once through
-// a fork that leaves the session's transcript alone (agent-adapter/claude/cache-refresh.ts). A read
-// restarts the hour, so the cache survives until the wake, up to `cacheKeepWarmHours` after the
-// session last called the model. A cache presumed expired is left alone: refreshing it would write
-// the whole uncleared context, while the wake's cold resume clears old tool output first.
+// still expects a wake (an open waitpoint, a running monitor, a busy worker, a background `agent`
+// run) is often woken later than that, and the wake then rewrites its whole context at the
+// cache-write price. Every few minutes this sweep finds such sessions whose cache is nearing the
+// hour and reads it once through a fork that leaves the session's transcript alone
+// (agent-adapter/claude/cache-refresh.ts). A read restarts the hour, so the cache survives until the
+// wake, up to `cacheKeepWarmHours` after the session last called the model. A cache presumed expired
+// is left alone: refreshing it would write the whole uncleared context, while the wake's cold resume
+// clears old tool output first.
 
 import { randomUUID } from 'node:crypto';
 import { createLogger } from '@core/log.js';
@@ -30,7 +31,7 @@ import { lastCacheTouch, lastModelActivity, noteCacheRefresh } from '../agent-ad
 import { computeTranscriptPath } from '../agent-adapter/claude/transcript-path.js';
 import { conduitQueues, enqueueAndWait } from './conduit-queue.js';
 import { conversationEngineRequest } from './conversation-request.js';
-import { countOpenWaitpoints, describeTeam, isWorkerBusy, type WorkerView } from './team-state.js';
+import { countMonitors, countOpenWaitpoints, describeTeam, isWorkerBusy, type WorkerView } from './team-state.js';
 
 const log = createLogger('cache-keep-warm');
 
@@ -190,6 +191,7 @@ export async function sweepCacheKeepWarm(deps: KeepWarmDeps = productionKeepWarm
 export interface WakeSourceDeps {
   backgroundRuns(sessionId: string): boolean;
   openWaitpoints(sessionId: string, channel: string): Promise<number>;
+  monitors(sessionId: string, channel: string): Promise<number>;
   isLead(session: Session): boolean;
   team(leadSessionId: string): Promise<WorkerView[]>;
 }
@@ -197,11 +199,13 @@ export interface WakeSourceDeps {
 const productionWakeSourceDeps: WakeSourceDeps = {
   backgroundRuns: hasRunningBackgroundRuns,
   openWaitpoints: countOpenWaitpoints,
+  monitors: countMonitors,
   isLead: (session) => isTeamLead(session),
   team: (leadSessionId) => describeTeam(leadSessionId),
 };
 
-/** A lead's workers that still owe it a report: running, waiting on a question, or on a waitpoint. */
+/** A lead's workers that still owe it a report: running, waiting on a question, or on a waitpoint
+ *  or monitor. */
 async function hasPendingWorker(session: Session, deps: WakeSourceDeps): Promise<boolean> {
   if (!deps.isLead(session)) return false;
   const team = await deps.team(session.sessionId);
@@ -209,12 +213,13 @@ async function hasPendingWorker(session: Session, deps: WakeSourceDeps): Promise
 }
 
 /** Whether something will still wake the session: a background `agent` run of its own, an open
- *  waitpoint it owns, or (as a lead) a worker that has not reported back. */
+ *  waitpoint or running monitor it owns, or (as a lead) a worker that has not reported back. */
 export async function hasWakeSource(
   session: Session, deps: WakeSourceDeps = productionWakeSourceDeps,
 ): Promise<boolean> {
   if (deps.backgroundRuns(session.sessionId)) return true;
   if (await deps.openWaitpoints(session.sessionId, session.channel) > 0) return true;
+  if (await deps.monitors(session.sessionId, session.channel) > 0) return true;
   return hasPendingWorker(session, deps);
 }
 

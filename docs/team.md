@@ -84,12 +84,12 @@ yourself; whichever answer arrives first is the one the worker gets.
 **Roster.** While a lead has active workers or unread updates, each of its turns opens with a
 short `[Team]` block: a few working rules, one line per active worker (status, brief, last report,
 and whether you have talked to it), one line counting the inactive ones, and any unread updates. A
-worker with no turn running that still holds an open waitpoint is listed as waiting on external,
-not idle. A worker's first turn opens with a `[Worker]` block telling it who its lead is and how its
+worker with no turn running that still holds an open waitpoint or a running
+[monitor](./monitors.md) is listed as waiting on external, not idle. A worker's first turn opens with a `[Worker]` block telling it who its lead is and how its
 replies are used.
 
 **Inactive workers.** A worker counts as inactive once it has nothing running, no question or plan
-waiting, no open waitpoint, and no activity for three hours. Inactivity never deletes a worker; an inactive
+waiting, no open waitpoint or running monitor, and no activity for three hours. Inactivity never deletes a worker; an inactive
 one simply folds out of view. The `[Team]` block counts it instead of listing it, `worker_list` names
 it on a single *Inactive* line, and the workbench lists it last. `worker_send` reaches an inactive
 worker like any other, and the new turn makes it active again. Deleting a lead from its session menu

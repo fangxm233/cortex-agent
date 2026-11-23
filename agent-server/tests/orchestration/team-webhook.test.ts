@@ -45,6 +45,7 @@ interface World {
   running: Set<string>;
   pending: Map<string, { id: string }[]>;
   waitpoints: Map<string, number>;
+  monitors: Map<string, number>;
   routine: string[];
   /** boardJoined calls, as `<boardId>:<sessionId>`. */
   joined: string[];
@@ -70,6 +71,7 @@ function world(): World {
     running: new Set<string>(),
     pending: new Map<string, { id: string }[]>(),
     waitpoints: new Map<string, number>(),
+    monitors: new Map<string, number>(),
     routine: [] as string[],
     joined: [] as string[],
     delivered: [] as World['delivered'],
@@ -92,6 +94,7 @@ function world(): World {
     isQueued: () => false,
     pendingInteractions: (channel) => w.pending.get(channel) ?? [],
     openWaitpoints: async (id) => w.waitpoints.get(id) ?? 0,
+    monitors: async (id) => w.monitors.get(id) ?? 0,
     history: async () => null,
     now: () => 0,
   };
@@ -324,6 +327,16 @@ test('a worker with no turn running but an open waitpoint is waiting on external
   assert.match(((await call(w, { action: 'list', worker: 'alpha' })).data as any).text, /^Status: waiting on external \(2 waitpoints\)$/m);
   w.running.add('w1');
   assert.match(((await call(w, { action: 'list' })).data as any).text, /^- alpha · running · /m, 'a running turn wins');
+});
+
+test('a worker whose only wake source is a monitor is waiting on external, not idle', async () => {
+  const w = world();
+  await call(w, { action: 'spawn', name: 'alpha', prompt: 'Train the model' });
+  clearDispatch('w1');
+  w.monitors.set('w1', 1);
+  assert.match(((await call(w, { action: 'list' })).data as any).text, /^- alpha · waiting on external \(1 monitor\) · /m);
+  w.waitpoints.set('w1', 2);
+  assert.match(((await call(w, { action: 'list', worker: 'alpha' })).data as any).text, /^Status: waiting on external \(2 waitpoints, 1 monitor\)$/m);
 });
 
 test('a forwarded request names its worker; an unknown one falls back to the interaction session', async () => {

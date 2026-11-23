@@ -25,7 +25,7 @@ const WORKER = { sessionId: 'worker', channel: 'web:worker', origin: 'direct', t
 
 function view(extra: Partial<WorkerView> = {}): WorkerView {
   return {
-    name: 'alpha', sessionId: 'worker', channel: 'web:worker', status: 'idle', waitingOn: [], waitpoints: 0, brief: null,
+    name: 'alpha', sessionId: 'worker', channel: 'web:worker', status: 'idle', waitingOn: [], waitpoints: 0, monitors: 0, brief: null,
     lastReport: null, userTouched: false, inactive: false, ...extra,
   };
 }
@@ -106,7 +106,7 @@ test('a turn the human started in the worker is not reported, only flagged on th
   await onWorkerTurnCompleted(completed({ trigger: 'web-user' }), d);
   assert.equal(delivered.length, 0);
   const team = await describeTeam('lead', {
-    isRunning: () => false, isQueued: () => false, pendingInteractions: () => [], openWaitpoints: async () => 0,
+    isRunning: () => false, isQueued: () => false, pendingInteractions: () => [], openWaitpoints: async () => 0, monitors: async () => 0,
     history: async () => null, now: () => 0,
   }, async () => [WORKER as any]);
   assert.equal(team[0].userTouched, true);
@@ -129,7 +129,7 @@ test('a long report is capped with a pointer to the full text, which worker_list
   await onWorkerTurnCompleted(completed({ finalOutput: 'y'.repeat(REPORT_MAX_CHARS + 50) }), d);
   assert.match(delivered[0].text, /Truncated\. Call worker_list\("alpha"\)/);
   const team = await describeTeam('lead', {
-    isRunning: () => false, isQueued: () => false, pendingInteractions: () => [], openWaitpoints: async () => 0,
+    isRunning: () => false, isQueued: () => false, pendingInteractions: () => [], openWaitpoints: async () => 0, monitors: async () => 0,
     history: async () => null, now: () => 0,
   }, async () => [WORKER as any]);
   assert.equal(team[0].lastReport!.text.length, REPORT_MAX_CHARS + 50);
@@ -182,7 +182,7 @@ test('a routine turn is a progress row and an unread inbox item, and wakes nobod
     workerId: 'worker', name: 'alpha', items: [{ at: 1_000, text: 'Download at 40%, nothing new.' }], dropped: 0,
   }]);
   const team = await describeTeam('lead', {
-    isRunning: () => false, isQueued: () => false, pendingInteractions: () => [], openWaitpoints: async () => 0,
+    isRunning: () => false, isQueued: () => false, pendingInteractions: () => [], openWaitpoints: async () => 0, monitors: async () => 0,
     history: async () => null, now: () => 0,
   }, async () => [WORKER as any]);
   assert.match(team[0].lastReport!.text, /Download at 40%, nothing new\./, 'worker_list still shows the latest reply');
@@ -337,7 +337,7 @@ test('kept reports survive a fresh process and are delivered to the lead, then c
   assert.deepEqual(await new TeamOutboxRepo(file).list(), []);
   assert.equal(after.busy.count, 0);
   const team = await describeTeam('lead', {
-    isRunning: () => false, isQueued: () => false, pendingInteractions: () => [], openWaitpoints: async () => 0,
+    isRunning: () => false, isQueued: () => false, pendingInteractions: () => [], openWaitpoints: async () => 0, monitors: async () => 0,
     history: async () => ({ events: [{ type: 'assistant', text: 'something else', ts: '' }] } as any), now: () => 0,
   }, async () => [WORKER as any]);
   assert.equal(team[0].lastReport!.text, 'All tests pass', 'worker_list shows what the lead was just given');

@@ -220,7 +220,7 @@ describe('sweepCacheKeepWarm', () => {
 describe('hasWakeSource', () => {
   function worker(status: WorkerView['status']): WorkerView {
     return {
-      name: 'w', sessionId: 'w1', channel: 'web:w1', status, waitingOn: [], waitpoints: 0,
+      name: 'w', sessionId: 'w1', channel: 'web:w1', status, waitingOn: [], waitpoints: 0, monitors: 0,
       brief: null, lastReport: null, userTouched: false, inactive: false,
     };
   }
@@ -229,6 +229,7 @@ describe('hasWakeSource', () => {
     return {
       backgroundRuns: () => false,
       openWaitpoints: async () => 0,
+      monitors: async () => 0,
       isLead: () => false,
       team: async () => [],
       ...overrides,
@@ -246,6 +247,11 @@ describe('hasWakeSource', () => {
 
   test('an open waitpoint it owns', async () => {
     const deps = wakeDeps({ openWaitpoints: async (id, channel) => (id === 'track-1' && channel === 'web:track-1' ? 1 : 0) });
+    assert.equal(await hasWakeSource(session(), deps), true);
+  });
+
+  test('a running monitor it owns', async () => {
+    const deps = wakeDeps({ monitors: async (id, channel) => (id === 'track-1' && channel === 'web:track-1' ? 1 : 0) });
     assert.equal(await hasWakeSource(session(), deps), true);
   });
 
