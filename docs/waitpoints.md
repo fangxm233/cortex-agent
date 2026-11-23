@@ -221,7 +221,8 @@ the same notice, saying how often it woke you and carrying any report that had n
 A waitpoint belongs to a session, so that is where it shows up — no separate dashboard to go
 looking at.
 
-**Above the composer.** While a session is waiting on anything, a capsule sits in the row directly
+**Above the composer.** While a session is waiting on anything — waitpoints, and also running
+[monitors](./monitors.md#seeing-it-in-the-ui), which share the capsule — a capsule sits in the row directly
 above the input, beside the task list: `train-arm2 · 0/1 received · expires in 3h` on desktop, the
 count of armed waitpoints on a phone. Click it for the full picture — the intent the agent wrote,
 quorum progress, member reports, every signal received so far with its source, and a cancel

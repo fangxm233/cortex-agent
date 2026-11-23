@@ -193,7 +193,7 @@ wait_create({
 
 Waitpoint 属于 session，所以它就显示在 session 里——没有另开一个要专门去找的面板。
 
-**输入框正上方。** 只要 session 在等任何东西，输入框正上方那一排（任务清单旁边）就会有一个胶囊：桌面端显示
+**输入框正上方。** 只要 session 在等任何东西（等待点，以及共用这个胶囊的运行中[监视器](./monitors.md#seeing-it-in-the-ui)），输入框正上方那一排（任务清单旁边）就会有一个胶囊：桌面端显示
 `train-arm2 · 0/1 received · expires in 3h`，手机端显示已登记 waitpoint 的数量。点开可看全貌——agent 写下的 intent、
 quorum 进度、成员报告、目前收到的每一条信号及其来源，以及取消按钮——桌面端是弹出卡片，手机端是底部弹层。
 多个 waitpoint 显示为 `N waiting items · <first label>`。没有登记任何东西时它什么都不渲染，普通 session 完全照旧。

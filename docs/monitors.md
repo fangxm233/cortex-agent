@@ -32,7 +32,8 @@ epoch 13 done, val_loss 0.398
 Wake 3 of 30. Stop it with monitor_stop("mon_3fa2c1d0"); it ends by 23:40.
 ```
 
-In the chat this shows up as a one-line **Monitor** hint, with the agent's reply below it. If the
+In the chat this shows up as a one-line **Monitor** hint, with the agent's reply below it. Between wakes
+the session shows that it is watching; see [Seeing it in the UI](#seeing-it-in-the-ui). If the
 session is in the middle of a turn, the lines are folded into that turn rather than queued behind it.
 
 ### Writing the command
@@ -45,6 +46,23 @@ session is in the middle of a turn, the lines are folded into that turn rather t
 - The command runs in the session's working directory on this machine, and in `$HOME` on a device.
 - A command that exits ends the monitor. To wait for a single condition, use one that exits when the
   condition holds, e.g. `until grep -q 'Ready' server.log; do sleep 2; done; echo ready`.
+
+## Seeing it in the UI
+
+A running monitor shows wherever the session shows that it is waiting:
+
+- **Above the composer**, in the same capsule as the session's [waitpoints](./waitpoints.md#seeing-it-in-the-ui):
+  `train-v3 · 2/30 wakes · expires in 44m` on desktop, the count of waiting items on a phone. Opened, each
+  monitor carries a small **Monitor** tag, the command verbatim, the device it runs on, when it last
+  woke the session, and a **Stop monitor** button. Stopping asks for confirmation, ends the command and
+  sends no final wake.
+- **At the end of the conversation**, a line such as `Watching train-v3 — the agent wakes when it prints.`
+  so a reply that ends with "I'll keep an eye on it" does not read as finished.
+- **In the session list**, the hollow ring of a session waiting on a machine, and in the run line,
+  `waiting on N`, both counting monitors together with waitpoints.
+
+A monitor whose reads keep failing (usually a device that went offline) gets a `no response since
+HH:MM` badge and puts a dot on the capsule. After ten minutes of that it ends, as described below.
 
 ## How lines become wakes
 
