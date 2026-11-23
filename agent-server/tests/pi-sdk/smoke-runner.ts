@@ -133,7 +133,8 @@ async function runTurns(runtime: PiRuntimeHandle, requests: CapturedRequest[]): 
 
 async function assertReleaseDefaults(): Promise<void> {
   const sdk = await loadPiSdk();
-  assert.equal(sdk.VERSION, '1.6.0');
+  const manifest = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
+  assert.equal(sdk.VERSION, manifest.dependencies['@earendil-works/pi-coding-agent']);
   const defaults = await loadPiDefaultModels(); // Real private model-resolver, not a fixture.
   const runtime = await sdk.ModelRuntime.create({ refreshOnCreate: false, allowModelNetwork: false });
   for (const provider of ['openai', 'azure', 'openai-codex']) {
