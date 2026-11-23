@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from 'vitest';
 import type { MonitorRecord } from '../../src/store/monitor-repo.js';
 import {
-  advanceMonitor, startMonitor, stopMonitor, stopMonitorsForSessions, tickMonitors, type MonitorServiceDeps,
+  advanceMonitor, cancelMonitor, startMonitor, stopMonitor, stopMonitorsForSessions, tickMonitors, type MonitorServiceDeps,
 } from '../../src/orchestration/monitor-service.js';
 import { BATCH_MS, DEVICE_READ_MS, LOCAL_READ_MS, MIN_GAP_MS, UNREACHABLE_MS } from '../../src/domain/monitors/policy.js';
 
@@ -183,6 +183,16 @@ describe('stopping', () => {
     h.state.now += LOCAL_READ_MS + BATCH_MS;
     await advanceMonitor(stale, h.deps);
     expect(h.store.size).toBe(0);
+    expect(h.delivered).toHaveLength(0);
+  });
+
+  test('cancelMonitor ends any session\'s monitor without a wake', async () => {
+    const m = await startMonitor(input, h.deps);
+    expect(await cancelMonitor(m.id, h.deps)).toBe(true);
+    expect(await cancelMonitor(m.id, h.deps)).toBe(false);
+    expect(h.store.size).toBe(0);
+    expect(h.cleanups()).toBe(1);
+    await h.tickAt(MIN_GAP_MS);
     expect(h.delivered).toHaveLength(0);
   });
 

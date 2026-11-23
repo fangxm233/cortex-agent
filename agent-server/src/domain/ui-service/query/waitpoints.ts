@@ -1,13 +1,12 @@
-import type { Waitpoint } from '@store/waitpoint-repo.js';
 import { getSettings } from '@core/settings.js';
-import { ownsWaitpoint, toWaitpointInfo } from '@domain/waitpoints/view.js';
+import { ownsWaitpoint, toWaitpointInfo, type OwnedWait } from '@domain/waitpoints/view.js';
 import type { UiServiceDeps, WaitpointInfo, QueryParams } from '../types.js';
 
-/** Count the active waitpoints each of `sessions` is waiting on. One pass over a handful of records
- *  (the repo read is an in-memory cache hit and settled records are purged after 3 days), so the
- *  nested loop is cheaper than building and reconciling two indexes. */
+/** Count what each of `sessions` is waiting on: active waitpoints and running monitors. One pass
+ *  over a handful of records (repo reads are in-memory cache hits and settled waitpoints are purged
+ *  after 3 days), so the nested loop is cheaper than building and reconciling two indexes. */
 export function countWaitingOn(
-  active: Waitpoint[],
+  active: OwnedWait[],
   sessions: Array<{ sessionId: string; channel: string | null }>,
 ): Map<string, number> {
   const out = new Map<string, number>();

@@ -11,6 +11,7 @@ import { conversationHistory } from '@store/conversation-history-repo.js';
 import { pendingInjectionRepo } from '@store/pending-injection-repo.js';
 import { sessionStore } from '@store/session-registry-repo.js';
 import { waitpointRepo } from '@store/waitpoint-repo.js';
+import { monitorRepo } from '@store/monitor-repo.js';
 import {
   applyChannelSelection, clearChannelAgentSelection, getModelMemory,
   getSelectionDefault, resolveBackendForChannel, switchChannelAgent,
@@ -39,6 +40,7 @@ import { compactSessionContext } from '../orchestration/session-compact.js';
 import { rewindWebSession } from '../orchestration/session-rewind.js';
 import { createSessionDeletion } from '@orch/session-deletion.js';
 import { snapshotInlineMedia } from '@orch/inline-media.js';
+import { cancelMonitor } from '@orch/monitor-service.js';
 import { moveDraftAttachments } from './draft-attachments.js';
 import { listRemoteDirectory } from '@domain/remote/device-list.js';
 import { buildStatsService } from './stats-wiring.js';
@@ -62,6 +64,10 @@ export function buildUiService(w: UiServiceWiring): UiService {
     waitpointRegistry: {
       list: () => waitpointRepo.list(),
       cancel: (id: string) => cancelWaitpoint(id),
+    },
+    monitorRegistry: {
+      list: () => monitorRepo.list(),
+      stop: (id: string) => cancelMonitor(id),
     },
     approvalsPath: path.join(CONTEXT_DIR, 'PENDING_APPROVALS.md'),
     runningExecutions: sessionStates,

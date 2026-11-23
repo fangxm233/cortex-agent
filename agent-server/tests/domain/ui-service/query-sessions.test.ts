@@ -802,3 +802,22 @@ test('sessions.list counts fired waitpoints until their wake is delivered', asyn
   assert.equal(sessions.find(session => session.sessionId === 's1')!.waitingOn, 1);
   assert.equal(sessions.find(session => session.sessionId === 's3')!.waitingOn, 0);
 });
+
+test('sessions.list counts running monitors alongside waitpoints', async () => {
+  const deps = makeDeps({
+    waitpointRegistry: {
+      cancel: async () => ({ cancelled: false }),
+      list: async () => [{ state: 'armed', owner: { sessionId: 's1', channel: 'C1' }, delivery: { pending: false } }] as never,
+    },
+    monitorRegistry: {
+      stop: async () => true,
+      list: async () => [
+        { id: 'mon_1', owner: { sessionId: 's1', channel: 'C1' } },
+        { id: 'mon_2', owner: { sessionId: 'gone', channel: 'C3' } },
+      ] as never,
+    },
+  });
+  const sessions = await handleSessionsList(deps, { projectId: 'proj1' });
+  assert.equal(sessions.find(session => session.sessionId === 's1')!.waitingOn, 2);
+  assert.equal(sessions.find(session => session.sessionId === 's3')!.waitingOn, 1, 'a monitor whose wake lands here counts');
+});

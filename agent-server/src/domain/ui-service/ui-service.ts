@@ -20,6 +20,7 @@ import {
 } from './query/boards.js';
 import { handleExecutionsList, handleExecutionsGet } from './query/executions.js';
 import { handleWaitpointsList } from './query/waitpoints.js';
+import { handleMonitorsList } from './query/monitors.js';
 import { handleMemoryTree, handleMemoryFile } from './query/memory.js';
 import { handleApprovalsList } from './query/approvals.js';
 import { handleIssuesList } from './query/issues.js';
@@ -93,6 +94,7 @@ import { handleCreateProject, handleDeleteProject } from './mutate/projects.js';
 import { handleCreateSession, handleSendSession, handleCancelSession, handleDeleteSession, handleCompactSession, handleSetAgent, handleSetSelection, handleCreateAndSend, handleMarkReadSession, handleMarkManyReadSessions, handleAnswerQuestion, handleRespondPlan, handleRespondDecision, handleCancelResume, handleRewindSession, handleResolveUnsent } from './mutate/sessions.js';
 import { handleCancelExecution } from './mutate/executions.js';
 import { handleCancelWaitpoint } from './mutate/waitpoints.js';
+import { handleStopMonitor } from './mutate/monitors.js';
 import {
   handlePauseSchedule,
   handleResumeSchedule,
@@ -160,6 +162,7 @@ export const queryHandlers = {
   'boards.style': (deps, params) => handleBoardsStyle(deps, params),
   'executions.list': (deps, params) => handleExecutionsList(deps, params),
   'waitpoints.list': (deps, params) => handleWaitpointsList(deps, params),
+  'monitors.list': (deps, params) => handleMonitorsList(deps, params),
   'executions.get': (deps, params) => handleExecutionsGet(deps, params),
   'memory.tree': (deps, params) => handleMemoryTree(deps, params),
   'memory.file': (deps, params) => handleMemoryFile(deps, params),
@@ -224,6 +227,7 @@ export const mutateHandlers = {
   'fs.touchRecent': (deps, args) => handleFsTouchRecent(deps, args),
   'executions.cancel': (deps, args) => handleCancelExecution(deps, args),
   'waitpoints.cancel': (deps, args) => handleCancelWaitpoint(deps, args),
+  'monitors.stop': (deps, args) => handleStopMonitor(deps, args),
   'schedules.pause': (deps, args) => handlePauseSchedule(deps, args),
   'schedules.resume': (deps, args) => handleResumeSchedule(deps, args),
   'schedules.remove': (deps, args) => handleRemoveSchedule(deps, args),

@@ -97,18 +97,24 @@ async function cleanup(m: MonitorRecord, deps: MonitorServiceDeps): Promise<void
   }
 }
 
+/** End a monitor without a final wake: whoever stops it already knows. False when it is gone. */
+export async function cancelMonitor(id: string, deps: MonitorServiceDeps = productionMonitorDeps): Promise<boolean> {
+  const m = await deps.repo.get(id);
+  if (!m || !(await deps.repo.remove(id))) return false;
+  await cleanup(m, deps);
+  log.info(`stopped ${id}`);
+  return true;
+}
+
 /** `monitor_stop`: no final wake — the agent asked for it. */
 export async function stopMonitor(
   id: string, sessionId: string, deps: MonitorServiceDeps = productionMonitorDeps,
 ): Promise<{ id: string; stopped: true }> {
   const m = await deps.repo.get(id);
-  if (!m || m.owner.sessionId !== sessionId) {
+  if (!m || m.owner.sessionId !== sessionId || !(await cancelMonitor(id, deps))) {
     const mine = (await deps.repo.list()).filter((r) => r.owner.sessionId === sessionId).map((r) => r.id);
     throw new Error(`unknown monitor ${id}; this session's monitors: ${mine.join(', ') || 'none'}`);
   }
-  await deps.repo.remove(id);
-  await cleanup(m, deps);
-  log.info(`stopped ${id}`);
   return { id, stopped: true };
 }
 

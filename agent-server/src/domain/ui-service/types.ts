@@ -81,6 +81,7 @@ import type { Session } from '@store/session-registry-repo.js';
 import type { ExecutionRecord } from '@store/execution-repo.js';
 import type { PendingInjectionRecord } from '@store/pending-injection-repo.js';
 import type { Waitpoint } from '@store/waitpoint-repo.js';
+import type { MonitorRecord } from '@store/monitor-repo.js';
 import type { SessionTotals } from '@store/session-totals.js';
 export type { SessionTotals } from '@store/session-totals.js';
 import type { ScheduleTask } from '@store/schedule-repo.js';
@@ -359,13 +360,13 @@ export interface SessionInfo {
    *  blue. False when nothing is pending, and false when the pending-interaction deps are absent
    *  (fixtures / TUI). Snapshot-only, mirrored live via the `session.interaction` event stream. */
   awaitingInput: boolean;
-  /** How many waitpoints this session is still waiting on — external "wake me when X finishes"
-   *  objects that are still `armed` (docs/waitpoints.md). Distinct from `awaitingInput`: that one
-   *  means "blocked on YOU", this one means "blocked on a machine, nothing for you to do", which is
-   *  why it must never drive the amber dot. Counted with the ownership union documented on
-   *  WaitpointInfo (own sessionId OR own channel), deduped per waitpoint. 0 when nothing is pending
-   *  and 0 when the waitpoint dep is absent (fixtures / TUI). Optional for rolling compatibility
-   *  with older servers, like `totals` below — consumers read it as `?? 0`. */
+  /** How many things this session is still waiting on: waitpoints that will still wake it
+   *  (docs/waitpoints.md) plus running monitors (docs/monitors.md). Distinct from `awaitingInput`:
+   *  that one means "blocked on YOU", this one means "blocked on a machine, nothing for you to do",
+   *  which is why it must never drive the amber dot. Counted with the ownership union documented on
+   *  WaitpointInfo (own sessionId OR own channel), once per item. 0 when nothing is pending and when
+   *  the deps are absent (fixtures / TUI). Optional for rolling compatibility with older servers,
+   *  like `totals` below — consumers read it as `?? 0`. */
   waitingOn?: number;
   /** Team mode: a worker's blocking questions and plans that were routed to its lead (counted here,
    *  not in `awaitingInput`, because the lead answers them). 0 for every other session. */
@@ -730,6 +731,30 @@ export interface WaitpointInfo {
   /** True while the hourly cap is holding a wake back: the signals are recorded and the wake is
    *  delivered once the trailing hour has room again. */
   rateLimited: boolean;
+}
+
+/** One monitor a session is waiting on (docs/monitors.md): a command the server runs and watches,
+ *  waking the session with the lines it prints. Owned by the same rule as WaitpointInfo. Listed until
+ *  its final wake is delivered; `ending` marks that short window. Built field by field: the working
+ *  directory and the undelivered output stay on the server. */
+export interface MonitorInfo {
+  /** `mon_<hex>` — appears in the wake notices. */
+  id: string;
+  label: string;
+  /** The watched command, verbatim. */
+  command: string;
+  /** Connected device it runs on; null = the server's machine. */
+  device: string | null;
+  createdAt: number;
+  expiresAt: number;
+  /** Wakes delivered so far, and the limit whose last wake ends the monitor. */
+  wakes: number;
+  maxWakes: number;
+  lastWakeAt: number | null;
+  /** Reads have failed since this time (device offline); null while reads succeed. */
+  unreachableSince: number | null;
+  /** It has ended and its final wake is being delivered. */
+  ending: boolean;
 }
 
 export interface ExecutionInfo {
@@ -1682,6 +1707,11 @@ export interface ExecutionsCancelReturn {
   cancelled: boolean;
 }
 
+export interface MonitorsStopReturn {
+  /** False when the monitor had already ended. */
+  stopped: boolean;
+}
+
 export interface WaitpointsCancelReturn {
   cancelled: boolean;
   /** The state that blocked the cancel when `cancelled` is false (already fired/expired/cancelled). */
@@ -1749,6 +1779,7 @@ export interface QueryReturnMap {
   'boards.style': BoardStyle;
   'executions.list': ExecutionInfo[];
   'waitpoints.list': WaitpointInfo[];
+  'monitors.list': MonitorInfo[];
   'executions.get': ExecutionDetailInfo;
   'memory.tree': MemoryTree;
   'memory.file': MemoryFile;
@@ -1818,6 +1849,7 @@ export interface MutateReturnMap {
   'fs.touchRecent': RecentPath[];
   'executions.cancel': ExecutionsCancelReturn;
   'waitpoints.cancel': WaitpointsCancelReturn;
+  'monitors.stop': MonitorsStopReturn;
   'schedules.pause': void;
   'schedules.resume': void;
   'schedules.remove': void;
@@ -2081,6 +2113,13 @@ export interface UiServiceDeps {
   waitpointRegistry: {
     list(): Promise<Waitpoint[]>;
     cancel(id: string): Promise<{ cancelled: boolean; state?: string }>;
+  };
+  /** Monitor seam (`monitors.*` ops and the monitor half of SessionInfo.waitingOn). Optional:
+   *  fixtures and the TUI run without one, which reads as "no monitors". `stop` ends one without a
+   *  final wake and resolves false when it was already gone. */
+  monitorRegistry?: {
+    list(): Promise<MonitorRecord[]>;
+    stop(id: string): Promise<boolean>;
   };
   /** Board registry seam (boards.* ops). Optional — handlers fall back to the boardRepo
    *  singleton when absent; tests inject it for determinism. */

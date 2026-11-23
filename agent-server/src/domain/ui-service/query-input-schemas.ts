@@ -54,6 +54,11 @@ export const waitpointsListInput = z.object({
   sessionId: z.string().min(1),
 });
 
+/** Monitors belonging to ONE session, by the same server-side ownership rule as waitpoints. */
+export const monitorsListInput = z.object({
+  sessionId: z.string().min(1),
+});
+
 export const executionsListInput = z.object({
   status: z.array(z.string()).optional(),
   limit: z.number().optional(),

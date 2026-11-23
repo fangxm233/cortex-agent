@@ -113,12 +113,13 @@ export async function handleSessionsList(
     return sessionId ? (lastRunBySession.get(sessionId)?.costUsd ?? null) : null;
   };
 
-  // Active waitpoints, fetched once for the whole page (the repo read is an in-memory cache hit).
-  // Counted per session by the shared ownership rule so `waitingOn` and `waitpoints.list` can never
-  // disagree.
+  // Active waitpoints and running monitors, fetched once for the whole page (both repo reads are
+  // in-memory cache hits). Counted per session by the shared ownership rule so `waitingOn` can never
+  // disagree with `waitpoints.list` + `monitors.list`.
   const activeWaitpoints = (await deps.waitpointRegistry.list()).filter(wp => wp.state === 'armed' || wp.delivery.pending || wp.delivery.inFlight === true);
+  const monitors = (await deps.monitorRegistry?.list()) ?? [];
   const waitingOnBySession = countWaitingOn(
-    activeWaitpoints,
+    [...activeWaitpoints, ...monitors],
     sessions.map((s: any) => ({ sessionId: s.sessionId, channel: s.channel ?? null })),
   );
 

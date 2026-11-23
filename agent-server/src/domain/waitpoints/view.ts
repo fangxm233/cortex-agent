@@ -3,6 +3,11 @@ import type { WaitpointInfo, WaitpointSignalInfo } from '@domain/ui-service/type
 
 const HOUR_MS = 60 * 60 * 1000;
 
+/** Anything a session can be waiting on: a waitpoint or a monitor. Both carry the same owner pair. */
+export interface OwnedWait {
+  owner: { sessionId: string; channel: string };
+}
+
 /**
  * Does `wp` belong to the session identified by (`sessionId`, `channel`)?
  *
@@ -14,10 +19,10 @@ const HOUR_MS = 60 * 60 * 1000;
  *     session. This clause can surface a waitpoint armed by an earlier session on the same channel;
  *     that is honest rather than wrong — its wake really will land on the current one.
  *
- * Kept as one function so `SessionInfo.waitingOn`, `waitpoints.list` and the agent's
- * `wait_check`/`wait_cancel` can never drift.
+ * Kept as one function so `SessionInfo.waitingOn`, `waitpoints.list`, `monitors.list` and the
+ * agent's `wait_check`/`wait_cancel` can never drift. Monitors deliver by channel the same way.
  */
-export function ownsWaitpoint(wp: Waitpoint, sessionId: string, channel: string | null): boolean {
+export function ownsWaitpoint(wp: OwnedWait, sessionId: string, channel: string | null): boolean {
   if (sessionId && wp.owner.sessionId === sessionId) return true;
   if (channel && wp.owner.channel === channel) return true;
   return false;

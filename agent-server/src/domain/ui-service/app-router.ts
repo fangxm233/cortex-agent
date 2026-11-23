@@ -37,6 +37,7 @@ import {
   boardsStyleInput,
   executionsListInput,
   waitpointsListInput,
+  monitorsListInput,
   executionsGetInput,
   memoryTreeInput,
   memoryFileInput,
@@ -58,6 +59,7 @@ import {
   statsQuotaWindowsInput,
   executionsCancelInput,
   waitpointsCancelInput,
+  monitorsStopInput,
   scheduleActionInput,
   scheduleAddInput,
   scheduleUpdateInput,
@@ -280,6 +282,13 @@ function waitpointsRouter(service: UiService) {
   return router({
     list: makeQuery(service, 'waitpoints.list', waitpointsListInput),
     cancel: makeMutation(service, 'waitpoints.cancel', waitpointsCancelInput),
+  });
+}
+
+function monitorsRouter(service: UiService) {
+  return router({
+    list: makeQuery(service, 'monitors.list', monitorsListInput),
+    stop: makeMutation(service, 'monitors.stop', monitorsStopInput),
   });
 }
 
@@ -507,6 +516,7 @@ export function createAppRouter(service: UiService) {
     boards: boardsRouter(service),
     executions: executionsRouter(service),
     waitpoints: waitpointsRouter(service),
+    monitors: monitorsRouter(service),
     memory: memoryRouter(service),
     approvals: approvalsRouter(service),
     issues: issuesRouter(service),

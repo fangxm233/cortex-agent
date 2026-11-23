@@ -27,6 +27,7 @@ import {
   executionsListInput,
   executionsGetInput,
   waitpointsListInput,
+  monitorsListInput,
   memoryTreeInput,
   memoryFileInput,
   approvalsListInput,
@@ -47,6 +48,7 @@ export {
   executionsListInput,
   executionsGetInput,
   waitpointsListInput,
+  monitorsListInput,
   memoryTreeInput,
   memoryFileInput,
   approvalsListInput,
@@ -445,6 +447,10 @@ export const sessionsCreateAndSendInput = z.object({
 
 export const waitpointsCancelInput = z.object({
   waitpointId: z.string().min(1),
+});
+
+export const monitorsStopInput = z.object({
+  monitorId: z.string().min(1),
 });
 
 export const executionsCancelInput = z.object({
@@ -914,6 +920,7 @@ export const queryInputSchemas = {
   'boards.style': boardsStyleInput,
   'executions.list': executionsListInput,
   'waitpoints.list': waitpointsListInput,
+  'monitors.list': monitorsListInput,
   'executions.get': executionsGetInput,
   'memory.tree': memoryTreeInput,
   'memory.file': memoryFileInput,
@@ -978,6 +985,7 @@ export const mutateInputSchemas = {
   'fs.touchRecent': fsTouchRecentInput,
   'executions.cancel': executionsCancelInput,
   'waitpoints.cancel': waitpointsCancelInput,
+  'monitors.stop': monitorsStopInput,
   'schedules.pause': scheduleActionInput,
   'schedules.resume': scheduleActionInput,
   'schedules.remove': scheduleActionInput,
