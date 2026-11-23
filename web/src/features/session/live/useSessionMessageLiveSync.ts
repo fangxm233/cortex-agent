@@ -302,10 +302,11 @@ export function useSessionMessageLiveSync(
         // Child lifecycle can change only in the runtime registry, with no transcript row.
         // Refetch its authority; parent running/idle must never stand in for child status.
         invalidateTranscriptQuery(queryClient, trpc, sessionId);
-        // Same reasoning for the waitpoint rail: a waitpoint is armed mid-turn and emits no event
+        // Same reasoning for the waitpoint rail: a waitpoint or monitor starts mid-turn and emits no event
         // of its own, so the turn edge is the first moment we can know it exists. Without this the
         // rail stays invisible until something else happens to refetch.
         queryClient.invalidateQueries(trpc.waitpoints.list.queryFilter());
+        queryClient.invalidateQueries(trpc.monitors.list.queryFilter());
         return;
       }
       if (raw.type === 'session.todos') {

@@ -64,8 +64,8 @@ describe('mobileRunStatus', () => {
     const turnClock = { startMs: NOW - 70_000, lastMs: NOW - 10_000 };
     const line = mobileRunStatus({ ...base, running: true, turnClock, workers: 2, waitingOn: 1 }, zh, 'zh');
     expect(line.active).toBe(true);
-    expect(line.text).toBe('运行中 · 1分 · 2 个 worker · 等 1 个信号');
-    expect(line.liveText?.(NOW)).toBe('运行中 · 1分10秒 · 2 个 worker · 等 1 个信号');
+    expect(line.text).toBe('运行中 · 1分 · 2 个 worker · 等 1 项');
+    expect(line.liveText?.(NOW)).toBe('运行中 · 1分10秒 · 2 个 worker · 等 1 项');
     expect(mobileRunStatus({ ...base, running: true, turnClock: null, workers: 1 }, en, 'en').text).toBe('Running · 1 worker');
   });
 

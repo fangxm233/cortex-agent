@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { WaitpointInfo } from '@cortex-agent/ui-contract';
+import type { MonitorInfo, WaitpointInfo } from '@cortex-agent/ui-contract';
 import { useTRPC } from '@/lib/trpc';
 
 /** Slow on purpose: the turn edges do the real work (see shouldPoll). This interval only has to
@@ -8,7 +8,7 @@ import { useTRPC } from '@/lib/trpc';
 const REFRESH_MS = 15_000;
 
 /**
- * Whether to keep polling this session's waitpoints.
+ * Whether to keep polling this session's waitpoints (and, by the same rule, its monitors).
  *
  * `waitingOn` is the load-bearing half. Polling only while the fetched list is non-empty looks
  * frugal and is in fact a trap: empty is the state a session sits in until something is armed, so a
@@ -20,11 +20,16 @@ export function shouldPoll(fetchedCount: number, waitingOn: number): number | fa
   return fetchedCount > 0 || waitingOn > 0 ? REFRESH_MS : false;
 }
 
+/** Everything the session is waiting on: armed waitpoints and running monitors. */
 export interface SessionWaitpoints {
   waitpoints: WaitpointInfo[];
+  monitors: MonitorInfo[];
   cancel: (waitpointId: string) => void;
+  stopMonitor: (monitorId: string) => void;
   cancelling: boolean;
 }
+
+const NO_MONITORS: MonitorInfo[] = [];
 
 export function useSessionWaitpoints(
   sessionId: string | null,
@@ -39,16 +44,33 @@ export function useSessionWaitpoints(
     enabled: !!sessionId,
     refetchInterval: (q) => shouldPoll(q.state.data?.length ?? 0, waitingOn),
   });
+  // A server without monitors answers with an error; that reads as "no monitors".
+  const monitors = useQuery({
+    ...trpc.monitors.list.queryOptions({ sessionId: sessionId ?? '' }),
+    enabled: !!sessionId,
+    retry: false,
+    refetchInterval: (q) => (q.state.status === 'error' ? false : shouldPoll(q.state.data?.length ?? 0, waitingOn)),
+  });
 
   const cancelMut = useMutation(
     trpc.waitpoints.cancel.mutationOptions({
       onSuccess: () => { queryClient.invalidateQueries(trpc.waitpoints.list.queryFilter()); },
     }),
   );
+  const stopMut = useMutation(
+    trpc.monitors.stop.mutationOptions({
+      onSuccess: () => {
+        queryClient.invalidateQueries(trpc.monitors.list.queryFilter());
+        queryClient.invalidateQueries(trpc.sessions.list.queryFilter());
+      },
+    }),
+  );
 
   return {
     waitpoints: query.data ?? [],
+    monitors: monitors.data ?? NO_MONITORS,
     cancel: (waitpointId: string) => cancelMut.mutate({ waitpointId }),
-    cancelling: cancelMut.isPending,
+    stopMonitor: (monitorId: string) => stopMut.mutate({ monitorId }),
+    cancelling: cancelMut.isPending || stopMut.isPending,
   };
 }

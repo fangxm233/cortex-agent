@@ -62,7 +62,7 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
       if (options.__kind === 'connections.list') return { data: [], isPending: false };
       if (options.__kind === 'auth.status') return { data: undefined, isPending: false };
       // Nothing is waiting on an external signal in these scenarios; the rail then renders nothing.
-      if (options.__kind === 'waitpoints.list') return { data: [], isPending: false };
+      if (options.__kind === 'waitpoints.list' || options.__kind === 'monitors.list') return { data: [], isPending: false };
       // The slash palette's skills; these scenarios never open it.
       if (options.__kind === 'skills.session') return { data: [], isPending: false };
       // The `@` path completion; these scenarios never type it.
@@ -142,6 +142,10 @@ vi.mock('@/lib/trpc', () => ({
       waitpoints: {
         list: query('waitpoints.list'),
         cancel: mutation('waitpoints.cancel'),
+      },
+      monitors: {
+        list: query('monitors.list'),
+        stop: mutation('monitors.stop'),
       },
       skills: { session: query('skills.session') },
     };

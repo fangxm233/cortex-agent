@@ -80,8 +80,8 @@ describe('sessionStatusLine', () => {
 
   it('separates "idle" from "idle but waiting on an external signal"', () => {
     expect(sessionStatusLine(sess({ waitingOn: 2 })).kind).toBe('waiting-external');
-    expect(sessionStatusLine(sess({ waitingOn: 2 }), zh).text).toBe('等 2 个信号');
-    expect(sessionStatusLine(sess({ waitingOn: 2 }), en).text).toBe('Waiting on 2 signals');
+    expect(sessionStatusLine(sess({ waitingOn: 2 }), zh).text).toBe('等 2 项');
+    expect(sessionStatusLine(sess({ waitingOn: 2 }), en).text).toBe('Waiting on 2 items');
     // Ranked below everything live and below a pending user action — it asks nothing of the user.
     expect(sessionStatusLine(sess({ waitingOn: 2, running: true })).kind).toBe('running');
     expect(sessionStatusLine(sess({ waitingOn: 2, awaitingInput: true })).kind).toBe('awaiting');

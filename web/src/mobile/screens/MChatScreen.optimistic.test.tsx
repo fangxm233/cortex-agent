@@ -130,6 +130,7 @@ vi.mock('@/lib/trpc', () => ({
       schedules: { list: query('schedules.list') },
       // The composer's activity strip asks what this session is waiting on.
       waitpoints: { list: query('waitpoints.list'), cancel: mutation('waitpoints.cancel') },
+      monitors: { list: query('monitors.list'), stop: mutation('monitors.stop') },
       skills: { session: query('skills.session') },
     };
   },

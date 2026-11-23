@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, create, type ReactTestRenderer, type ReactTestInstance } from 'react-test-renderer';
-import type { WaitpointInfo } from '@cortex-agent/ui-contract';
+import type { MonitorInfo, WaitpointInfo } from '@cortex-agent/ui-contract';
 import { LangProvider } from '@/i18n';
 import { MChatStream } from '@/mobile/screens/MChatView';
 import { ChatRows } from './MessageStream';
@@ -128,6 +128,24 @@ describe('waitpoints and background work', () => {
     );
     expect(byAttr('data-waitpoint').map((n) => n.props['data-waitpoint'])).toEqual(['settled']);
     expect(byAttr('data-session-state')).toHaveLength(0);
+  });
+
+  it('says a running monitor will wake the session, and counts it with waitpoints', () => {
+    const monitor = { id: 'mon_1', label: 'train-log', ending: false } as MonitorInfo;
+    mount(
+      <TranscriptStatusProvider backgroundRunning={false} waitpoints={[]} monitors={[monitor]}>
+        <SessionStateLine running={false} />
+      </TranscriptStatusProvider>,
+    );
+    expect(text(byAttr('data-session-state')[0])).toBe('Watching train-log — the agent wakes when it prints.');
+    act(() => mounted.update(
+      <LangProvider>
+        <TranscriptStatusProvider backgroundRunning={false} waitpoints={[armed]} monitors={[monitor, { ...monitor, id: 'mon_2', ending: true }]}>
+          <SessionStateLine running={false} />
+        </TranscriptStatusProvider>
+      </LangProvider>,
+    ));
+    expect(text(byAttr('data-session-state')[0])).toContain('Waiting on 2 external jobs');
   });
 
   it('says background work is still running after the turn answered', () => {

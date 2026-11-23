@@ -18,7 +18,7 @@ vi.mock('@/lib/trpc', () => {
   const trpc = { sessions: {
     list: { queryFilter }, transcript: { queryFilter },
     subagentTranscript: { queryFilter }, pendingInteraction: { queryFilter },
-  }, waitpoints: { list: { queryFilter } } };
+  }, waitpoints: { list: { queryFilter } }, monitors: { list: { queryFilter } } };
   const client = { subscribe: { subscribe: (input: { sessionId: string }, handlers: Handlers) => {
     const sub = { sessionId: input.sessionId, handlers, unsubscribe: vi.fn() };
     h.subs.push(sub);

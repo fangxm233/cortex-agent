@@ -85,6 +85,7 @@ vi.mock('@/lib/trpc', () => ({
       models: { catalog: query('models.catalog'), favorites: { add: mutation('models.favorites.add'), remove: mutation('models.favorites.remove') } },
       schedules: { list: query('schedules.list') },
       waitpoints: { list: query('waitpoints.list'), cancel: mutation('waitpoints.cancel') },
+      monitors: { list: query('monitors.list'), stop: mutation('monitors.stop') },
       skills: { session: query('skills.session') },
     };
   },

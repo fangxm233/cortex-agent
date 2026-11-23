@@ -76,7 +76,9 @@ function useActivity(props: MChatViewProps) {
   return {
     lang,
     todo: live ? todoStripViewModel(props.todos ?? null, props.status.running) : null,
-    wait: live && props.waitpoints ? waitRailViewModel(props.waitpoints.waitpoints, Date.now(), pickVocab(lang), lang) : null,
+    wait: live && props.waitpoints
+      ? waitRailViewModel(props.waitpoints.waitpoints, Date.now(), pickVocab(lang), lang, props.waitpoints.monitors ?? [])
+      : null,
     team: !!props.onOpenWorker && hasActiveWorker(props.workers),
   };
 }
@@ -104,15 +106,15 @@ export function MTodoSheet({ props, onClose }: { props: MChatViewProps; onClose:
   return <MBottomSheet onClose={onClose}><div style={{ padding: '2px 2px 8px' }}><TodoList vm={todo} /></div></MBottomSheet>;
 }
 
-/** Reports, intent, raw signals and the cancel for each waitpoint, in a sheet. */
+/** Reports, intent, raw signals and the cancel for each waitpoint, and each monitor's command and stop, in a sheet. */
 export function MWaitSheet({ props, onClose }: { props: MChatViewProps; onClose: () => void }): JSX.Element | null {
   const { lang, wait } = useActivity(props);
   if (!wait || !props.waitpoints) return null;
-  const { cancel, cancelling } = props.waitpoints;
+  const { cancel, stopMonitor, cancelling } = props.waitpoints;
   return (
     <MBottomSheet onClose={onClose}>
       <div style={{ maxHeight: '60vh', overflowY: 'auto', padding: '2px 2px 8px' }}>
-        <WaitPanel vm={wait} lang={lang} onCancel={cancel} cancelling={cancelling} />
+        <WaitPanel vm={wait} lang={lang} onCancel={cancel} onStopMonitor={stopMonitor} cancelling={cancelling} />
       </div>
     </MBottomSheet>
   );

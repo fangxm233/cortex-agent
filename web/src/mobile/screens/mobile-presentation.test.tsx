@@ -95,7 +95,7 @@ describe('mobile presentation', () => {
     });
     const tree = create(<MSessionListView presence="connected" newLabel="New" onOpen={noop} onNew={noop} rows={[
       row('idle-1', 'idle'), row('run', 'running', 'Running'), row('ask', 'awaiting', 'Needs your input'),
-      row('wait', 'waiting-external', 'Waiting on 1 signal'), row('bg', 'background', 'Running in background'), row('idle-2', 'idle'),
+      row('wait', 'waiting-external', 'Waiting on 1 item'), row('bg', 'background', 'Running in background'), row('idle-2', 'idle'),
     ]} />);
     const sections = tree.root.findAll((node) => node.type === 'section' && node.props['data-session-section'] !== undefined);
     expect(sections.map((node) => node.props['data-session-section'])).toEqual(['needsYou', 'active', 'recent']);

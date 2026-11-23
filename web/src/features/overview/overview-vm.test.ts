@@ -212,7 +212,7 @@ describe('groupSessions', () => {
     ], en);
     expect(groups.needsYou.map((r) => r.sessionId)).toEqual(['ask']);
     expect(groups.inProgress.map((r) => r.sessionId)).toEqual(['bg', 'run', 'wait']);
-    expect(groups.inProgress.map((r) => r.doing)).toEqual([en.pillBackground, 'Running seed 4/5', 'Waiting on 2 signals']);
+    expect(groups.inProgress.map((r) => r.doing)).toEqual([en.pillBackground, 'Running seed 4/5', 'Waiting on 2 items']);
   });
 
   it('rolls a lead up from its running worker in team mode, as the rail does', () => {
@@ -226,7 +226,7 @@ describe('groupSessions', () => {
     // Team mode off: the rail draws the lead flat, with its own ring.
     const flat = groupSessions([lead, worker], en, false, now).inProgress;
     expect(flat.map((r) => [r.sessionId, r.state])).toEqual([['w', 'running'], ['lead', 'waiting']]);
-    expect(flat[1].doing).toBe('Waiting on 1 signal');
+    expect(flat[1].doing).toBe('Waiting on 1 item');
   });
 
   it('draws every session with the dot the rail tree gives it', () => {
@@ -268,7 +268,7 @@ describe('groupSessions', () => {
 
   it('says how many signals a waiting session waits on', () => {
     const [row] = groupSessions([session({ waitingOn: 1 })], zh).inProgress;
-    expect(row.doing).toBe('等待 1 个信号');
+    expect(row.doing).toBe('等待 1 项');
   });
 });
 

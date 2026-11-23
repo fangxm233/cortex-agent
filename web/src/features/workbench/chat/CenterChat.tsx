@@ -256,7 +256,7 @@ export function CenterChat({ grow = 1, onOpenSettings, onOpenUsage }: {
         ) : (
           <TeamStreamProvider workers={team.workers} leadRunning={chat.running} onOpenWorker={setSelectedSession}>
             <BoardStreamProvider>
-              <TranscriptStatusProvider backgroundRunning={chat.backgroundRunning} waitpoints={chat.waitpoints.waitpoints}>
+              <TranscriptStatusProvider backgroundRunning={chat.backgroundRunning} waitpoints={chat.waitpoints.waitpoints} monitors={chat.waitpoints.monitors}>
                 <UnsentActionsProvider sessionId={sessionId || null}>
                 <TurnQuoteContext.Provider value={sessionId ? turnQuote.onQuote : null}>
                 <MessageStream

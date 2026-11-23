@@ -1,5 +1,5 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
-import type { WaitpointInfo } from '@cortex-agent/ui-contract';
+import type { MonitorInfo, WaitpointInfo } from '@cortex-agent/ui-contract';
 import { Collapse } from '@/design/Collapse';
 import { fmt, useLangOptional, useVocabOptional, type Vocab } from '@/i18n';
 import { formatSpanPrecise } from '@/i18n/time-format';
@@ -14,7 +14,7 @@ import { useWorkLogMode } from './work-log-pref';
 // a reader's own toggle wins over both, and the Appearance setting can keep every log open.
 //
 // Also here: the session's state where the conversation ends — background work still running, or
-// a waitpoint the agent is asleep on — because a reply that says "I'll report back" reads as
+// a waitpoint or monitor the agent is asleep on — because a reply that says "I'll report back" reads as
 // finished unless the stream says something is still on its way.
 
 /** What the stream knows about the session beyond its rows. */
@@ -23,12 +23,14 @@ export interface TranscriptStatus {
   backgroundRunning: boolean;
   /** Waitpoints still armed (the only kind the server lists). */
   waitpoints: readonly WaitpointInfo[];
+  /** Monitors still running; one that is ending is already delivering its last wake. */
+  monitors?: readonly MonitorInfo[];
 }
 
 const TranscriptStatusContext = createContext<TranscriptStatus>({ backgroundRunning: false, waitpoints: [] });
 
-export function TranscriptStatusProvider({ backgroundRunning, waitpoints, children }: TranscriptStatus & { children: ReactNode }): JSX.Element {
-  const value = useMemo(() => ({ backgroundRunning, waitpoints }), [backgroundRunning, waitpoints]);
+export function TranscriptStatusProvider({ backgroundRunning, waitpoints, monitors, children }: TranscriptStatus & { children: ReactNode }): JSX.Element {
+  const value = useMemo(() => ({ backgroundRunning, waitpoints, monitors }), [backgroundRunning, waitpoints, monitors]);
   return <TranscriptStatusContext.Provider value={value}>{children}</TranscriptStatusContext.Provider>;
 }
 
@@ -108,7 +110,8 @@ export function WaitpointRow({ wait, touch = false }: { wait: WaitpointView; tou
 }
 
 /** The last line of the stream while the agent is idle but not done: background work holding the
- *  session, or armed waitpoints it will be woken by. Nothing while the turn itself is running. */
+ *  session, or armed waitpoints and running monitors it will be woken by. Nothing while the turn
+ *  itself is running. */
 export function SessionStateLine({ running, touch = false, offset = 0 }: {
   running: boolean;
   touch?: boolean;
@@ -116,12 +119,15 @@ export function SessionStateLine({ running, touch = false, offset = 0 }: {
   offset?: number;
 }): JSX.Element | null {
   const L = useVocabOptional();
-  const { backgroundRunning, waitpoints } = useTranscriptStatus();
+  const { backgroundRunning, waitpoints, monitors = [] } = useTranscriptStatus();
   const armed = waitpoints.filter((w) => w.state === 'armed');
+  const watching = monitors.filter((m) => !m.ending);
+  const total = armed.length + watching.length;
   let text: string | null = null;
   if (backgroundRunning) text = L.chatTailBackground;
+  else if (!running && total > 1) text = fmt(L.chatTailWaitMany, { n: total });
   else if (!running && armed.length === 1) text = fmt(L.chatTailWaitOne, { label: armed[0].label });
-  else if (!running && armed.length > 1) text = fmt(L.chatTailWaitMany, { n: armed.length });
+  else if (!running && watching.length === 1) text = fmt(L.chatTailWatchOne, { label: watching[0].label });
   if (!text) return null;
   return (
     <div data-session-state={backgroundRunning ? 'background' : 'waiting'}

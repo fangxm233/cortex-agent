@@ -1,4 +1,4 @@
-// Session rails above the composer: waitpoints and the todo list.
+// Session rails above the composer: waitpoints, monitors and the todo list.
 export const railEn = {
   waitWaitingN: '{n} waiting items',
   waitReceived: '{got}/{need} received',
@@ -29,6 +29,13 @@ export const railEn = {
   waitStatusOk: 'OK',
   waitStatusProgress: 'Progress',
   waitStatusPending: 'No report',
+  monitorKind: 'Monitor',
+  monitorWakes: '{n}/{max} wakes',
+  monitorLastWake: 'last woke {t}',
+  monitorUnreachable: 'no response since {t}',
+  monitorStop: 'Stop monitor',
+  monitorConfirmTitle: 'Stop monitor "{label}"?',
+  monitorConfirmBody: 'Its command will be ended and will no longer wake this session.',
   todoLabel: 'Task list',
   todoEmpty: 'No active task',
 };
@@ -62,6 +69,13 @@ export const railZh: Record<keyof typeof railEn, string> = {
   waitStatusOk: '成功',
   waitStatusProgress: '进度',
   waitStatusPending: '未回报',
+  monitorKind: '监视',
+  monitorWakes: '已唤醒 {n}/{max}',
+  monitorLastWake: '上次唤醒 {t}',
+  monitorUnreachable: '自 {t} 起无响应',
+  monitorStop: '停止监视',
+  monitorConfirmTitle: '停止监视「{label}」？',
+  monitorConfirmBody: '它的命令会被结束，不再唤醒本会话。',
   todoLabel: '任务清单',
   todoEmpty: '暂无进行中的任务',
 };

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, create, type ReactTestRenderer, type ReactTestInstance } from 'react-test-renderer';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { WaitpointInfo } from '@cortex-agent/ui-contract';
+import type { MonitorInfo, WaitpointInfo } from '@cortex-agent/ui-contract';
 import type { SessionWaitpoints } from '@/features/session/live/useSessionWaitpoints';
 import { currentDialog, dismissDialog, settleDialog } from '@/design/dialog-store';
 import { ActivityStrip } from './ActivityStrip';
@@ -11,7 +11,9 @@ import { pickVocab } from '@/i18n';
 
 const state = vi.hoisted(() => ({
   waitpoints: [] as WaitpointInfo[],
+  monitors: [] as MonitorInfo[],
   cancel: vi.fn(),
+  stopMonitor: vi.fn(),
   cancelling: false,
 }));
 
@@ -31,9 +33,20 @@ function wp(overrides: Partial<WaitpointInfo> = {}): WaitpointInfo {
   };
 }
 
+function mon(overrides: Partial<MonitorInfo> = {}): MonitorInfo {
+  return {
+    id: 'mon_1', label: 'train-log', command: 'tail -n0 -F train.log | grep --line-buffered ERROR', device: 'lab',
+    createdAt: T0, expiresAt: T0 + 3600_000, wakes: 2, maxWakes: 20, lastWakeAt: null,
+    unreachableSince: null, ending: false,
+    ...overrides,
+  };
+}
+
 beforeEach(() => {
   state.waitpoints = [];
+  state.monitors = [];
   state.cancel = vi.fn();
+  state.stopMonitor = vi.fn();
   state.cancelling = false;
   vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn() });
 });
@@ -43,7 +56,10 @@ afterEach(() => {
 });
 
 function waits(): SessionWaitpoints {
-  return { waitpoints: state.waitpoints, cancel: state.cancel, cancelling: state.cancelling };
+  return {
+    waitpoints: state.waitpoints, monitors: state.monitors,
+    cancel: state.cancel, stopMonitor: state.stopMonitor, cancelling: state.cancelling,
+  };
 }
 
 /** The capsule, as the desktop strip shows it. */
@@ -123,6 +139,39 @@ describe('wait capsule', () => {
     act(() => { button.props.onClick({ stopPropagation: () => {} }); });
     await act(async () => settleDialog(currentDialog()!.id, ''));
     expect(state.cancel).toHaveBeenCalledWith('wp_1');
+  });
+
+  it('shows a running monitor in the same capsule, with its wakes and command', () => {
+    state.monitors = [mon()];
+    const r = mount();
+    expect(textContent(chip(r))).toContain('train-log');
+    expect(textContent(chip(r))).toContain('2/20 wakes');
+    act(() => chip(r).props.onClick({ stopPropagation: () => {} }));
+    const item = r.root.findByProps({ 'data-wait-kind': 'monitor' });
+    expect(textContent(item)).toContain('Monitor');
+    expect(item.findByType('pre').props.children).toBe('tail -n0 -F train.log | grep --line-buffered ERROR');
+    expect(textContent(item.findByType('footer'))).toContain('lab');
+  });
+
+  it('stops a monitor only after the user confirms', async () => {
+    state.monitors = [mon()];
+    const r = mountOpen();
+    const button = r.root.findByProps({ 'data-monitor-stop': 'mon_1' });
+    act(() => { button.props.onClick({ stopPropagation: () => {} }); });
+    expect(currentDialog()).toMatchObject({ title: 'Stop monitor "train-log"?', tone: 'danger', confirmLabel: 'Stop monitor' });
+    await act(async () => { dismissDialog(); });
+    expect(state.stopMonitor).not.toHaveBeenCalled();
+    act(() => { button.props.onClick({ stopPropagation: () => {} }); });
+    await act(async () => settleDialog(currentDialog()!.id, ''));
+    expect(state.stopMonitor).toHaveBeenCalledWith('mon_1');
+  });
+
+  it('puts a dot on the capsule when a monitor stops responding', () => {
+    state.waitpoints = [wp()];
+    state.monitors = [mon({ unreachableSince: T0 })];
+    const r = mount();
+    expect(textContent(chip(r))).toContain('2 waiting items');
+    expect(r.root.findAll((n) => n.props['data-wait-alert'] !== undefined).map((n) => n.props['data-wait-alert'])).toEqual(['warn']);
   });
 
   it('warns that a rate-limited waitpoint holds its next wake until the hour clears', () => {

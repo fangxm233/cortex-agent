@@ -29,6 +29,7 @@ vi.mock('@/lib/trpc', () => {
     const queryFilter = (input?: unknown) => ({ input });
     return {
       waitpoints: { list: { queryFilter } },
+      monitors: { list: { queryFilter } },
       sessions: {
         list: { queryFilter },
         transcript: { queryFilter },

@@ -128,7 +128,8 @@ export const chatEn = {
   chatWaitArmed: 'waiting',
   chatTailBackground: 'Background work is still running — the agent continues when it finishes.',
   chatTailWaitOne: 'Waiting on {label} — the agent wakes when it signals.',
-  chatTailWaitMany: 'Waiting on {n} external jobs — the agent wakes when they signal.',
+  chatTailWatchOne: 'Watching {label} — the agent wakes when it prints.',
+  chatTailWaitMany: 'Waiting on {n} external jobs — the agent wakes when they report.',
 };
 export const chatZh: Record<keyof typeof chatEn, string> = {
   chatThinking: '思考',
@@ -205,7 +206,7 @@ export const chatZh: Record<keyof typeof chatEn, string> = {
   chatEditBarTitle: '编辑消息 — 发送将回退后续回复',
   chatOriginalMessage: '原消息',
   chatSendFailed: '发送失败 · {error} · 内容已退回输入框',
-  chatWaitingOn: '等 {n} 个信号',
+  chatWaitingOn: '等 {n} 项',
   chatRejectTitle: '驳回「{title}」— 说明原因后发送',
   chatRejectChipScope: '范围太大',
   chatRejectChipDryRun: '先做 dry-run',
@@ -259,7 +260,8 @@ export const chatZh: Record<keyof typeof chatEn, string> = {
   chatWaitArmed: '等待中',
   chatTailBackground: '后台任务仍在运行，完成后会自动继续。',
   chatTailWaitOne: '正在等待 {label}，收到信号后自动继续。',
-  chatTailWaitMany: '正在等待 {n} 个外部任务，收到信号后自动继续。',
+  chatTailWatchOne: '正在监视 {label}，有输出时自动继续。',
+  chatTailWaitMany: '正在等待 {n} 个外部任务，有结果时自动继续。',
 };
 
 // Message edit / rewind chrome under transcript bubbles.

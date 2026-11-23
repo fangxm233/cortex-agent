@@ -1,6 +1,6 @@
 import { en, zh } from '@/i18n';
 import { describe, expect, it } from 'vitest';
-import type { WaitpointInfo } from '@cortex-agent/ui-contract';
+import type { MonitorInfo, WaitpointInfo } from '@cortex-agent/ui-contract';
 import { waitRailViewModel } from './wait-rail-vm';
 
 const T0 = Date.UTC(2026, 8, 18, 10, 0, 0);
@@ -18,6 +18,37 @@ function wp(overrides: Partial<WaitpointInfo> = {}): WaitpointInfo {
     ...overrides,
   };
 }
+
+function mon(overrides: Partial<MonitorInfo> = {}): MonitorInfo {
+  return {
+    id: 'mon_1', label: 'train-log', command: 'tail -n0 -F train.log | grep --line-buffered ERROR', device: null,
+    createdAt: T0, expiresAt: T0 + 3600_000, wakes: 2, maxWakes: 20, lastWakeAt: T0 + 60_000,
+    unreachableSince: null, ending: false,
+    ...overrides,
+  };
+}
+
+describe('waitRailViewModel with monitors', () => {
+  it('shows a monitor on its own: wakes used, deadline, last wake', () => {
+    const vm = waitRailViewModel([], T0, en, 'en', [mon()]);
+    expect(vm?.headline).toBe('train-log');
+    expect(vm?.rows).toEqual([]);
+    expect(vm?.monitors[0]).toMatchObject({ progress: '2/20 wakes', ttl: 'expires in 1h', urgent: false, badges: [] });
+    expect(vm?.monitors[0].lastWake).toMatch(/^last woke \d\d:\d\d$/);
+  });
+
+  it('counts monitors with waitpoints and headlines whichever ends first', () => {
+    expect(waitRailViewModel([wp()], T0, en, 'en', [mon()])?.headline).toBe('2 waiting items · train-log');
+    expect(waitRailViewModel([wp({ expiresAt: T0 + 60_000 })], T0, en, 'en', [mon()])?.headline).toBe('2 waiting items · train-arm2');
+  });
+
+  it('flags a monitor whose reads keep failing', () => {
+    const row = waitRailViewModel([], T0, zh, 'zh', [mon({ unreachableSince: T0, lastWakeAt: null })])!.monitors[0];
+    expect(row.progress).toBe('已唤醒 2/20');
+    expect(row.lastWake).toBeNull();
+    expect(row.badges).toEqual([{ key: 'unreachable', text: expect.stringMatching(/^自 \d\d:\d\d 起无响应$/), tone: 'warn' }]);
+  });
+});
 
 describe('waitRailViewModel', () => {
   it('renders nothing when the session is waiting on nothing', () => {

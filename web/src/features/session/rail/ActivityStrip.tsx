@@ -9,8 +9,9 @@ import { waitRailViewModel, type WaitRailLanguage } from './wait-rail-vm';
 import { TodoChip, TodoList } from './TodoChip';
 import { WaitChip, WaitPanel } from './WaitChip';
 
-// Desktop: the task list and the waitpoints share one line above the composer, each a capsule. A
-// capsule opens its detail as a popover rising over the transcript, so the composer never moves.
+// Desktop: the task list and the waits (waitpoints and monitors) share one line above the composer,
+// each a capsule. A capsule opens its detail as a popover rising over the transcript, so the composer
+// never moves.
 // On a narrow pane the task keeps its label: the wait capsule yields width first, and once any
 // label would truncate it folds to "waiting on <label>", its numbers moving to tooltip and popover.
 
@@ -49,7 +50,7 @@ export function ActivityStrip({ todos, running, waitpoints, lang }: {
   const close = useCallback(() => setOpen(null), []);
   useDismissMenu(open !== null, close, close);
   const todo = todoStripViewModel(todos, running);
-  const wait = waitpoints ? waitRailViewModel(waitpoints.waitpoints, Date.now(), pickVocab(lang), lang) : null;
+  const wait = waitpoints ? waitRailViewModel(waitpoints.waitpoints, Date.now(), pickVocab(lang), lang, waitpoints.monitors) : null;
   const { ref, level } = useFitLevel<HTMLDivElement>(1, stripTruncates, `${todo?.activeLabel ?? ''}\n${wait?.headline ?? ''}`);
   if (!todo && !wait) return null;
   const toggle = (which: Exclude<Open, null>) => () => setOpen((current) => (current === which ? null : which));
@@ -62,7 +63,7 @@ export function ActivityStrip({ todos, running, waitpoints, lang }: {
       )}
       {open === 'wait' && wait && waitpoints && (
         <div data-activity-popover="wait" onClick={(event) => event.stopPropagation()} style={POPOVER}>
-          <WaitPanel vm={wait} lang={lang} onCancel={waitpoints.cancel} cancelling={waitpoints.cancelling} />
+          <WaitPanel vm={wait} lang={lang} onCancel={waitpoints.cancel} onStopMonitor={waitpoints.stopMonitor} cancelling={waitpoints.cancelling} />
         </div>
       )}
     </div>

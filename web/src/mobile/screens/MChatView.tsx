@@ -736,7 +736,8 @@ export function MChatView(props: MChatViewProps): JSX.Element {
   return (
     <TeamStreamProvider workers={props.workers ?? NO_WORKERS} leadRunning={props.status.running}
       onOpenWorker={props.onOpenWorkerFromChat ?? props.onOpenWorker}>
-      <TranscriptStatusProvider backgroundRunning={!!props.backgroundRunning} waitpoints={props.waitpoints?.waitpoints ?? NO_WAITPOINTS}>
+      <TranscriptStatusProvider backgroundRunning={!!props.backgroundRunning} waitpoints={props.waitpoints?.waitpoints ?? NO_WAITPOINTS}
+        monitors={props.waitpoints?.monitors}>
       <div
         ref={clearance.rootRef}
         data-screen-label="1b chat detail"
