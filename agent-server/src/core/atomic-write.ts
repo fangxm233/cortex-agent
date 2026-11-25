@@ -53,8 +53,11 @@ export interface AtomicWriteOptions {
   signal?: AbortSignal;
 }
 
+/** A file already at `mode` is left alone: a chmod to the same mode still bumps its ctime, which a
+ *  watcher (the daemon's .env monitor) reads as an edit. */
 async function applyModeIfPresent(filePath: string, mode: number): Promise<void> {
   try {
+    if (((await fs.stat(filePath)).mode & 0o777) === mode) return;
     await fs.chmod(filePath, mode);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;

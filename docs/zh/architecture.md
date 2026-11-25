@@ -250,8 +250,8 @@ fast install / pack-install 路径。在空闲维护窗口执行 `cortex daemon 
 恢复打包重建时，删除文件中的该项或改为 `1`，检查启动环境没有冲突值，再重复这两条命令。
 开关在 daemon 启动时读取，仅编辑文件不会让监督器重新加载它。
 源码重建替换的是安装文件和 app，不是运行中的监督器；daemon 代码变更须在新版 daemon 文件安装后，
-通过 `cortex daemon restart-self` 生效。配置文件也应在空闲维护窗口编辑：`.env` watcher 本身可能请求
-重启 app。两种布局都保留 `CORTEX_HOME`。
+通过 `cortex daemon restart-self` 生效。配置文件也应在空闲维护窗口编辑：`.env` 的修改时间或大小一变，
+watcher 就会请求重启 app（只改权限不算修改）。两种布局都保留 `CORTEX_HOME`。
 
 **进度写在文件里，不在内存里。** 流水线在第一步之前就把完整计划写入
 `$STORE_DIR/daemon-rebuild.json`——这个 checkout 会跑的步骤（上述构建步骤，随后是打包模式下的
@@ -274,11 +274,13 @@ fast install / pack-install 路径。在空闲维护窗口执行 `cortex daemon 
 回合（waitpoint 唤醒或后台智能体的结果会被直接丢掉）。
 
 **在进程被替换的那几秒里不开新回合。** 进入 `install` 或 `restart`——或
-排队一次重启——会让监督器通过 fork IPC 下发 `rebuild-hold`，准入侧
+排队一次安装完成后尚欠的重启——会让监督器通过 fork IPC 下发 `rebuild-hold`，准入侧
 （`agent-runner.ts`）会在追踪、入队或回合中注入之前就拒绝：
 此刻开始的回合会被片刻之后的 SIGTERM 变成孤儿，它的后端 CLI 还在往
 无人读取的管道里写。范围刻意收窄——绝不包括构建阶段——因此它能拦到的只有
-落在空闲检查与 SIGTERM 之间那个 tick 级竞争窗口里的消息。正在打字的人
+落在空闲检查与 SIGTERM 之间那个 tick 级竞争窗口里的消息。只是在等空闲的重启
+（`.env` 修改、手动触发、`cortex daemon restart`）等待期间不设闸门：app 照常接收新回合，
+直到 app 空闲、开始停止进程时闸门才关上。正在打字的人
 会在频道内收到一条点明当前阶段的回复；没人等待的回调或系统消息
 则变成一条 warning 级系统通知，点明丢掉的是什么。闸门带一个
 五分钟租约，由每条阶段消息续期，因此中途死掉的监督器无法永久让 app

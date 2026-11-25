@@ -9,7 +9,9 @@ import {
   planRebuildLanes,
   restartsAfterExit,
   planRebuildStepNames,
+  queueRestart,
   rebuildHoldsTurns,
+  stampChangeDetector,
 } from '../src/entry/daemon.js';
 import { EXIT_PORT_UNAVAILABLE } from '../src/core/app-stop.js';
 import { handleDaemonMessage } from '../src/entry/daemon-notice.js';
@@ -186,15 +188,43 @@ test('the turn gate closes for install and restart, and for nothing before them'
   assert.equal(holds(null), false, 'between two steps nothing is in flight');
 });
 
-test('a settled record lifts the gate, unless a restart is still queued', () => {
+test('a settled record lifts the gate, unless a holding restart is still queued', () => {
   assert.equal(rebuildHoldsTurns({ status: 'succeeded', current: null }, false), false);
   assert.equal(rebuildHoldsTurns({ status: 'aborted', current: null }, false), false);
   assert.equal(rebuildHoldsTurns({ status: 'deferred', current: null }, false), false,
     'a deferred pipeline is waiting for the app to work — it must not stop it working');
   assert.equal(rebuildHoldsTurns(null, false), false, 'no pipeline at all');
   assert.equal(rebuildHoldsTurns(null, true), true,
-    'a queued restart still replaces the process a turn would run in');
+    'a restart owed after an install replaces the files a turn would run on');
   assert.equal(rebuildHoldsTurns({ status: 'deferred', current: null }, true), true);
+});
+
+// A restart waiting for idle waits for real work rather than refusing it: an .env edit or a manual
+// trigger lets new turns in until the app goes idle (2026-11-24: a login's no-op .env cleanup queued
+// one and refused every new session for four minutes). Only a restart owed after an install holds,
+// because the files the running app loaded are already replaced.
+test('a queued restart holds new turns only when an install already replaced the files', () => {
+  assert.equal(queueRestart(null, 'env change (.env)', false).holdsTurns, false);
+  assert.equal(queueRestart(null, 'src rebuild: x', true).holdsTurns, true);
+  const later = queueRestart({ reason: 'src rebuild: x', holdsTurns: true }, 'env change (.env)', false);
+  assert.deepEqual(later, { reason: 'env change (.env)', holdsTurns: true },
+    'a later request takes the reason but cannot lift a hold an install still needs');
+});
+
+test.skipIf(process.platform === 'win32')('an attribute-only event on .env is no change to the environment', (t) => {
+  const dir = fs.mkdtempSync(path.join(process.env.CORTEX_HOME!, 'env-stamp-'));
+  t.onTestFinished(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const envFile = path.join(dir, '.env');
+  fs.writeFileSync(envFile, 'A=1\n', { mode: 0o644 });
+  const changed = stampChangeDetector(envFile);
+
+  fs.chmodSync(envFile, 0o600);
+  assert.equal(changed(), false, 'a chmod leaves mtime and size alone');
+  fs.writeFileSync(envFile, 'A=1\nB=2\n');
+  assert.equal(changed(), true);
+  assert.equal(changed(), false, 'a change is reported once');
+  fs.rmSync(envFile);
+  assert.equal(changed(), true, 'removing the file is a change');
 });
 
 // --- Abort notice ---

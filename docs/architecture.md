@@ -263,8 +263,9 @@ conflicting launcher variables, and repeat those two commands. The switch is rea
 startup; editing the file alone does not reload it in the supervisor. A source rebuild replaces
 installed files and the app, not the running supervisor; daemon code changes require
 `cortex daemon restart-self` after the updated daemon files have been installed.
-Make configuration edits during an idle maintenance window: the `.env` watcher can also request
-an app restart. Both layouts preserve `CORTEX_HOME`.
+Make configuration edits during an idle maintenance window: the `.env` watcher also requests an
+app restart whenever the file's modification time or size moves (a permission change alone is not
+an edit). Both layouts preserve `CORTEX_HOME`.
 
 **Progress lives in a file, not in memory.** Before step one the pipeline writes its whole plan to
 `$STORE_DIR/daemon-rebuild.json` — the steps this checkout will run (the build steps above, then
@@ -289,11 +290,15 @@ turn is not a delayed turn (a waitpoint wake or a background agent's result woul
 outright).
 
 **No new turns in the seconds the process is being replaced.** Entering `install` or `restart` — or
-queueing a restart — makes the supervisor send `rebuild-hold` down the fork IPC, and admission
+queueing the restart that a finished install still owes — makes the supervisor send `rebuild-hold`
+down the fork IPC, and admission
 (`agent-runner.ts`) refuses before tracking, queueing, or mid-turn injection:
 a turn started now is orphaned by the SIGTERM a moment later, with its backend CLI left writing into
 a pipe no one reads. The scope is deliberately narrow — never the build — so the only messages it
-can catch are those landing in the tick-level race between the idle check and the SIGTERM. A person
+can catch are those landing in the tick-level race between the idle check and the SIGTERM. A restart
+that only waits for idle — an `.env` edit, a manual trigger, `cortex daemon restart` — holds nothing
+while it waits: the app keeps admitting turns, and the gate closes only once the app is idle and the
+stop begins. A person
 who typed gets an in-channel reply naming the current phase; a callback or system message nobody is
 waiting on becomes a warning-level system notice naming what was dropped. The hold carries a
 five-minute lease renewed by each phase message, so a supervisor that dies mid-pipeline cannot mute

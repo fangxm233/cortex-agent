@@ -120,6 +120,21 @@ test('repairs the requested mode after an idempotent mutation', async (t) => {
   assert.equal(statSync(target).mode & 0o777, 0o600);
 });
 
+// A chmod to the mode a file already has still bumps its ctime, which inotify reports as a change:
+// the daemon's .env watcher took a no-op credential cleanup for an edit and queued a restart.
+test.skipIf(process.platform === 'win32')('leaves a file already at the requested mode untouched', async (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'atomic-mode-kept-'));
+  const target = path.join(dir, 'secret.env');
+  writeFileSync(target, 'SECRET=fixture\n', { mode: 0o600 });
+  t.onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const before = statSync(target).ctimeMs;
+  await new Promise(resolve => setTimeout(resolve, 20));
+
+  await mutateFileAtomically(target, contents => contents, { mode: 0o600 });
+
+  assert.equal(statSync(target).ctimeMs, before);
+});
+
 test('serializes overlapping mutations around an async transform barrier', async (t) => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'atomic-mutation-'));
   const target = path.join(dir, '.env');

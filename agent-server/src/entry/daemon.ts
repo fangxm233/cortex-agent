@@ -12,7 +12,8 @@
  *   { type: 'rebuild-hold', hold, phase, reason } — admission control for the last seconds before
  *   this process is replaced: while `hold` is true the app refuses to START new turns, because a
  *   turn spawned now is orphaned by the SIGTERM. Scope is deliberately narrow — the install and
- *   restart steps and a queued restart, never the build (see `rebuildHoldsTurns`). Re-sent on every
+ *   restart steps and a restart an install still owes, never the build and never a restart that
+ *   merely waits for idle (see `rebuildHoldsTurns`, `queueRestart`). Re-sent on every
  *   phase change: the app's hold expires on its own, so a daemon that dies mid-pipeline fails open
  *   instead of muting the app forever.
  *
@@ -154,7 +155,7 @@ let rebuildTimer = null;        // debounce timer for src/*.ts
 let crashRecoveryTimer = null;  // timer from crash handler's auto-restart
 let shuttingDown = false;
 let childBusy = false;          // true when app.ts is processing a request
-let pendingRestart = null;      // reason string if restart is deferred
+let pendingRestart: QueuedRestart | null = null; // restart deferred to the next idle transition
 let pendingRebuild: string | null = null; // reason string if rebuild is deferred (busy or in-flight)
 let restarting = false;         // true while restart() stop→start cycle is in progress
 let rebuilding = false;         // true while runRebuildPipeline() is running
@@ -249,15 +250,15 @@ function startChild() {
 function onChildIdle(): void {
   childBusy = false;
   const note = pendingRestart
-    ? ` (pending restart: ${pendingRestart})`
+    ? ` (pending restart: ${pendingRestart.reason})`
     : pendingRebuild
       ? ` (pending rebuild: ${pendingRebuild})`
       : '';
   log.info(`IPC ← app.ts: idle${note}`);
   if (pendingRestart) {
-    const reason = pendingRestart;
+    const queued = pendingRestart;
     pendingRestart = null;
-    restart(reason);
+    restart(queued.reason, { afterInstall: queued.holdsTurns });
   } else if (pendingRebuild) {
     const reason = pendingRebuild;
     pendingRebuild = null;
@@ -355,23 +356,15 @@ function stopChild() {
  * the stop→start, and `pendingRestart` now carries the reason to the next idle transition. Callers
  * that report progress need that distinction — a deferred restart leaves the OLD process serving.
  *
- * The child is told to hold new turns before anything else happens, including on the deferred
- * paths: a restart that is waiting for idle wants the child to drain, not to take more work.
+ * A deferred restart waits for real work rather than refusing it; only one owed after an install
+ * (`afterInstall`) holds new turns while it waits — see `queueRestart`.
  */
-async function restart(reason): Promise<'restarted' | 'deferred'> {
-  // Defer if child is busy processing a request
-  if (childBusy) {
-    log.info(`Restart deferred (app.ts is busy): ${reason}`);
-    pendingRestart = reason;
-    holdChildTurns(true, 'restart', reason);
-    return 'deferred';
-  }
-
-  // Serialize: only one stop→start cycle at a time
-  if (restarting) {
-    log.info(`Restart deferred (already restarting): ${reason}`);
-    pendingRestart = reason;
-    holdChildTurns(true, 'restart', reason);
+async function restart(reason: string, opts: { afterInstall?: boolean } = {}): Promise<'restarted' | 'deferred'> {
+  // Defer while a request is in flight; serialize so only one stop→start cycle runs at a time
+  if (childBusy || restarting) {
+    log.info(`Restart deferred (${childBusy ? 'app.ts is busy' : 'already restarting'}): ${reason}`);
+    pendingRestart = queueRestart(pendingRestart, reason, opts.afterInstall === true);
+    if (pendingRestart.holdsTurns) holdChildTurns(true, 'restart', reason);
     return 'deferred';
   }
 
@@ -391,7 +384,7 @@ async function restart(reason): Promise<'restarted' | 'deferred'> {
   // Absorb any restarts requested during the stop phase —
   // the new child loads the latest code from disk regardless
   if (pendingRestart) {
-    log.info(`Absorbed deferred restart: ${pendingRestart}`);
+    log.info(`Absorbed deferred restart: ${pendingRestart.reason}`);
     pendingRestart = null;
   }
 
@@ -501,6 +494,18 @@ function fileStamp(filePath: string): string | null {
   }
 }
 
+/** Answers whether the file changed since it last looked. Content changes move mtime or size; an
+ *  attribute-only event (a chmod) moves neither and is no change to the environment. */
+export function stampChangeDetector(filePath: string): () => boolean {
+  let observed = fileStamp(filePath);
+  return () => {
+    const next = fileStamp(filePath);
+    if (next === observed) return false;
+    observed = next;
+    return true;
+  };
+}
+
 function startEnvWatcher(envDir: string, envName: string, onChange: () => void): FSWatcher[] {
   const watcher = watch(envDir, (_event, filename) => {
     if (filename && String(filename) === envName) onChange();
@@ -513,21 +518,14 @@ function setupEnvMonitor(): WatchMonitor | null {
   const envDir = path.dirname(ENV_FILE);
   if (!existsSync(envDir)) return null;
   const envName = path.basename(ENV_FILE);
-  let observedStamp = fileStamp(ENV_FILE);
-  const handleChange = () => {
-    observedStamp = fileStamp(ENV_FILE);
-    debouncedRestart('env change (.env)');
-  };
-  const poll = () => {
-    const nextStamp = fileStamp(ENV_FILE);
-    if (nextStamp === observedStamp) return;
-    observedStamp = nextStamp;
-    debouncedRestart('env change (.env)');
+  const changed = stampChangeDetector(ENV_FILE);
+  const check = () => {
+    if (changed()) debouncedRestart('env change (.env)');
   };
   return createResilientWatchMonitor({
     label: `Environment file ${ENV_FILE}`,
-    startWatching: () => startEnvWatcher(envDir, envName, handleChange),
-    poll,
+    startWatching: () => startEnvWatcher(envDir, envName, check),
+    poll: check,
     warn: (message) => log.warn(message),
   });
 }
@@ -587,15 +585,31 @@ function holdChildTurns(hold: boolean, phase: string | null, reason: string | nu
  *  are only entered when app.ts is idle anyway, so the gate exists for the tick-level race — a
  *  message landing between the idle check and the SIGTERM.
  *
- *  A queued restart (`pendingRestart`) holds regardless of the record: the build is over, but the
- *  process a turn would run in is still going to be replaced. */
+ *  A queued restart that holds (see `queueRestart`) holds regardless of the record: the install is
+ *  over, but a turn would run on replaced files in a process that is still going to be replaced. */
 export function rebuildHoldsTurns(
   progress: Pick<RebuildProgress, 'status' | 'current'> | null,
-  queuedRestart: boolean,
+  queuedRestartHolds: boolean,
 ): boolean {
-  if (queuedRestart) return true;
+  if (queuedRestartHolds) return true;
   if (!progress || progress.status !== 'running') return false;
   return progress.current === 'install' || progress.current === 'restart';
+}
+
+/** A restart parked until the app goes idle, and whether new turns wait with it. */
+export interface QueuedRestart {
+  reason: string;
+  holdsTurns: boolean;
+}
+
+/**
+ * Park a restart for the next idle transition. It waits for real work rather than refusing it: an
+ * .env edit or a manual trigger lets new turns in until the app goes idle, because a refused turn
+ * is dropped work, not delayed work. Only a restart owed after an install holds them — the files
+ * the running app loaded are already replaced — and a later request cannot lift that hold.
+ */
+export function queueRestart(current: QueuedRestart | null, reason: string, afterInstall: boolean): QueuedRestart {
+  return { reason, holdsTurns: afterInstall || (current?.holdsTurns ?? false) };
 }
 
 /** Publish pipeline state: keep it in memory, on disk for `system.daemonStatus`, and in the child's
@@ -603,10 +617,10 @@ export function rebuildHoldsTurns(
 function setRebuildProgress(next: RebuildProgress): void {
   rebuildProgress = next;
   writeRebuildProgress(next);
-  const queuedRestart = pendingRestart !== null;
+  const queuedRestartHolds = pendingRestart?.holdsTurns ?? false;
   holdChildTurns(
-    rebuildHoldsTurns(next, queuedRestart),
-    next.current ?? (queuedRestart ? 'restart' : null),
+    rebuildHoldsTurns(next, queuedRestartHolds),
+    next.current ?? (queuedRestartHolds ? 'restart' : null),
     next.reason,
   );
 }
@@ -623,7 +637,7 @@ function rebuildDirs(): SourceRebuildOptions['dirs'] {
 /** The pipeline's last step, with the progress record closed out according to what restart() did. */
 async function restartForRebuild(reason: string): Promise<void> {
   updateRebuildProgress((progress) => startRebuildStep(progress, 'restart'));
-  const outcome = await restart(`src rebuild: ${reason}`);
+  const outcome = await restart(`src rebuild: ${reason}`, { afterInstall: true });
   updateRebuildProgress((progress) => (outcome === 'restarted'
     ? settleRebuildProgress(finishRebuildStep(progress, 'restart', 'done'), 'succeeded')
     : settleRebuildProgress(
