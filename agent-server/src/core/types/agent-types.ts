@@ -62,6 +62,8 @@ export interface AuthNoticeAction {
  *  page reload by hours. */
 export type NoticeAction =
   | { kind: 'cancel-resume' }
+  | { kind: 'quota-paused'; reason: 'hard' | 'soft' }
+  | { kind: 'delivery-uncertain'; batchId: string }
   /** The backend's Claude Code is older than the model needs; `required` is the minimum version. */
   | { kind: 'update-claude-code'; required?: string };
 
