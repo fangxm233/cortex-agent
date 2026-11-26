@@ -50,6 +50,8 @@ export interface MonitorRecord {
   readFailingSince: number | null;
   /** Set once the monitor has ended; its final wake is still owed while the record exists. */
   end: MonitorEnd | null;
+  /** Frozen batch retried before reading more stdout; absent in legacy records. */
+  handoff?: { deliveryId: string; text: string };
 }
 
 export type MonitorsData = Record<string, MonitorRecord>;

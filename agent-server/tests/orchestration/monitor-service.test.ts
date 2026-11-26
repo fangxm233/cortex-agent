@@ -203,3 +203,48 @@ describe('stopping', () => {
     expect([...h.store.values()].map((m) => m.owner.sessionId)).toEqual(['s2']);
   });
 });
+
+
+test('a failed monitor batch retries its persisted id before reading newer output', async () => {
+  await startMonitor(input, h.deps);
+  h.proc.out = 'first\n';
+  await h.tickAt(LOCAL_READ_MS);
+  const attempts: Array<{ id?: string; text: string }> = [];
+  h.deps.deliver = async (_channel, text, _tag, id) => {
+    attempts.push({ id, text });
+    throw new Error('durable handoff failed');
+  };
+  await h.tickAt(BATCH_MS);
+  expect(h.store.get('mon_0001')?.wakes).toBe(0);
+  h.proc.out += 'second\n';
+  h.deps.deliver = async (_channel, text, _tag, id) => { attempts.push({ id, text }); };
+  // A fresh dependency object sees only the persisted record, just like boot.
+  await tickMonitors({ ...h.deps, now: () => h.state.now + LOCAL_READ_MS });
+  expect(attempts[0].id).toBeTruthy();
+  expect(attempts[1]).toEqual(attempts[0]);
+  expect(h.store.get('mon_0001')?.offset).toBe(6);
+  await h.tickAt(MIN_GAP_MS);
+  await h.tickAt(BATCH_MS);
+  expect(attempts).toHaveLength(3);
+  expect(attempts[2].id).not.toBe(attempts[0].id);
+  expect(attempts[2].text).toContain('second');
+  expect(attempts[2].text).not.toContain('first');
+});
+
+test('an ended monitor is removed only after successful handoff of its stable end identity', async () => {
+  await startMonitor(input, h.deps);
+  Object.assign(h.proc, { out: 'last', exit: '0', alive: false });
+  const ids: Array<string | undefined> = [];
+  h.deps.deliver = async (_channel, _text, _tag, id) => {
+    ids.push(id);
+    expect(h.store.has('mon_0001')).toBe(true);
+    throw new Error('no adapter');
+  };
+  await h.tickAt(LOCAL_READ_MS);
+  expect(h.store.has('mon_0001')).toBe(true);
+  h.deps.deliver = async (_channel, _text, _tag, id) => { ids.push(id); };
+  await h.tickAt(LOCAL_READ_MS);
+  expect(ids[0]).toMatch(/end:exit/);
+  expect(ids[1]).toBe(ids[0]);
+  expect(h.store.size).toBe(0);
+});

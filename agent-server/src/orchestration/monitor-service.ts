@@ -31,8 +31,8 @@ const CLEANUP_TIMEOUT_MS = 15_000;
 export interface MonitorServiceDeps {
   repo: Pick<MonitorRepo, 'get' | 'list' | 'put' | 'replace' | 'remove'>;
   shell: MonitorShell;
-  /** Opens (or folds into) the owner's wake turn; throws when it was not admitted. */
-  deliver: (channel: string, text: string, tag: string) => Promise<void>;
+  /** Admission or durable quota handoff, not a model-consumption ACK. Throws on failure. */
+  deliver: (channel: string, text: string, tag: string, deliveryId?: string) => Promise<void>;
   isDeviceOnline: (device: string) => boolean;
   now: () => number;
   newId: () => string;
@@ -46,7 +46,7 @@ async function remoteBash(device: string, script: string, timeoutMs: number): Pr
 export const productionMonitorDeps: MonitorServiceDeps = {
   repo: monitorRepo,
   shell: (device, script, timeoutMs) => (device ? remoteBash(device, script, timeoutMs) : runLocalBash(script, timeoutMs)),
-  deliver: (channel, text, tag) => deliverWakeTurn(channel, text, tag, undefined, 'monitor'),
+  deliver: (channel, text, tag, deliveryId) => deliverWakeTurn(channel, text, tag, undefined, 'monitor', deliveryId),
   isDeviceOnline,
   now: () => Date.now(),
   newId: () => `mon_${randomBytes(4).toString('hex')}`,
@@ -143,24 +143,39 @@ async function readIfDue(m: MonitorRecord, deps: MonitorServiceDeps, now: number
   }
 }
 
-/** Stop the command, then deliver the final wake. A failed delivery keeps the record for a retry. */
-async function finish(m: MonitorRecord, deps: MonitorServiceDeps): Promise<void> {
+function freezeBatch(m: MonitorRecord): MonitorRecord {
+  if (m.handoff) return m;
+  const kind = m.end ? `end:${m.end.reason}` : 'output';
+  return { ...m, handoff: {
+    deliveryId: `monitor:${m.id}:wake:${m.wakes}:offset:${m.offset}:${kind}`,
+    text: m.end ? buildEndNotice(m) : buildEventNotice(m),
+  } };
+}
+
+/** Stop the command, then hand off the final wake. Failure keeps its frozen identity for retry. */
+async function finish(record: MonitorRecord, deps: MonitorServiceDeps): Promise<void> {
+  const m = freezeBatch(record);
   if (!(await deps.repo.replace(m))) return;
   await cleanup(m, deps);
-  await deps.deliver(m.owner.channel, buildEndNotice(m), m.id);
+  await deps.deliver(m.owner.channel, m.handoff!.text, m.id, m.handoff!.deliveryId);
   await deps.repo.remove(m.id);
   log.info(`${m.id} ended (${m.end?.reason})`);
 }
 
-async function wake(m: MonitorRecord, deps: MonitorServiceDeps, now: number): Promise<void> {
+async function wake(record: MonitorRecord, deps: MonitorServiceDeps, now: number): Promise<void> {
+  const m = freezeBatch(record);
   if (!(await deps.repo.replace(m))) return;
-  await deps.deliver(m.owner.channel, buildEventNotice(m), m.id);
-  await deps.repo.replace(afterWake(m, now));
+  await deps.deliver(m.owner.channel, m.handoff!.text, m.id, m.handoff!.deliveryId);
+  const next = afterWake(m, now);
+  delete next.handoff;
+  await deps.repo.replace(next);
 }
 
 /** One monitor, one tick: read, then end, wake, or just persist what the read changed. */
 export async function advanceMonitor(m: MonitorRecord, deps: MonitorServiceDeps): Promise<void> {
   const now = deps.now();
+  // Retry the persisted batch before extending its range or changing output into an end notice.
+  if (m.handoff) return m.end ? finish(m, deps) : wake(m, deps, now);
   const next = m.end ? m : applyDeadline(await readIfDue(m, deps, now), now);
   if (next.end) return finish(next, deps);
   if (!wakeDue(next, now)) {

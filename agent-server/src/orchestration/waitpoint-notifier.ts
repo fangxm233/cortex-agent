@@ -2,13 +2,14 @@ import { createLogger } from '@core/log.js';
 import { waitpointRepo, type Waitpoint } from '@store/waitpoint-repo.js';
 import { buildExpiryNotice, buildSignalNotice } from '@domain/waitpoints/notices.js';
 import { deliverToSession, type DeliverToSessionOptions, type DeliveryOrigin } from './session-gateway.js';
+import { orchestrationAdapter } from './runtime.js';
 
 const log = createLogger('waitpoint-notifier');
 
 export interface WaitpointNotifierDeps {
   repo: Pick<typeof waitpointRepo, 'get' | 'list' | 'update'>;
-  /** Resolves once the wake turn is admitted; throws when it was not, so the wake stays pending. */
-  deliver: (channel: string, text: string, tag: string) => Promise<void>;
+  /** Resolves after admission or durable quota handoff, NOT model consumption. Throws on refusal. */
+  deliver: (channel: string, text: string, tag: string, deliveryId?: string) => Promise<void>;
   now: () => number;
 }
 
@@ -24,71 +25,81 @@ export async function deliverWakeTurn(
   tag: string,
   gateway: (opts: DeliverToSessionOptions) => Promise<void> = deliverToSession,
   origin: DeliveryOrigin = 'external-signal',
+  deliveryId?: string,
 ): Promise<void> {
+  if (gateway === deliverToSession && !orchestrationAdapter()) throw new Error('no adapter; wake stays pending');
   let held = false;
-  await gateway({ channel, text, origin, tag, onRebuildHold: () => { held = true; } });
+  await gateway({ channel, text, origin, tag, deliveryId, onRebuildHold: () => { held = true; } });
   if (held) throw new Error('refused by a supervisor rebuild; retrying once it is over');
 }
 
 export const productionNotifierDeps: WaitpointNotifierDeps = {
   repo: waitpointRepo,
-  deliver: (channel, text, tag) => deliverWakeTurn(channel, text, tag),
+  deliver: (channel, text, tag, deliveryId) => deliverWakeTurn(channel, text, tag, undefined, undefined, deliveryId),
   now: () => Date.now(),
 };
 
 /** Coalesce timers, keyed by waitpoint id. In-memory only — a lost timer is recovered by the sweep. */
 const pendingTimers = new Map<string, NodeJS.Timeout>();
 
-/**
- * Deliver one waitpoint's pending wake, if it still has one.
- *
- * Clears `delivery.pending` *before* sending: a duplicate wake is a wasted turn, while a dropped
- * one is a silently lost notification, so the bit is restored on failure and the sweep retries.
- */
-async function deliverOne(id: string, deps: WaitpointNotifierDeps): Promise<boolean> {
-  const claimed = await deps.repo.update<Waitpoint | null>(id, (wp) => {
-    if (!wp.delivery.pending || wp.delivery.inFlight) return { next: wp, result: null };
-    wp.delivery.pending = false;
-    wp.delivery.inFlight = true;
-    wp.delivery.attempts += 1;
-    wp.delivery.lastAt = deps.now();
-    return { next: wp, result: wp };
-  });
-  const wp = claimed ?? null;
-  if (!wp) return false;
+type WakeHandoff = NonNullable<Waitpoint['delivery']['handoff']>;
 
-  const now = deps.now();
-  // Signals are append-only, so the ones this notice reports are exactly the first `reported`.
-  const reported = wp.signals.length;
+function freezeWake(wp: Waitpoint, now: number): WakeHandoff {
   const fresh = wp.signals.filter((s) => !s.deliveredAt);
-  const text = wp.state === 'expired'
-    ? buildExpiryNotice(wp, now, fresh)
-    : buildSignalNotice(wp, {
-      signals: fresh.length > 0 ? fresh : wp.signals.slice(-1),
-      now,
-      heldByCap: wp.delivery.heldByCap === true,
-    });
+  const start = wp.signals.findIndex((s) => !s.deliveredAt);
+  const expired = wp.state === 'expired';
+  const kind = expired ? `expiry:${wp.expiresAt}` : `signals:${Math.max(0, start)}-${wp.signals.length}`;
+  const text = expired ? buildExpiryNotice(wp, now, fresh) : buildSignalNotice(wp, {
+    signals: fresh.length > 0 ? fresh : wp.signals.slice(-1), now, heldByCap: wp.delivery.heldByCap === true,
+  });
+  return { deliveryId: `waitpoint:${wp.id}:${kind}:fires:${wp.fires}`,
+    text, signalEnd: wp.signals.length, fires: wp.fires, expired };
+}
 
+/** Advance only the frozen source range; a fire/expiry arriving during the await is still owed. */
+async function confirmWake(id: string, handoff: WakeHandoff, deps: WaitpointNotifierDeps): Promise<void> {
+  await deps.repo.update(id, (current) => {
+    for (const signal of current.signals.slice(0, handoff.signalEnd)) signal.deliveredAt ??= deps.now();
+    current.delivery.pending = current.state !== 'cancelled'
+      && (current.fires > handoff.fires || (current.state === 'expired' && !handoff.expired));
+    current.delivery.inFlight = false;
+    current.delivery.lastError = null;
+    if (!current.delivery.pending) current.delivery.heldByCap = false;
+    delete current.delivery.handoff;
+    return { next: current, result: undefined };
+  });
+}
+
+async function retainWake(id: string, error: unknown, deps: WaitpointNotifierDeps): Promise<void> {
+  const message = (error as Error).message;
+  await deps.repo.update(id, (current) => {
+    current.delivery.pending = current.state !== 'cancelled';
+    current.delivery.inFlight = false;
+    current.delivery.lastError = message;
+    return { next: current, result: undefined };
+  });
+  log.error(`deliver ${id} failed, will retry: ${message}`);
+}
+
+/** Keep pending and the frozen identity on disk until the gateway accepts responsibility. */
+async function deliverOne(id: string, deps: WaitpointNotifierDeps): Promise<boolean> {
+  const wp = await deps.repo.update<Waitpoint | null>(id, (current) => {
+    if (!current.delivery.pending || current.delivery.inFlight) return { next: current, result: null };
+    current.delivery.handoff ??= freezeWake(current, deps.now());
+    current.delivery.inFlight = true;
+    current.delivery.attempts += 1;
+    current.delivery.lastAt = deps.now();
+    return { next: current, result: current };
+  });
+  if (!wp) return false;
+  const handoff = wp.delivery.handoff!;
   try {
-    await deps.deliver(wp.owner.channel, text, wp.id);
-    await deps.repo.update(id, (current) => {
-      for (const signal of current.signals.slice(0, reported)) signal.deliveredAt = signal.deliveredAt ?? now;
-      current.delivery.inFlight = false;
-      current.delivery.lastError = null;
-      current.delivery.heldByCap = false;
-      return { next: current, result: undefined };
-    });
-    log.info(`delivered ${wp.id} to ${wp.owner.channel}`);
+    await deps.deliver(wp.owner.channel, handoff.text, wp.id, handoff.deliveryId);
+    await confirmWake(id, handoff, deps);
+    log.info(`handed off ${wp.id} to ${wp.owner.channel}`);
     return true;
   } catch (error) {
-    const message = (error as Error).message;
-    await deps.repo.update(id, (current) => {
-      current.delivery.pending = true;
-      current.delivery.inFlight = false;
-      current.delivery.lastError = message;
-      return { next: current, result: undefined };
-    });
-    log.error(`deliver ${wp.id} failed, will retry: ${message}`);
+    await retainWake(id, error, deps);
     return false;
   }
 }
