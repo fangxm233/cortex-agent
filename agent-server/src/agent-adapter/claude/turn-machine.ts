@@ -6,7 +6,7 @@ import { createLogger } from '@core/log.js';
 import { getSettings } from '@core/settings.js';
 import { handleAssistantBlocks } from './assistant-blocks.js';
 import type {
-  AgentCompactUsage, BackgroundTurnSink, InjectionAckSink, RateLimitObservation, RateLimitOrigin,
+  AgentCompactUsage, BackgroundTurnSink, InjectionAckSink, InputConsumedSink, RateLimitObservation, RateLimitOrigin,
   UserMessage,
 } from '../types.js';
 import type { AgentResult, ContextUsage, ReportedAccountingSnapshot, ToolResultImage } from '@core/types/agent-types.js';
@@ -99,6 +99,7 @@ export interface PendingTurn {
   /** Set by the prompt's `--replay-user-messages` echo: the CLI has read this turn's prompt, so
    *  every result from here on is this turn's, whatever its origin. */
   promptConsumed?: boolean;
+  onInputConsumed?: InputConsumedSink;
 }
 
 /** The two subagent line shapes §17 G4-SA6 admits. A replay echo is the CLI's delivery ack for an
@@ -262,7 +263,8 @@ export class ClaudeTurnMachine {
   registerTurn(resolve: any, reject: any, streams: TurnStreams, options: any): void {
     clearActivePlanFile(this.host.sessionId);
     this.displaceOpenTurn();
-    this.currentTurn = { resolve, reject, ...freshTurnState(streams), ...foregroundCallbacks(options) };
+    this.currentTurn = { resolve, reject, ...freshTurnState(streams),
+      ...foregroundCallbacks(options), onInputConsumed: options.onInputConsumed };
   }
 
   /**
@@ -337,12 +339,8 @@ export class ClaudeTurnMachine {
     return true;
   }
 
-  /**
-   * Handle a `--replay-user-messages` echo. The CLI echoes EVERY user message, so most echoes are
-   * the turn's own opening prompt and must be ignored; only an echo matching the head of the
-   * pending-injection queue, alone or joined with the injections after it, is a delivery ack.
-   * Nothing else in the system reads these events.
-   */
+  /** Replay echoes receipt the opening input, or deliver the head of the pending-injection queue
+   *  (alone or joined with later injections). These acknowledgements remain separate. */
   private handleReplayEcho(data: any): void {
     const text = extractReplayText(data);
     if (text === null) return; // a tool_result carrier
@@ -356,12 +354,17 @@ export class ClaudeTurnMachine {
     for (const injection of delivered) this.ackDelivered(injection.text, foldedIntoTurn, data.uuid);
   }
 
-  /** An echo that is not an injection is the open turn's own prompt being read — unless it is a
-   *  background notification the CLI folded into the loop, which says nothing about the prompt.
-   *  Older CLIs echo those without `origin` (2026-08-21 logs), hence the text check. */
+  /** Non-injection echoes receipt the open turn, except task notifications. Older CLIs omit
+   *  notifications' `origin` (2026-08-21 logs), hence the text check. */
   private notePromptEcho(data: any, text: string): void {
     const notification = data.origin?.kind === 'task-notification' || text.startsWith('<task-notification>');
-    if (this.currentTurn && !notification) this.currentTurn.promptConsumed = true;
+    const openingTurn = this.currentTurn;
+    if (!openingTurn || notification || openingTurn.promptConsumed) return;
+    openingTurn.promptConsumed = true;
+    if (!openingTurn.spontaneous) openingTurn.onInputConsumed?.({
+      type: 'input_consumed', backendSessionId: this.host.sessionId,
+      ...(typeof data.uuid === 'string' && data.uuid ? { position: { before: data.uuid } } : {}),
+    });
   }
 
   /** `uuid` is the echo's: the id of the transcript entry the message was written as. */

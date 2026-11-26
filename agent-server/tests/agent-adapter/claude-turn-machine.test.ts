@@ -91,6 +91,29 @@ const notificationEcho = (id: string) => line({
   message: { role: 'user', content: `<task-notification>\n<task-id>${id}</task-id>\n</task-notification>` },
 });
 
+test('each foreground turn receipts its first prompt echo, not tool results or injections', async () => {
+  const { machine } = makeMachine();
+  const receipts: unknown[] = [];
+  const delivered: unknown[] = [];
+  machine.setInjectionAckSink({ onDelivered: (message) => delivered.push(message) });
+  for (let index = 0; index < 2; index++) {
+    const turn = startTurn(machine, { onInputConsumed: (event: unknown) => receipts.push(event) });
+    machine.handleLine(line({ type: 'user', message: { content: [{ type: 'tool_result', content: 'ok' }] } }));
+    machine.handleLine(notificationEcho('bg1'));
+    assert.equal(receipts.length, index);
+    assert.equal(machine.injectUserMessage({ text: 'injected' }), true);
+    machine.handleLine(replay('injected'));
+    assert.equal(receipts.length, index);
+    machine.handleLine(replay('hello'));
+    machine.handleLine(replay('hello'));
+    assert.equal(receipts.length, index + 1);
+    machine.handleLine(result());
+    await turn.promise;
+  }
+  assert.deepEqual(receipts, Array(2).fill({ type: 'input_consumed', backendSessionId: 'sess-0001' }));
+  assert.equal(delivered.length, 2);
+});
+
 // --- turn start / end ---
 
 test('a result line settles the open turn with its output and hands the idle timers back', async () => {

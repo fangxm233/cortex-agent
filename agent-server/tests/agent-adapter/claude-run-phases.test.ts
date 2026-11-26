@@ -27,6 +27,7 @@ test('claude run (a): a background task outliving the turn is delivered by a con
     'engine_started',
     'tool_use',
     'turn_progress',
+    'input_consumed',
     'cost_record',
     'foreground_result',
     'phase',

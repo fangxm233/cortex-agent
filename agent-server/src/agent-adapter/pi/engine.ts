@@ -4,7 +4,7 @@ import { deferredResult, EngineInjections } from '../engine-injections.js';
 import type { EngineRunOptions } from '../types.js';
 import { RunEventQueue, toRunEvent, type RunEvent } from '../run-events.js';
 import type {
-  AgentCompactResult, Backend, EngineRun, EngineSession, UserMessage,
+  AgentCompactResult, Backend, EngineRun, EngineSession, InputConsumedSink, UserMessage,
 } from '../types.js';
 import { turnStreamIterable, type PISession } from './pi-session.js';
 import { sessionIdentity, type PiSessionRequest } from './session-options.js';
@@ -61,7 +61,7 @@ export class PIEngineSession implements EngineSession {
     const queue = new RunEventQueue();
     // The ack sink is session-scoped; PI serves one turn at a time, so the live run owns it.
     const injections = this.injections.beginRun(queue);
-    const result = this.sendTurn(prompt);
+    const result = this.sendTurn(prompt, (event) => queue.push(event));
     // The caller observes rejection through `EngineRun.result`; this only prevents an unhandled
     // rejection when a consumer reads `events` without awaiting `result`.
     result.catch(() => undefined);
@@ -146,9 +146,9 @@ export class PIEngineSession implements EngineSession {
   /** The promise shape `PISession.beginTurn` hands out: resolve on the turn's result, reject on
    *  its error. A fresh/reused `PISession` serves
    *  its own transcript (`currentSessionId === sessionId`), so no resume switch is needed here. */
-  private sendTurn(message: UserMessage): Promise<AgentResult> {
+  private sendTurn(message: UserMessage, onInputConsumed: InputConsumedSink): Promise<AgentResult> {
     return new Promise<AgentResult>((resolve, reject) => {
-      this.session.beginTurn(resolve, reject);
+      this.session.beginTurn(resolve, reject, onInputConsumed);
       this.session.sendTurn(this.session.sessionId, this.turnPath(), message)
         .catch((error) => this.session.beginTurnReject(errorValue(error)));
     });

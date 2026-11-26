@@ -107,6 +107,9 @@ export function resolveMcpComposition(explicit: McpComposition | undefined): Mcp
   return explicit ?? 'direct';
 }
 
+/** Per-turn adapter port for the opening-input receipt, separate from injection acknowledgements. */
+export type InputConsumedSink = (event: Extract<RunEvent, { type: 'input_consumed' }>) => void;
+
 export interface UserMessage {
   text: string;
   attachments?: { mimeType: string; path: string; name?: string }[];

@@ -8,7 +8,7 @@ import type { CodexQuotaReading } from '@core/codex-quota.js';
 import type { PiSubagentBridge } from './subagent-bridge.js';
 import type { OpenBundledMcpServer } from './mcp-bridge.js';
 import type {
-  AgentCompactResult, AgentCompactUsage, InjectionAckSink, UserMessage,
+  AgentCompactResult, AgentCompactUsage, InjectionAckSink, InputConsumedSink, UserMessage,
 } from '../types.js';
 import type { NormalizedEvent } from '../normalize/event-types.js';
 import {
@@ -387,8 +387,20 @@ export class PISession {
     else if (event.type === 'agent_settled') this.loopState = 'idle';
     if (event.type !== 'message_start' || !isUserStart(event['message'])) return;
     const turn = this.pendingTurn;
-    if (turn && !turn.openingUserSeen) turn.openingUserSeen = true;
-    else if (turn) this.steering.consumeNext(this.leafPosition());
+    if (!turn?.promptDispatched) return;
+    if (!turn.openingUserSeen) this.noteOpeningInput(turn);
+    else this.steering.consumeNext(this.leafPosition());
+  }
+
+  /** The first live user message belongs to this turn, never the session's existing history. */
+  private noteOpeningInput(openingTurn: PendingPiTurn): void {
+    openingTurn.openingUserSeen = true;
+    const position = this.leafPosition();
+    openingTurn.onInputConsumed?.({
+      type: 'input_consumed',
+      ...(this.currentSessionId ? { backendSessionId: this.currentSessionId } : {}),
+      ...(position ? { position } : {}),
+    });
   }
 
   /** A steering message starting now lands right after the transcript's current leaf: PI persists a
@@ -645,6 +657,7 @@ export class PISession {
   beginTurn(
     resolve: (r: AgentResult) => void,
     reject: (e: Error) => void,
+    onInputConsumed?: InputConsumedSink,
   ): void {
     this.beginTurnReject(new Error('PISession.beginTurn: superseded by a newer send()'));
     // Turn-scoped counter on a session-scoped parser state: without this reset a pooled session's
@@ -658,6 +671,7 @@ export class PISession {
       totalCostUsd: null,
       promptDispatched: false,
       openingUserSeen: false,
+      onInputConsumed,
       deferredCompletion: false,
       lastAssistantText: null,
     };

@@ -146,6 +146,42 @@ test('Claude open().run() yields the phased RunEvent stream plus a terminal phas
   await engine.close();
 });
 
+const openingEcho = (uuid?: string) => ({
+  type: 'user', isReplay: true, uuid, message: { role: 'user', content: 'opening' },
+});
+
+async function receiptCheckpoint(events: RunEvent[], expected: RunEvent[]) {
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.deepEqual(events.filter((event) => event.type === 'input_consumed'), expected);
+}
+
+test.each([undefined, 'opening-entry'])('Claude receipts follow acceptance once, with position %s', async (uuid) => {
+  const children: any[] = [];
+  const engine = new ClaudeAdapter().open(specFor('opening-receipt', [], children));
+  const run = engine.run({ text: 'opening' }, { awaitBackground: 'none' });
+  const events: RunEvent[] = [];
+  const drained = (async () => { for await (const event of run.events) events.push(event); })();
+  await receiptCheckpoint(events, []);
+  children[0].emitLines([{ type: 'user', isReplay: true, origin: { kind: 'task-notification' },
+    message: { content: '<task-notification>done</task-notification>' } }]);
+  await receiptCheckpoint(events, []);
+  children[0].emitLines([openingEcho(uuid), openingEcho(uuid)]);
+  const expected: RunEvent[] = [{ type: 'input_consumed', backendSessionId: 'engine-equiv',
+    ...(uuid ? { position: { before: uuid } } : {}) }];
+  await receiptCheckpoint(events, expected);
+  const injected = engine.steer({ text: 'follow up' }, 'receipt-injection');
+  assert.equal(injected.accepted, true);
+  children[0].emitLines([{ ...openingEcho('injected-entry'), message: { content: 'follow up' } }, ...TURN_SCRIPT]);
+  await run.result;
+  await drained;
+  await receiptCheckpoint(events, expected);
+  assert.deepEqual(events.filter((event) => event.type === 'injection_delivered'), [{
+    type: 'injection_delivered', injectionId: 'receipt-injection', foldedIntoTurn: true,
+    position: { before: 'injected-entry' },
+  }]);
+  await engine.close();
+});
+
 // --- (2) Failure and cancellation paths ---------------------------------------------------------
 
 test('Claude run(): a failing turn rejects and reports error then phase', async () => {
