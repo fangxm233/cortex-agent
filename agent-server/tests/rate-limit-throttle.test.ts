@@ -983,3 +983,24 @@ test('a fresh reading never activates a throttle or lifts an outage', async (t) 
   assert.equal(mod.isProviderRateLimited('openai-codex'), true);
   assert.equal(mod.isProviderRateLimited('provider-b'), false);
 });
+
+
+test('hard quota rejection precedes missing reset and disabled soft policy guards', async (t) => {
+  const quota = await import('../src/domain/costs/quota-admission.js');
+  t.onTestFinished(() => quota.disposeQuotaAdmission());
+  const mod = await freshModuleWithCleanup(t);
+  await updateSettings({ providerRateLimits: { anthropic: { enabled: false } } });
+  let blocks: import('../src/domain/costs/quota-admission.js').HardQuotaBlock[] = [];
+  await quota.initQuotaAdmission({ persistence: {
+    load: async () => blocks, save: async (next) => { blocks = next; },
+  }, loadUsage: async () => [] });
+  await mod.initRateLimitThrottle(makeAdapterStub(), makePersistenceStub());
+  await mod.handleRateLimitEvent({ status: 'rejected', rateLimitType: 'seven_day' }, {
+    provider: 'anthropic', displayName: 'Anthropic', mode: 'work',
+  });
+  const selection = { backend: 'claude' as const, provider: null, connection: 'work', model: 'sonnet', thinking: null };
+  assert.equal(quota.quotaPauseFor(selection, 'maintenance')?.kind, 'hard');
+  await mod.clearThrottle('anthropic::work');
+  assert.equal(quota.quotaPauseFor(selection, 'human')?.kind, 'hard');
+  assert.equal(blocks[0].windows[0].resetsAt, null);
+});

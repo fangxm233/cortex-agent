@@ -1,6 +1,7 @@
 import { AsyncMutex } from '@core/async-mutex.js';
 import { providerStateRepo } from '@store/provider-state-repo.js';
 import { usageWindowHistory } from './usage-window-history.js';
+import { observeQuotaUsage } from './quota-admission.js';
 
 export type UsageFreshness = 'live' | 'stale' | 'never' | 'unsupported';
 
@@ -141,6 +142,8 @@ export class UsageStore {
   constructor(
     private readonly persistence: UsagePersistence = defaultPersistence,
     private readonly observer?: UsageObserver,
+    /** Admission only sees accepted, durably saved snapshots, unlike best-effort history. */
+    private readonly persistedObserver?: UsageObserver,
   ) {}
 
   async list(): Promise<ProviderUsage[]> {
@@ -165,7 +168,9 @@ export class UsageStore {
       if (existingIndex !== -1 && !canReplace(records[existingIndex], record)) return;
       if (existingIndex === -1) records.push(record);
       else records[existingIndex] = withStoredResetCredits(records[existingIndex], record);
-      await this.persistence.save(canonicalRecords(records));
+      const accepted = canonicalRecords(records);
+      await this.persistence.save(accepted);
+      this.persistedObserver?.observe(accepted);
     });
   }
 
@@ -187,9 +192,11 @@ export class UsageStore {
         if (!existing || canReplace(existing, record)) return record;
         return { ...record, windows: existing.windows.map((w) => ({ ...w })), observedAt: existing.observedAt, freshness: existing.freshness };
       });
-      await this.persistence.save(canonicalRecords(merged));
+      const accepted = canonicalRecords(merged);
+      await this.persistence.save(accepted);
+      this.persistedObserver?.observe(accepted);
     });
   }
 }
 
-export const usageStore = new UsageStore(defaultPersistence, usageWindowHistory);
+export const usageStore = new UsageStore(defaultPersistence, usageWindowHistory, { observe: observeQuotaUsage });

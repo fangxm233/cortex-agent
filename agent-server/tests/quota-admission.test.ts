@@ -1,0 +1,203 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { rmSync } from 'node:fs';
+import path from 'node:path';
+import { CONFIG_DIR } from '../src/core/paths.js';
+import { resetSettingsForTests, updateSettings } from '../src/core/settings.js';
+import type { EngineSelection } from '../src/domain/agents/engine-selection.js';
+import type { ProviderUsage } from '../src/domain/costs/usage-store.js';
+import {
+  disposeQuotaAdmission, flushQuotaAdmission, initQuotaAdmission, observeQuotaUsage,
+  quotaPauseFor, recordQuotaRejection, type HardQuotaBlock,
+} from '../src/domain/costs/quota-admission.js';
+
+const NOW = 1_800_000_000_000;
+const selection: EngineSelection = {
+  backend: 'claude', provider: null, connection: 'work', model: 'claude-sonnet-4-5', thinking: null,
+};
+let saved: HardQuotaBlock[];
+const pause = (purpose: 'human' | 'automatic' | 'maintenance' = 'automatic', ref = selection) => quotaPauseFor(ref, purpose);
+const origin = { provider: 'anthropic', displayName: 'Anthropic', mode: 'work' };
+
+function usage(overrides: Partial<ProviderUsage> = {}): ProviderUsage {
+  return {
+    provider: 'anthropic', route: 'work', billing: 'subscription', displayName: 'Anthropic', modes: ['work'],
+    observedAt: NOW / 1000, freshness: 'live',
+    windows: [{ type: 'five_hour', utilization: 0.91, resetsAt: NOW / 1000 + 300 }], ...overrides,
+  };
+}
+
+async function boot(records: ProviderUsage[] = [], options: Parameters<typeof initQuotaAdmission>[0] = {}) {
+  await initQuotaAdmission({
+    persistence: { load: async () => saved, save: async (next) => { saved = structuredClone(next); } },
+    loadUsage: async () => records, ...options,
+  });
+}
+
+async function reject(type = 'five_hour', resetsAt?: number, extra = {}) {
+  await recordQuotaRejection({ status: 'rejected', rateLimitType: type, resetsAt, ...extra }, origin);
+}
+
+beforeEach(async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+  saved = [];
+  await boot();
+});
+afterEach(() => {
+  disposeQuotaAdmission();
+  resetSettingsForTests();
+  rmSync(path.join(CONFIG_DIR, 'settings.json'), { force: true });
+  vi.useRealTimers();
+});
+
+test('fresh account usage soft-pauses automatic work without a CLI warning', () => {
+  observeQuotaUsage([usage()]);
+  expect(pause()).toMatchObject({ kind: 'soft', provider: 'anthropic', route: 'work' });
+  expect(pause('human')).toBeNull();
+  expect(pause('maintenance')).toBeNull();
+  expect(pause('automatic', { ...selection, connection: 'other' })).toBeNull();
+});
+
+test('account overrides use existing thresholds and stale or metered rows do not soft-pause', async () => {
+  await updateSettings({ providerRateLimits: { anthropic: { accounts: {
+    work: { windows: [{ type: 'five_hour', enabled: true, threshold: 0.95 }] },
+  } } } });
+  observeQuotaUsage([usage()]);
+  expect(pause()).toBeNull();
+  observeQuotaUsage([usage({ windows: [{ type: 'five_hour', utilization: 0.95, resetsAt: null }] })]);
+  expect(pause()?.kind).toBe('soft');
+  observeQuotaUsage([usage({ freshness: 'stale' })]);
+  expect(pause()).toBeNull();
+  observeQuotaUsage([usage({ billing: 'api' })]);
+  expect(pause()).toBeNull();
+});
+
+test('model-scoped windows only pause matching models', async () => {
+  await reject('model_scoped', undefined, { rateLimitLabel: 'Sonnet' });
+  expect(pause('human')?.kind).toBe('hard');
+  expect(pause('automatic', { ...selection, model: 'claude-opus-4-5' })).toBeNull();
+  observeQuotaUsage([usage({ windows: [{ type: 'model_scoped', label: 'Opus', utilization: 0.95, resetsAt: null }] })]);
+  expect(pause('automatic', { ...selection, model: 'claude-opus-4-5' })?.kind).toBe('soft');
+});
+
+test('PI default login and explicit account routes are distinct', async () => {
+  const ref: EngineSelection = { ...selection, backend: 'pi', provider: 'openai-codex', connection: null, model: 'gpt-5' };
+  observeQuotaUsage([usage({ provider: 'openai-codex', route: undefined })]);
+  expect(pause('automatic', ref)?.route).toBe('openai-codex');
+  expect(pause('automatic', { ...ref, connection: 'work' })).toBeNull();
+  await recordQuotaRejection({ status: 'rejected', rateLimitType: 'codex_primary' }, 'openai-codex');
+  expect(pause('maintenance', ref)?.kind).toBe('hard');
+});
+
+test('disabled soft policy never bypasses a confirmed unknown-reset rejection', async () => {
+  await updateSettings({ providerRateLimits: { anthropic: { enabled: false } } });
+  await reject();
+  for (const purpose of ['human', 'automatic', 'maintenance'] as const) {
+    expect(pause(purpose)).toMatchObject({ kind: 'hard', windows: [{ type: 'five_hour', resetsAt: null }] });
+  }
+  await vi.advanceTimersByTimeAsync(30 * 24 * 3600 * 1000);
+  expect(pause('human')?.kind).toBe('hard');
+});
+
+test.each(['rpm', 'requests', 'outage', '429', '529', 'auth', 'network'])('generic %s is not a hard quota rejection', async (type) => {
+  await reject(type);
+  expect(pause('human')).toBeNull();
+});
+
+test('warnings are not confirmed rejections', async () => {
+  await recordQuotaRejection({ status: 'allowed_warning', rateLimitType: 'seven_day', utilization: 1 }, origin);
+  expect(pause('human')).toBeNull();
+});
+
+test('known resets release independently and notify without clearing the weekly window', async () => {
+  const changed = vi.fn();
+  await boot([], { onChange: changed });
+  await reject('five_hour', NOW / 1000 + 10);
+  await reject('seven_day', NOW / 1000 + 100);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(pause('human')?.windows.map((w) => w.type)).toEqual(['seven_day']);
+  expect(saved[0].windows.map((w) => w.type)).toEqual(['seven_day']);
+  expect(changed).toHaveBeenCalledTimes(3);
+  await vi.advanceTimersByTimeAsync(90_000);
+  expect(pause('human')).toBeNull();
+});
+
+test('only a newer live matching recovery reading can release an unknown-reset latch', async () => {
+  await reject();
+  for (const row of [usage(), usage({ observedAt: NOW / 1000 - 1 }), usage({ freshness: 'stale', observedAt: NOW / 1000 + 1 }), usage({ route: 'other', observedAt: NOW / 1000 + 1 })]) {
+    observeQuotaUsage([row]);
+    await flushQuotaAdmission();
+    expect(pause('human')?.kind).toBe('hard');
+  }
+  observeQuotaUsage([usage({ observedAt: NOW / 1000 + 2, windows: [{ type: 'seven_day', utilization: 0, resetsAt: null }] })]);
+  await flushQuotaAdmission();
+  expect(pause('human')?.kind).toBe('hard');
+  observeQuotaUsage([usage({ observedAt: NOW / 1000 + 3 })]);
+  await flushQuotaAdmission();
+  expect(pause('human')).toBeNull();
+  expect(pause()?.kind).toBe('soft');
+});
+
+test.each([null, -1, NaN, 1])('invalid or exhausted utilization %s cannot release a hard latch', async (utilization) => {
+  await reject();
+  observeQuotaUsage([usage({ observedAt: NOW / 1000 + 1, windows: [{ type: 'five_hour', utilization, resetsAt: null }] })]);
+  await flushQuotaAdmission();
+  expect(pause('human')?.kind).toBe('hard');
+});
+
+test('source timestamps accept seconds and milliseconds and late rejections do not undo recovery', async () => {
+  await reject('five_hour', undefined, { observedAt: NOW / 1000 - 2 });
+  observeQuotaUsage([usage({ observedAt: NOW - 1_000 })]);
+  await flushQuotaAdmission();
+  expect(pause('human')).toBeNull();
+  await reject('five_hour', undefined, { observedAt: NOW / 1000 - 2 });
+  expect(pause('human')).toBeNull();
+});
+
+test('init hydrates hard latches and latest usage snapshots', async () => {
+  await reject('seven_day');
+  disposeQuotaAdmission();
+  await boot([usage()]);
+  expect(pause('human')?.kind).toBe('hard');
+  observeQuotaUsage([usage({ observedAt: NOW / 1000 + 1, windows: [{ type: 'seven_day', utilization: 0.2, resetsAt: null }] })]);
+  await flushQuotaAdmission();
+  expect(pause('human')).toBeNull();
+  disposeQuotaAdmission();
+  await boot([usage()]);
+  expect(pause()?.kind).toBe('soft');
+});
+
+test('persistence failure never publishes a rejection', async () => {
+  await boot([], { persistence: { load: async () => [], save: async () => { throw new Error('disk unavailable'); } } });
+  await expect(reject()).rejects.toThrow('disk unavailable');
+  expect(pause('human')).toBeNull();
+});
+
+test('recovery is persistence-before-publish, and a disposed generation cannot publish pending writes', async () => {
+  let finish!: () => void;
+  let entered!: () => void;
+  const started = new Promise<void>((resolve) => { entered = resolve; });
+  const write = new Promise<void>((resolve) => { finish = resolve; });
+  await boot([], { persistence: { load: async () => [], save: async () => { entered(); await write; } } });
+  const pending = reject();
+  await started;
+  expect(pause('human')).toBeNull();
+  disposeQuotaAdmission();
+  finish();
+  await pending;
+  await boot();
+  expect(pause('human')).toBeNull();
+});
+
+test('recovery persistence failure retains the hard latch', async () => {
+  let fail = false;
+  await boot([], { persistence: { load: async () => [], save: async (next) => {
+    if (fail) throw new Error('disk unavailable');
+    saved = next;
+  } } });
+  await reject();
+  fail = true;
+  observeQuotaUsage([usage({ observedAt: NOW / 1000 + 1 })]);
+  await flushQuotaAdmission();
+  expect(pause('human')?.kind).toBe('hard');
+});

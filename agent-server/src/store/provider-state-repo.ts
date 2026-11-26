@@ -6,6 +6,7 @@ import { DATA_DIR, STORE_DIR } from '@core/paths.js';
 import type { RateLimitThrottleState } from '@domain/costs/rate-limit-throttle.js';
 import type { ResumeEntry } from '@domain/costs/resume-registry.js';
 import type { ProviderUsage } from '@domain/costs/usage-store.js';
+import type { HardQuotaBlock } from '@domain/costs/quota-admission.js';
 
 export const PROVIDER_STATE_FILE = path.join(STORE_DIR, 'provider-state.json');
 
@@ -13,6 +14,8 @@ export interface ProviderStateData {
   rateLimitThrottle: RateLimitThrottleState | null;
   resumeQueue: ResumeEntry[];
   providerUsage: ProviderUsage[];
+  /** Confirmed quota rejections, independent of manually clearable soft throttles. */
+  hardQuotaBlocks?: HardQuotaBlock[];
   /** Epoch seconds each provider's subscription was last signed out through Cortex. */
   subscriptionSignOuts?: Record<string, number>;
 }
@@ -134,6 +137,17 @@ export class ProviderStateRepo {
 
   async getProviderUsage(): Promise<ProviderUsage[]> {
     return (await this.repo.read()).providerUsage ?? [];
+  }
+
+  async getHardQuotaBlocks(): Promise<HardQuotaBlock[]> {
+    return (await this.repo.read()).hardQuotaBlocks ?? [];
+  }
+
+  async setHardQuotaBlocks(blocks: HardQuotaBlock[]): Promise<void> {
+    await this.repo.mutate((data) => ({
+      next: { ...data, hardQuotaBlocks: blocks },
+      result: undefined,
+    }));
   }
 
   async getSubscriptionSignOuts(): Promise<Record<string, number>> {
