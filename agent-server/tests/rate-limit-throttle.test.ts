@@ -1004,3 +1004,25 @@ test('hard quota rejection precedes missing reset and disabled soft policy guard
   assert.equal(quota.quotaPauseFor(selection, 'human')?.kind, 'hard');
   assert.equal(blocks[0].windows[0].resetsAt, null);
 });
+
+
+test('persisting a real manual soft clear leaves the hard latch intact after restart', async (t) => {
+  const quota = await import('../src/domain/costs/quota-admission.js');
+  t.onTestFinished(() => quota.disposeQuotaAdmission());
+  const mod = await freshModuleWithCleanup(t);
+  let blocks: import('../src/domain/costs/quota-admission.js').HardQuotaBlock[] = [];
+  const persistence = { load: async () => blocks, save: async (next: typeof blocks) => { blocks = next; } };
+  await quota.initQuotaAdmission({ persistence, loadUsage: async () => [] });
+  const soft = makePersistenceStub();
+  await mod.initRateLimitThrottle(makeAdapterStub(), soft);
+  await mod.handleRateLimitEvent({ status: 'rejected', rateLimitType: 'five_hour', resetsAt: Date.now() / 1000 + 300 }, {
+    provider: 'anthropic', displayName: 'Anthropic', mode: 'work',
+  });
+  assert.equal(mod.isProviderModeRateLimited('anthropic', 'work'), true);
+  await mod.clearThrottle('anthropic::work');
+  assert.equal(soft.getSaved(), null);
+  quota.disposeQuotaAdmission();
+  await quota.initQuotaAdmission({ persistence, loadUsage: async () => [] });
+  const selection = { backend: 'claude' as const, provider: null, connection: 'work', model: 'sonnet', thinking: null };
+  assert.equal(quota.quotaPauseFor(selection, 'human')?.kind, 'hard');
+});

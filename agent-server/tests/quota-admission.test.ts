@@ -201,3 +201,88 @@ test('recovery persistence failure retains the hard latch', async () => {
   await flushQuotaAdmission();
   expect(pause('human')?.kind).toBe('hard');
 });
+
+
+test('late rejection events whose known reset already passed do not create a permanent latch', async () => {
+  await reject('five_hour', NOW / 1000 - 1, { observedAt: NOW / 1000 - 10 });
+  await vi.advanceTimersByTimeAsync(1);
+  expect(pause('human')).toBeNull();
+  expect(saved).toEqual([]);
+});
+
+test('a failed known-reset expiry retries without releasing other windows', async () => {
+  let fail = false;
+  await boot([], { persistence: { load: async () => [], save: async (next) => {
+    if (fail) throw new Error('disk unavailable');
+    saved = structuredClone(next);
+  } } });
+  await reject('five_hour', NOW / 1000 + 1);
+  await reject('seven_day');
+  fail = true;
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(pause('human')?.windows).toHaveLength(2);
+  fail = false;
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(pause('human')?.windows.map((w) => w.type)).toEqual(['seven_day']);
+});
+
+test('hard recovery remains invisible until its durable write completes', async () => {
+  let finish!: () => void;
+  let entered!: () => void;
+  const started = new Promise<void>((resolve) => { entered = resolve; });
+  let delay = false;
+  await boot([], { persistence: { load: async () => [], save: async (next) => {
+    if (delay) { entered(); await new Promise<void>((resolve) => { finish = resolve; }); }
+    saved = next;
+  } } });
+  await reject();
+  delay = true;
+  observeQuotaUsage([usage({ observedAt: NOW / 1000 + 1 })]);
+  await started;
+  expect(pause('human')?.kind).toBe('hard');
+  finish();
+  await flushQuotaAdmission();
+  expect(pause('human')).toBeNull();
+});
+
+test('reinitialization hydrates only after an older generation finishes its pending write', async () => {
+  let finish!: () => void;
+  let entered!: () => void;
+  const started = new Promise<void>((resolve) => { entered = resolve; });
+  let delay = true;
+  const persistence = { load: async () => saved, save: async (next: HardQuotaBlock[]) => {
+    if (delay) { entered(); await new Promise<void>((resolve) => { finish = resolve; }); }
+    saved = structuredClone(next);
+  } };
+  await boot([], { persistence });
+  const pending = reject('seven_day');
+  await started;
+  const reinitialized = boot([], { persistence });
+  delay = false;
+  finish();
+  await Promise.all([pending, reinitialized]);
+  expect(pause('human')?.windows.map((w) => w.type)).toEqual(['seven_day']);
+  await reject('five_hour');
+  expect(saved[0].windows).toHaveLength(2);
+});
+
+test('source observation timestamp is preserved while waiting for serialization', async () => {
+  await recordQuotaRejection({ status: 'rejected', rateLimitType: 'five_hour' }, {
+    ...origin, observedAt: NOW / 1000 - 2,
+  });
+  expect(saved[0].windows[0].observedAt).toBe(NOW - 2_000);
+  observeQuotaUsage([usage({ observedAt: NOW / 1000 - 1 })]);
+  await flushQuotaAdmission();
+  expect(pause('human')).toBeNull();
+});
+
+
+test('the singleton usage store updates quota admission after saving a reading', async () => {
+  const { usageStore } = await import('../src/domain/costs/usage-store.js');
+  await usageStore.update(usage());
+  expect(pause()?.kind).toBe('soft');
+  await reject();
+  await usageStore.update(usage({ observedAt: NOW / 1000 + 1 }));
+  await flushQuotaAdmission();
+  expect(pause('human')).toBeNull();
+});

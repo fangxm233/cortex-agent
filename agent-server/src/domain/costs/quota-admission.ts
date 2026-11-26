@@ -18,7 +18,7 @@ export interface QuotaPause {
 export type HardQuotaWindow = QuotaPause['windows'][number] & {
   /** Rejection observation, epoch milliseconds (not persistence time). */
   observedAt: number;
-}
+};
 
 export interface HardQuotaBlock {
   provider: string;
@@ -41,6 +41,7 @@ export interface QuotaAdmissionOptions {
 
 export interface QuotaRejection {
   status?: string;
+  utilization?: number;
   rateLimitType?: string;
   rateLimitLabel?: string;
   resetsAt?: number | null;
@@ -231,10 +232,17 @@ function upsertHardWindow(block: HardQuotaBlock, window: HardQuotaWindow): boole
   return true;
 }
 
-function addRejection(state: AdmissionState, incoming: HardQuotaBlock): HardQuotaBlock[] | null {
+function rejectionSuperseded(state: AdmissionState, incoming: HardQuotaBlock): boolean {
   const window = incoming.windows[0];
+  const reset = epochMs(window.resetsAt);
+  if (reset !== null && reset <= state.now()) return true;
   const row = state.usage.get(key(incoming.provider, incoming.route));
-  if (row && validRecovery(row, window)) return null;
+  return !!row && validRecovery(row, window);
+}
+
+function addRejection(state: AdmissionState, incoming: HardQuotaBlock): HardQuotaBlock[] | null {
+  if (rejectionSuperseded(state, incoming)) return null;
+  const window = incoming.windows[0];
   const blocks = structuredClone(state.blocks);
   const block = blocks.find((item) => item.provider === incoming.provider && item.route === incoming.route);
   if (!block) return [...blocks, incoming];
