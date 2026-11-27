@@ -45,19 +45,17 @@ interface OriginSpec {
 }
 
 /**
- * The origin table. Every value here is the value that origin's hand-written builder used before
- * this module existed — including the two that look inconsistent: `agent-result` and
- * `ask-user-answer` are `WEB_UI_SENDER`, not `SYNTHETIC_CALLBACK_SENDER`, even though Cortex
- * authors both. That is load-bearing: `isInjectableMessage` refuses `SYNTHETIC_CALLBACK_SENDER`,
- * so tagging them synthetic would stop a background agent's result from folding into the live
- * turn and push it behind the queue instead (mid-turn-inject.ts:47).
+ * Reports and human replies use `WEB_UI_SENDER` so they may fold into an active turn. A waitpoint
+ * report keeps its callback id and source, but is injectable too. `SYNTHETIC_CALLBACK_SENDER`
+ * reserves a separate opening turn for scheduled work and quota resumes; origin metadata, not
+ * the shared sender id, determines whether a message is automatic.
  */
 const ORIGINS: Record<DeliveryOrigin, OriginSpec> = {
   'web-user':         { senderId: WEB_UI_SENDER,             prefix: 'web',    rawSource: 'web-ui' },
   'agent-result':     { senderId: WEB_UI_SENDER,             prefix: 'web',    rawSource: 'web-ui', systemOrigin: 'agent-result' },
   'ask-user-answer':  { senderId: WEB_UI_SENDER,             prefix: 'web',    rawSource: 'web-ui' },
   'resume':           { senderId: SYNTHETIC_CALLBACK_SENDER, prefix: 'resume', rawSource: 'rate-limit-resume', systemOrigin: 'resume' },
-  'external-signal':  { senderId: SYNTHETIC_CALLBACK_SENDER, prefix: 'cb',     rawSource: 'external-signal', systemOrigin: 'external-signal' },
+  'external-signal':  { senderId: WEB_UI_SENDER,             prefix: 'cb',     rawSource: 'external-signal', systemOrigin: 'external-signal' },
   // Injectable like `agent-result`: an event for a busy session folds into its live turn.
   'monitor':          { senderId: WEB_UI_SENDER,             prefix: 'web',    rawSource: 'web-ui', systemOrigin: 'monitor' },
   'team-lead':        { senderId: WEB_UI_SENDER,             prefix: 'web',    rawSource: 'web-ui', systemOrigin: 'team-lead' },

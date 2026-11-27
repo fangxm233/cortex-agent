@@ -1,5 +1,6 @@
 import { test, afterEach } from 'vitest';
 import assert from 'node:assert/strict';
+import { isInjectableMessage } from '../../src/orchestration/mid-turn-inject.js';
 import { SYNTHETIC_CALLBACK_SENDER } from '../../src/platform/types.js';
 import {
   WEB_UI_SENDER, buildDeliveryMessage, deliverToSession,
@@ -85,4 +86,14 @@ test('an automatic delivery without an adapter or resolvable target fails back t
     route: async (ctx) => { routed.push(ctx); },
   }));
   assert.deepEqual(routed, [], 'unavailable transport cannot acknowledge a lost automatic event');
+});
+
+
+test('a waitpoint report can fold into a live turn without changing its callback identity', () => {
+  const message = buildDeliveryMessage({ channel: 'web:s1', text: 'job finished', origin: 'external-signal', tag: 'wp_1' });
+  assert.equal(message.senderId, WEB_UI_SENDER);
+  assert.equal(message.systemOrigin, 'external-signal');
+  assert.deepEqual(message.raw, { source: 'external-signal', deliveryOrigin: 'external-signal', tag: 'wp_1' });
+  assert.match(message.ref.messageId, /^cb_wp_1_\d+$/);
+  assert.equal(isInjectableMessage({ text: message.text, senderId: message.senderId }), true);
 });

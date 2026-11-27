@@ -328,15 +328,37 @@ test('(b) route() calls track(+1) then the enqueue fn calls track(-1) in finally
 });
 
 
-test('quota gate runs before live injection and leaves active work untouched', async () => {
-  let injections = 0; let executions = 0;
+test('accepted live injection precedes quota admission and never opens another turn', async () => {
+  const order: string[] = [];
   const runner = new AgentRunner({
-    admit: async () => true,
-    tryInject: async () => { injections++; return true; },
-    execute: async () => { executions++; },
+    admit: async () => { order.push('quota'); return true; },
+    tryInject: async () => { order.push('inject'); return true; },
+    enqueue: () => { order.push('queue'); return true; },
+    execute: async () => { order.push('execute'); },
   });
   await runner.route(makeCtx() as any);
-  assert.equal(injections, 0); assert.equal(executions, 0);
+  assert.deepEqual(order, ['inject']);
+});
+
+test('a refused or ended live turn falls back to quota admission before opening a turn', async () => {
+  const order: string[] = [];
+  const runner = new AgentRunner({
+    tryInject: async () => { order.push('refused'); return false; },
+    admit: async () => { order.push('quota'); return true; },
+    enqueue: () => { order.push('queue'); return true; },
+  });
+  await runner.route(makeCtx() as any);
+  assert.deepEqual(order, ['refused', 'quota']);
+});
+
+test('a frozen deferred batch cannot be injected or bypass its opening-turn quota gate', async () => {
+  const order: string[] = [];
+  const runner = new AgentRunner({
+    tryInject: async () => { order.push('inject'); return true; },
+    admit: async () => { order.push('quota'); return true; },
+  });
+  await runner.route(makeCtx({ deferredBatch: { id: 'frozen-batch' } }) as any);
+  assert.deepEqual(order, ['quota']);
 });
 
 test('queued execution rechecks a limit that closes after routing', async () => {

@@ -47,9 +47,8 @@ export interface MidTurnInjectCtx {
   selection?: EngineSelection | null;
   text: string;
   senderId: string;
-  /** Set when Cortex authored this turn rather than a human (see `SystemTurnOrigin`). Only
-   *  `agent-result` reaches this path today — `SYNTHETIC_CALLBACK_SENDER` messages are refused by
-   *  `isInjectableMessage` and take the queue instead. */
+  /** Set when Cortex authored the report rather than a human (see `SystemTurnOrigin`). Reports
+   *  keep this provenance when injected; synthetic scheduled/resume controls take the queue. */
   systemOrigin?: SystemTurnOrigin;
   /** The inbound platform message id — the ledger turn's key. */
   messageId: string;
@@ -63,8 +62,8 @@ export interface MidTurnInjectCtx {
   prepareBackendAttachments?: () => Promise<UserMessage['attachments']>;
 }
 
-/** Only plain human messages — text, files, or both — may fold into an in-flight turn. Commands
- * and synthetic session re-entry messages own separate dispatch semantics; edits kill the live
+/** Plain messages and reports — text, files, or both — may fold into an in-flight turn. Commands
+ * and synthetic session re-entry controls own separate dispatch semantics; edits kill the live
  * execution before routing. */
 export function isInjectableMessage(opts: { text: string; senderId: string; hasFiles?: boolean }): boolean {
   const text = (opts.text ?? '').trim();

@@ -74,6 +74,13 @@ const defaultDeps: QuotaTurnDeps = {
   },
 };
 
+/** Check durable source ownership before trying live delivery, without applying a quota gate. */
+export async function alreadyDeferredAutomatic(ctx: AgentRunnerCtx, deps: QuotaTurnDeps = defaultDeps): Promise<boolean> {
+  if (deliveryPurpose(ctx.message) !== 'automatic' || ctx.deferredBatch || ctx.queuedDelivery) return false;
+  const { target } = await deps.context(ctx.channel);
+  return !!target && !!await deps.hasItem?.(deliveryItemId(ctx, target));
+}
+
 /** True means durably held, not delivered/consumed. Failures propagate to the source's outbox. */
 export async function admitOrDeferTurn(ctx: AgentRunnerCtx, deps: QuotaTurnDeps = defaultDeps): Promise<boolean> {
   const context = await deps.context(ctx.channel);

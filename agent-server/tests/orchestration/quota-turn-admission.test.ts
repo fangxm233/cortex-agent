@@ -1,6 +1,6 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { admitOrDeferTurn, type QuotaTurnDeps } from '../../src/orchestration/quota-turn-admission.js';
+import { admitOrDeferTurn, alreadyDeferredAutomatic, type QuotaTurnDeps } from '../../src/orchestration/quota-turn-admission.js';
 const target = { sessionId: 's1', channel: 'web:s1', backend: 'claude', backendSessionId: 'b1' };
 const selection = { backend: 'claude', model: 'opus', connection: 'school' } as any;
 const pause = { kind: 'soft', provider: 'anthropic', route: 'school', windows: [] } as any;
@@ -16,6 +16,30 @@ function setup(origin = 'monitor') {
   };
   return { ctx, deps, saved, held, notices };
 }
+
+test('durable source ownership is checked without invoking any quota policy', async () => {
+  const r = setup(); const ids: string[] = [];
+  r.deps.hasItem = async id => { ids.push(id); return true; };
+  r.deps.pause = () => { throw new Error('must not gate live delivery'); };
+  assert.equal(await alreadyDeferredAutomatic(r.ctx, r.deps), true);
+  assert.deepEqual(ids, ['delivery:source:1']);
+});
+
+test('a source without a delivery id retains its session and message identity', async () => {
+  const r = setup(); const ids: string[] = [];
+  delete r.ctx.message.raw.deliveryId;
+  r.deps.hasItem = async id => { ids.push(id); return false; };
+  assert.equal(await alreadyDeferredAutomatic(r.ctx, r.deps), false);
+  assert.deepEqual(ids, ['s1:m1']);
+});
+
+test('human input and frozen batches do not take the live source retry shortcut', async () => {
+  const r = setup('web-user');
+  r.deps.context = async () => { throw new Error('must not look up source ownership'); };
+  assert.equal(await alreadyDeferredAutomatic(r.ctx, r.deps), false);
+  r.ctx.message.raw.deliveryOrigin = 'resume'; r.ctx.deferredBatch = { id: 'frozen' };
+  assert.equal(await alreadyDeferredAutomatic(r.ctx, r.deps), false);
+});
 
 test('soft admission persists automatic input before acknowledgement and does not invoke a backend', async () => {
   const r = setup();
