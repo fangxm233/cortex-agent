@@ -24,7 +24,7 @@ import {
 import { downloadMessageFiles, type InboundFiles } from './routing/file-handler.js';
 import { acquireTurnMutationLock, type TurnMutationRelease } from './turn-mutation-lock.js';
 import { isRebuildHeld, refuseTurnForRebuild } from '@domain/system/rebuild-hold.js';
-import { admitOrDeferTurn, deferUnavailableTurn, persistQueuedAutomatic, retainRejectedTurn } from './quota-turn-admission.js';
+import { admitOrDeferTurn, alreadyDeferredAutomatic, deferUnavailableTurn, persistQueuedAutomatic, retainRejectedTurn } from './quota-turn-admission.js';
 import { deferredDeliveries, deferredPrompt, deliveryPurpose } from './deferred-delivery.js';
 import type { DeferredDeliveryBatch, DeferredDeliveryTarget } from '@store/deferred-delivery-repo.js';
 import { orchestrationBus } from './runtime.js';
@@ -92,40 +92,27 @@ export class AgentRunner {
     mutationRelease: TurnMutationRelease,
     loadPlatformFiles: PlatformFileLoader,
   ): Promise<boolean> {
-    const { message, channel, adapter } = ctx;
-    // The supervisor is rebuilding or replacing this process (entry/daemon-notice.ts pushes the
-    // hold). A turn admitted now spawns a backend CLI whose stdout owner is about to be SIGTERMed:
-    // the CLI finishes, writes into a pipe nobody reads, and the turn hangs at "processing" forever
-    // (2026-09-21). Refused first, before anything is tracked, marked, leased or injected — a
-    // message folded into a turn that is about to die is lost just as thoroughly.
+    // A rebuild can kill even an accepted live injection, so its hold still comes first.
     if (isRebuildHeld()) {
-      if (await deferUnavailableTurn(ctx)) return false;
-      log.info(`Refusing turn on ${channel}: supervisor rebuild in progress`);
-      if (ctx.onRebuildHold) {
-        try {
-          await ctx.onRebuildHold();
-          return false;
-        } catch (e) {
-          log.warn(`Keeping the refused message on ${channel} failed: ${(e as Error).message}`);
-        }
-      }
-      await refuseTurnForRebuild({
-        adapter,
-        channel,
-        text: ctx.userMessage || '',
-        interactive: message.senderId !== SYNTHETIC_CALLBACK_SENDER && !message.systemOrigin,
-      });
+      await retainForRebuild(ctx);
       return false;
     }
-    // A plain user message arriving while this channel already has a live turn is delivered INTO
-    // that turn (backend stdin) rather than waiting behind it, when the backend can take it. The
-    // injection path then owns the message end-to-end — its own surfacing, delivery ack and busy
-    // bracket — so we return before the queue machinery. Everything it declines (no live turn,
-    // incapable backend, !command, synthetic wake, backend refusal) falls through to today's
-    // queue behaviour unchanged.
-    if (await this._admit(ctx)) return false;
+    // A producer retry must not reinject an event already handed to the durable outbox.
+    if (await alreadyDeferredAutomatic(ctx)) return false;
+    // Existing work may keep running past a quota threshold. Deliver messages to that run first;
+    // only a new opening turn needs admission. Frozen recovery batches keep their own receipts.
     if (!ctx.deferredBatch && await this._tryInject(ctx, loadPlatformFiles)) return false;
+    return this._admitAndQueue(ctx, mutationRelease, loadPlatformFiles);
+  }
+
+  private async _admitAndQueue(
+    ctx: AgentRunnerCtx,
+    mutationRelease: TurnMutationRelease,
+    loadPlatformFiles: PlatformFileLoader,
+  ): Promise<boolean> {
+    if (await this._admit(ctx)) return false;
     if (!await persistQueuedAutomatic(ctx)) return false;
+    const { message, channel, adapter } = ctx;
     const markerRef = conduitQueues.has(channel)
       ? { conduit: channel, messageId: message.ref.messageId }
       : null;
@@ -313,6 +300,25 @@ function platformAttachmentLoader(load: PlatformFileLoader): NonNullable<MidTurn
     path: file.localPath,
     name: file.name,
   }));
+}
+
+/** Never inject into a process that the supervisor is about to replace. */
+async function retainForRebuild(ctx: AgentRunnerCtx): Promise<void> {
+  if (await deferUnavailableTurn(ctx)) return;
+  const { channel, adapter, message } = ctx;
+  log.info(`Refusing turn on ${channel}: supervisor rebuild in progress`);
+  if (ctx.onRebuildHold) {
+    try {
+      await ctx.onRebuildHold();
+      return;
+    } catch (e) {
+      log.warn(`Keeping the refused message on ${channel} failed: ${(e as Error).message}`);
+    }
+  }
+  await refuseTurnForRebuild({
+    adapter, channel, text: ctx.userMessage || '',
+    interactive: message.senderId !== SYNTHETIC_CALLBACK_SENDER && !message.systemOrigin,
+  });
 }
 
 function createPlatformFileLoader(ctx: AgentRunnerCtx): PlatformFileLoader {

@@ -36,6 +36,7 @@ function makeCtx(overrides: Record<string, any> = {}) {
 function spyRunner() {
   const calls: { track: number[]; enqueued: string[]; injected: number } = { track: [], enqueued: [], injected: 0 };
   const runner = new AgentRunner({
+    admit: async () => false, // This fixture exercises the supervisor hold, not model selection.
     track: (delta) => calls.track.push(delta),
     enqueue: (channel) => { calls.enqueued.push(channel); return true; },
     execute: async () => {},
