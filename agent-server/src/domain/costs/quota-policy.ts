@@ -31,3 +31,13 @@ export function resolveProviderPolicy(
   }
   return { enabled: true, threshold: null };
 }
+
+export function isWeeklyQuotaWindow(window: { type: string }): boolean {
+  return window.type === 'seven_day' || window.type === 'seven_day_overage_included' || window.type === 'model_scoped';
+}
+
+export function modelMatches(window: { type: string; label?: string }, model: string): boolean {
+  if (window.type !== 'model_scoped' || !window.label) return true;
+  const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return `-${normalize(model)}-`.includes(`-${normalize(window.label)}-`);
+}

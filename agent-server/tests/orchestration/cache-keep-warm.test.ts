@@ -6,7 +6,7 @@ afterEach(() => quota.pause.mockReset());
 import assert from 'node:assert/strict';
 
 import {
-  hasWakeSource, productionKeepWarmDeps, sweepCacheKeepWarm,
+  cacheRefreshBlocked, hasWakeSource, keepWarmLaunch, productionKeepWarmDeps, sweepCacheKeepWarm,
   type KeepWarmCostEntry, type KeepWarmDeps, type KeepWarmTarget, type WakeSourceDeps,
 } from '../../src/orchestration/cache-keep-warm.js';
 import type { CacheRefreshResult } from '../../src/agent-adapter/claude/cache-refresh.js';
@@ -15,6 +15,14 @@ import type { Session } from '../../src/store/session-registry-repo.js';
 import { computeTranscriptPath } from '../../src/agent-adapter/claude/transcript-path.js';
 import { AGENT_CWD } from '../../src/core/paths.js';
 
+import * as throttle from '../../src/domain/costs/rate-limit-throttle.js';
+import * as requests from '../../src/orchestration/conversation-request.js';
+import * as specs from '../../src/domain/runs/engine-spec.js';
+import * as resolver from '../../src/domain/runs/config-resolver.js';
+import { cachePrefixIdentity, noteCacheSession, resetCacheTouches } from '../../src/agent-adapter/claude/cache-touch.js';
+import { engineSpecFixture } from '../engine-spec-fixture.js';
+
+afterEach(resetCacheTouches);
 const MIN = 60_000;
 const NOW = Date.parse('2026-10-19T20:00:00.000Z');
 
@@ -35,7 +43,7 @@ function session(overrides: Partial<Session> = {}): Session {
 }
 
 const RESULT: CacheRefreshResult = {
-  usage: { inputTokens: 2, outputTokens: 4, cacheReadTokens: 165_180, cacheWriteTokens: 1_017 },
+  usage: { inputTokens: 2, outputTokens: 4, cacheReadTokens: 165_180, cacheWriteTokens: 1_017, cacheWrite5mTokens: 1_017, cacheWrite1hTokens: 0 },
   model: 'claude-x', costUsd: 0.041, durationMs: 6_000,
 };
 
@@ -59,6 +67,9 @@ function makeDeps(sessions: Session[], clock: Clock, overrides: Partial<KeepWarm
     listSessions: async () => sessions,
     settings: () => ({ hours: 6, subscriptionConnections: ['subscription'] }),
     selection: (s) => s.selection!,
+    cacheIdentity: () => 'prefix-1',
+    currentSession: async (s) => s,
+    invalidate: () => {},
     transcriptPath: (id) => `/transcripts/${id}.jsonl`,
     lastActivity: (p) => clock.active[idOf(p)] ?? null,
     lastTouch: (p) => clock.touched?.[idOf(p)] ?? clock.active[idOf(p)] ?? null,
@@ -132,10 +143,10 @@ describe('sweepCacheKeepWarm', () => {
     assert.deepEqual(log.refreshed, []);
   });
 
-  test('maintenance refresh asks for soft-bypass purpose', async () => {
+  test('cache refresh uses its weekly-aware admission purpose', async () => {
     const { deps } = makeDeps([session()], { active: { 'backend-1': NOW - 55 * MIN } });
     assert.equal(await sweepCacheKeepWarm(deps), 1);
-    assert.ok(quota.pause.mock.calls.some((args: unknown[]) => args[1] === 'maintenance'));
+    assert.ok(quota.pause.mock.calls.some((args: unknown[]) => args[1] === 'cache-refresh'));
   });
 
   test('does nothing when the setting is 0', async () => {
@@ -326,4 +337,138 @@ test('production keep-warm reads a clean session\'s transcript under its workspa
   const clean = session({ clean: true, workspaceDir: workspace });
   assert.equal(productionKeepWarmDeps.transcriptPath('backend-1', clean), computeTranscriptPath(workspace, 'backend-1'));
   assert.equal(productionKeepWarmDeps.transcriptPath('backend-1', session()), computeTranscriptPath(AGENT_CWD, 'backend-1'));
+});
+
+
+test('a zero-read result records spend but is not a successful cache touch', async () => {
+  let invalidated = false;
+  const { deps, log } = makeDeps([session()], { active: { 'backend-1': NOW - 55 * MIN } }, {
+    refresh: async () => ({ ...RESULT, usage: { ...RESULT.usage, cacheReadTokens: 0 } }),
+    invalidate: () => { invalidated = true; },
+  });
+  assert.equal(await sweepCacheKeepWarm(deps), 0);
+  assert.deepEqual(log.noted, []);
+  assert.equal(log.costs.length, 1);
+  assert.equal(invalidated, true);
+});
+
+test('an unknown cache identity is skipped without sending a fork', async () => {
+  const { deps, log } = makeDeps([session()], { active: { 'backend-1': NOW - 55 * MIN } }, {
+    cacheIdentity: () => null,
+  });
+  assert.equal(await sweepCacheKeepWarm(deps), 0);
+  assert.deepEqual(log.refreshed, []);
+});
+
+test.each(['model', 'prefix'])('queueing cannot change the cached %s', async (change) => {
+  let selected = session().selection!;
+  let prefix = 'prefix-1';
+  const { deps, log } = makeDeps([session()], { active: { 'backend-1': NOW - 55 * MIN } }, {
+    selection: () => selected,
+    cacheIdentity: () => prefix,
+    runQueued: async (_channel, fn) => {
+      if (change === 'model') selected = { ...selected, model: 'claude-other' };
+      else prefix = 'prefix-2';
+      return fn();
+    },
+  });
+  assert.equal(await sweepCacheKeepWarm(deps), 0);
+  assert.deepEqual(log.refreshed, []);
+});
+
+
+test.each(['seven_day', 'seven_day_overage_included', 'model_scoped'])('weekly %s warning blocks refresh before a live usage reading', (type) => {
+  vi.spyOn(throttle, 'getThrottleState').mockReturnValue({ providers: [{
+    provider: 'anthropic', route: 'subscription', displayName: 'Anthropic', modes: [],
+    windows: [{ type, label: type === 'model_scoped' ? 'Sonnet' : undefined,
+      utilization: 0.96, activatedAt: NOW / 1000 - 60, resetsAt: NOW / 1000 + 600 }],
+  }] });
+  const selection = { ...session().selection!, model: 'claude-sonnet-5' };
+  assert.equal(cacheRefreshBlocked(selection, NOW), true);
+  assert.equal(cacheRefreshBlocked({ ...selection, connection: 'other' }, NOW), false);
+  if (type === 'model_scoped') assert.equal(cacheRefreshBlocked({ ...selection, model: 'claude-opus-5' }, NOW), false);
+  assert.equal(cacheRefreshBlocked(selection, NOW + 601 * 1000), false);
+});
+
+test('a five-hour soft warning leaves cache refresh allowed', () => {
+  vi.spyOn(throttle, 'getThrottleState').mockReturnValue({ providers: [{
+    provider: 'anthropic', route: 'subscription', displayName: 'Anthropic', modes: [],
+    windows: [{ type: 'five_hour', utilization: 0.9, activatedAt: NOW / 1000, resetsAt: NOW / 1000 + 600 }],
+  }] });
+  assert.equal(cacheRefreshBlocked(session().selection!, NOW), false);
+});
+
+test('production uses the last successful failover account, not the configured default', () => {
+  const current = session();
+  vi.spyOn(resolver, 'resolveRunSelection').mockReturnValue(current.selection!);
+  const actual = { ...current.selection!, connection: 'work' };
+  const spec = engineSpecFixture({ model: actual.model, connection: 'work', cortexContext: { selection: actual } });
+  noteCacheSession('backend-1', spec, actual.model);
+  assert.equal(productionKeepWarmDeps.selection(current).connection, 'work');
+  assert.equal(current.selection!.connection, 'subscription');
+  vi.spyOn(resolver, 'resolveRunSelection').mockReturnValue({ ...current.selection!, model: 'claude-other' });
+  assert.throws(() => productionKeepWarmDeps.selection(current), /model changed/);
+});
+
+test('fork launch pins the actual selection and refuses a changed prefix', () => {
+  const current = session();
+  const actual = { ...current.selection!, connection: 'work' };
+  const spec = engineSpecFixture({ sessionId: 'backend-1', model: actual.model, connection: 'work',
+    channel: current.channel, cortexContext: { selection: actual } });
+  const request = { selection: current.selection } as ReturnType<typeof requests.conversationEngineRequest>;
+  vi.spyOn(requests, 'conversationEngineRequest').mockReturnValue(request);
+  vi.spyOn(resolver, 'resolveRunRoute').mockReturnValue(undefined);
+  vi.spyOn(specs, 'buildEngineSpec').mockImplementation((_request, selection) => {
+    assert.deepEqual(selection, actual);
+    return spec;
+  });
+  const target = { session: current, backendSessionId: 'backend-1', selection: actual, cacheIdentity: cachePrefixIdentity(spec) };
+  const launch = keepWarmLaunch(target);
+  assert.equal(launch.env.CORTEX_CONNECTION, 'work');
+  assert.equal(launch.args[launch.args.indexOf('--model') + 1], actual.model);
+  spec.prompt.append = 'changed prefix';
+  assert.throws(() => keepWarmLaunch(target), /prefix changed/);
+});
+
+test('a rebound backend session is not refreshed after queueing', async () => {
+  const { deps, log } = makeDeps([session()], { active: { 'backend-1': NOW - 55 * MIN } }, {
+    currentSession: async (s) => ({ ...s, backendSessionId: 'new-backend' }),
+  });
+  assert.equal(await sweepCacheKeepWarm(deps), 0);
+  assert.deepEqual(log.refreshed, []);
+});
+
+test('a different reported model does not warm the recorded identity', async () => {
+  const { deps, log } = makeDeps([session()], { active: { 'backend-1': NOW - 55 * MIN } }, {
+    refresh: async () => ({ ...RESULT, model: 'claude-other' }),
+  });
+  assert.equal(await sweepCacheKeepWarm(deps), 0);
+  assert.deepEqual(log.noted, []);
+  assert.equal(log.costs[0].model, 'claude-other');
+});
+
+
+test('weekly soft pause arriving in the queue prevents the fork', async () => {
+  const { deps, log } = makeDeps([session()], { active: { 'backend-1': NOW - 55 * MIN } }, {
+    runQueued: async (_channel, fn) => {
+      quota.pause.mockReturnValue({ kind: 'soft', provider: 'anthropic', route: 'subscription',
+        windows: [{ type: 'seven_day', resetsAt: NOW / 1000 + 600 }] });
+      return fn();
+    },
+  });
+  assert.equal(await sweepCacheKeepWarm(deps), 0);
+  assert.deepEqual(log.refreshed, []);
+});
+
+test('a cold miss disables further refreshes until new model activity establishes identity', async () => {
+  let prefix: string | null = 'prefix-1';
+  let calls = 0;
+  const { deps } = makeDeps([session()], { active: { 'backend-1': NOW - 55 * MIN } }, {
+    cacheIdentity: () => prefix,
+    invalidate: () => { prefix = null; },
+    refresh: async () => { calls++; return { ...RESULT, usage: { ...RESULT.usage, cacheReadTokens: 0 } }; },
+  });
+  await sweepCacheKeepWarm(deps);
+  await sweepCacheKeepWarm(deps);
+  assert.equal(calls, 1);
 });

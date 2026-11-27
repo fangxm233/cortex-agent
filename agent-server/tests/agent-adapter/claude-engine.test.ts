@@ -1,4 +1,4 @@
-import { test } from 'vitest';
+import { afterEach, test } from 'vitest';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
@@ -9,6 +9,11 @@ import { toRunEvent, type RunEvent } from '../../src/agent-adapter/run-events.js
 import type { NormalizedEvent } from '../../src/agent-adapter/normalize/event-types.js';
 import type { AgentResult } from '../../src/core/types/agent-types.js';
 import { engineSpecFixture } from '../engine-spec-fixture.js';
+import { cacheSession, resetCacheTouches } from '../../src/agent-adapter/claude/cache-touch.js';
+import { ClaudeEngineSession, type ClaudeEngineSessionHost } from '../../src/agent-adapter/claude/engine.js';
+import type { BackgroundTurnSink } from '../../src/agent-adapter/types.js';
+
+afterEach(resetCacheTouches);
 
 /** One turn's worth of Claude stream-json: prose, a tool call, its result, then the turn result. */
 const TURN_SCRIPT = [
@@ -362,4 +367,45 @@ test('Claude forwards rate_limit_event to the injected reporter, with no turn in
     origin: { provider: 'anthropic', displayName: 'Anthropic', mode: 'max20' },
   }]);
   await engine.close();
+});
+
+
+const cacheAccounting = {
+  usageReported: true, inputTokens: 2, outputTokens: 4, cacheReadTokens: 165000,
+  cacheCreationTokens: 1017, promptTokens: 166019, cachedTokens: 165000, model: 'claude-x',
+};
+
+function cacheEngineFixture(accounting = false) {
+  let sink!: BackgroundTurnSink;
+  const selection = { backend: 'claude' as const, provider: null, connection: 'work', model: 'claude-x', thinking: null };
+  const result = { sessionId: 'cached', rateLimited: false,
+    reportedAccounting: accounting ? cacheAccounting : undefined } as AgentResult;
+  const host: ClaudeEngineSessionHost = {
+    sessionId: 'cached', lastTokenUsage: null, lastModelName: null, modelName: 'claude-x',
+    sendMessage: async () => result, injectUserMessage: () => false, setInjectionAckSink: () => {},
+    setBackgroundTurnSink: (next) => { sink = next; },
+    compact: async () => { throw new Error('not used'); }, close: () => {}, kill: () => false, isAlive: () => true,
+  };
+  const spec = engineSpecFixture({ sessionId: 'cached', model: 'claude-x', connection: 'work', cortexContext: { selection } });
+  const engine = new ClaudeEngineSession(host, spec, 'fixture');
+  return { engine, result, selection, sink: () => sink };
+}
+
+test('Claude foreground records actual cache identity only after observed provider usage', async () => {
+  const { engine, selection } = cacheEngineFixture(true);
+  const run = engine.run({ text: 'work' }, { awaitBackground: 'none' });
+  await run.result;
+  assert.deepEqual(cacheSession('cached')?.selection, selection);
+  await engine.close();
+});
+
+test('Claude background success seeds cache identity without adopting a subagent model', async () => {
+  const fixture = cacheEngineFixture();
+  await fixture.engine.run({ text: 'work' }, { awaitBackground: 'none' }).result;
+  assert.equal(cacheSession('cached'), null);
+  fixture.sink().onAssistantText('done', 'claude-x');
+  fixture.sink().onAssistantText('nested result', 'claude-other', { toolUseId: 'nested' } as any);
+  fixture.sink().onResult({ ...fixture.result, reportedAccounting: cacheAccounting });
+  assert.deepEqual(cacheSession('cached')?.selection, fixture.selection);
+  await fixture.engine.close();
 });

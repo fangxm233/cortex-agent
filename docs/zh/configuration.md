@@ -521,7 +521,7 @@ Web 与桌面 App、以及手机上，新对话的输入框里有一枚**干净*
 | `sessionRetentionDays` | number | `90` | 以天为单位的安全整数保留窗口（有效范围 `1` 到 `104249991`）。保留协调器在 daemon 启动时于后台启动一轮清理（启动流程不等待它），之后每 6 小时运行一次，并在热重载改动后再跑一轮；它会清理过期的 session registry 条目、孤儿 `conversation-history`、孤儿 PI transcript bundle、孤儿 Claude capture 日志、孤儿工具图片目录，并同步 Claude 用户设置里的 `cleanupPeriodDays`，同时跳过活跃会话/capture | — |
 | `piCompactReserveTokens` | number | `16384` | 仅 PI 后端：PI 预留的上下文余量，单位 token。上下文超过 `contextWindow - reserveTokens` 时 PI 就压缩——回合之间会压，PI 0.84.4 起也会*在运行中的回合内*于工具批次边界压——所以余量越大压缩越早，长的工具驱动回合里留下的工作空间越多。取值为 `1024` 到 `131072` 之间的整数。Cortex 把它写进私有 PI agent 目录的 `settings.json`，这是唯一的入口：PI 没有为它提供 setter | `CORTEX_PI_COMPACT_RESERVE_TOKENS` |
 | `maxContextTokens` | number \| null | `null` | 两个后端上每个模型可用上下文窗口的上限，单位 token：可用窗口取模型自身窗口与该值中较小者，各后端在到达它之前压缩。取值为 `100000` 到 `1000000` 之间的整数（Claude Code 自身接受的范围），或 `null` 表示每个模型使用自身窗口。Claude 以 `CLAUDE_CODE_AUTO_COMPACT_WINDOW` 接收它，优先级高于 Claude 设置文件里的任何 `autoCompactWindow`；模型窗口超过上限时，PI 在 `cap - piCompactReserveTokens` 处压缩。上下文占用百分比按截断后的窗口计算 | — |
-| `cacheKeepWarmHours` | number | `6` | 仅限订阅连接上的 Claude，这类会话的 prompt cache 在最后一次使用后保留一小时。上下文不少于 100k token 的闲置会话只要还在等唤醒（有未结束的 waitpoint、有运行中的监视器、有尚未回报的 worker、有在跑的后台 `agent`），Cortex 就每约 50 分钟读一次它的缓存，免得唤醒时按缓存写入价重新发送整段上下文。每次刷新是在会话的分叉上发一条很短的请求，不改动会话本身；花费约为这段上下文输入价的十分之一，在费用记录里归入 `cache-refresh` trigger。距会话最后一次调用模型超过这么多小时后停止刷新。可能已经过期的缓存不会被刷新（例如上次刷新发生在服务器重启之前），这类会话被唤醒时按冷缓存恢复。`0` 关闭；取值 `0` 到 `24`。也可在 **设置 → 高级** 中修改，该处输入框只接受整数小时 | — |
+| `cacheKeepWarmHours` | number | `6` | 距最后一次模型活动最多保温多少小时。仅限 Claude 订阅连接：闲置会话上下文不少于 100k tokens，且还在等唤醒（未结束的 waitpoint、运行中的 monitor、尚未回报的 worker 或后台 `agent`）。每 5 分钟扫描一次，在缓存年龄 50–58 分钟时刷新，通常间隔 50–55 分钟；可能已过期的缓存留待冷恢复。每次刷新是短小、不持久化的分叉请求，费用记为 `cache-refresh`。账号、前缀和 weekly 门控见下文。`0` 关闭，范围 `0`–`24`；**设置 → 高级** 接受整数小时 | — |
 | `coldResumeClearToolResults` | boolean | `true` | 仅限 Claude。上下文不少于 100k token 的会话在 prompt cache 过期后（距缓存最后一次使用超过 65 分钟）恢复时，Cortex 先把 transcript 中最近一次压缩之后、除最近 10 次以外的工具调用输出换成一句简短占位，再交给 Claude 重新读取，让这次未命中缓存的请求更小。工具调用、模型回复、你的消息、子 agent 的记录，以及换成占位也不会变短的简短工具输出都保持原样；模型看不到旧的工具输出，需要时会重新调用工具。可清掉的内容不足 40,000 字符时不改动 transcript。占位会一直留在 transcript 中，把对话回退到更早的回合后也是如此。也可在 **设置 → 高级** 中开关 | — |
 | `claudeAiSkillsSync` | boolean | `true` | 仅限 Claude。Claude Code 是否加载从已登录的 claude.ai 账号同步来的技能（该账号在 claude.ai 技能设置里启用的那些，以及 `pdf`、`xlsx` 等始终同步的 Anthropic 技能）。Cortex 把它写进自己的 Claude 设置，对应 `syncClaudeAiSkills`：设为 `false` 时 Claude Code 不再下载这些技能，并在下一次 Claude 运行时把已下载的副本移到技能目录的 `.trash` 文件夹，它们的名称和描述不再占用上下文。对设置之后启动的 Claude 运行生效。也可在 **设置 → 高级** 中开关 | — |
 | `uiCorsOrigins` | string[] | `[]` | Web UI HTTP 宿主为哪些 origin 返回 CORS header。参见 [desktop-app.md](./desktop-app.md) | `CORTEX_UI_CORS_ORIGINS`（逗号分隔） |
@@ -552,9 +552,13 @@ Web 工作台可写其中一部分：**设置 → 通知**（`turnNotify`、`aut
 
 ### 配额暂停与报告保留 {#quota-pauses-and-retained-reports}
 
-配置的阈值（例如 `0.8`）暂停对应账号、额度窗口上的**新自动回合**，包括 monitor/waitpoint 唤醒、worker 报告与提问、team 消息、agent 结果、scheduled 输入和自动续跑。人工输入与既有 cache/window maintenance 绕过软阈值。正在运行的工具、已被 backend 接受的循环和外部 GPU/CPU 作业不会被暂停或终止。入口在注入/排队前、队列实际执行时，以及每次 attempt 最终选定账号后检查。
+配置的阈值（例如 `0.8`）暂停对应账号、额度窗口上的**新自动回合**，包括 monitor/waitpoint 唤醒、worker 报告与提问、team 消息、agent 结果、scheduled 输入和自动续跑。人工输入与窗口启动维护绕过软阈值；cache refresh 只绕过 5h 软阈值，仍遵守 weekly 暂停。正在运行的工具、已被 backend 接受的循环和外部 GPU/CPU 作业不会被暂停或终止。入口在注入/排队前、队列实际执行时，以及每次 attempt 最终选定账号后检查。
 
 确认的 quota rejection 是独立的账号/窗口硬阻塞，也拦 maintenance。硬阻塞立即生效，不等待写盘完成；写盘失败时，当前进程仍保持 fail-closed。硬停下的人工输入在 Web 对话中显示为**未发送**，不会自动重试。关闭软策略或点击 **立即恢复** 不能擦掉硬阻塞。已知 reset 只释放自己的窗口；未知 reset 持续阻塞，直到更晚、live、匹配的用量读数确认恢复。普通 RPM/429、outage、认证或网络故障不是额度耗尽证据。恢复依靠正常用量读取器，不发生成请求探针。`accountFailover` 保留独立的同计费授权，候选账号也必须通过入口检查。
+
+Cache refresh 使用最近一次成功模型活动的实际账号和模型（包括已授权的 account failover），不修改会话配置的 selection。Cortex 可识别的 system prompt、tools、plugins 与路由配置必须一致，排队后还会重查会话。重启后身份未知、配置变化或模型 fallback 时，等新的适用模型活动建立身份后才保温。Weekly 软阈值与已激活的 weekly throttle（含匹配的模型限额）会阻止保温，任何已确认的额度硬阻塞也会阻止保温；5h reset 不解除仍在持续的 weekly 暂停。
+
+刷新只有在预期模型上实际读到缓存才推进 cache-touch 时间。零读取或模型不符仍记录花费，但会使该保温身份失效，等新的模型活动恢复，不反复冷写补温。刷新日志包含实际模型和上报的 5m/1h 写入分类，不把 fork 新写默认当成 1h。CLI 自行加载的上下文仍可能发生变化，因此配置一致不保证命中；API 估价也不能用来推算订阅额度节省。
 
 暂存的自动 opening turn 把不可变源事件和冻结批次保存在 `$CORTEX_HOME/data/deferred-deliveries.json`。Producer 在持久交接成功后才前移 checkpoint，不把交接成功当作模型已消费。稳定的源身份跨重试去重，完成或 channel 重绑后也不会重新交付。恢复把等待事件合并到原 tracking/backend session，并沿用既有 30 秒 resume start gap。`autoResume=false` 保留 backlog，不由 reset 自动启动；显式人工续接可以附带 backlog。独立授权的 account failover 仍由自己的开关管理。正常、未暂停的 live injection 保持既有 ACK 路径。
 
