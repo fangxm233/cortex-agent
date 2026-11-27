@@ -855,7 +855,7 @@ Unknown keys are ignored.
 | `sessionRetentionDays` | number | `90` | Whole safe-integer retention window in days (valid range `1` through `104249991`). The retention coordinator starts a sweep in the background at daemon startup (boot does not wait for it), runs every 6 hours, and runs again after a hot-reload change; it prunes expired session-registry entries, orphan `conversation-history`, orphan PI transcript bundles, orphan Claude capture logs, orphan tool-image directories, and syncs Claude user `cleanupPeriodDays`, while skipping active sessions/captures | — |
 | `piCompactReserveTokens` | number | `16384` | PI backend only: the context headroom PI keeps in reserve, in tokens. PI compacts once the context passes `contextWindow - reserveTokens` — both between turns and, since PI 0.84.4, *inside* a running turn at a tool-batch boundary — so a larger reserve compacts earlier and leaves more working room in a long tool-driven turn. A whole number from `1024` through `131072`. Cortex mirrors it into the private PI agent dir's `settings.json`, which is the only way in: PI exposes no setter for it | `CORTEX_PI_COMPACT_RESERVE_TOKENS` |
 | `maxContextTokens` | number \| null | `null` | Cap on every model's usable context window, in tokens, for both backends: the usable window is the smaller of the model's own window and this value, and each backend compacts before reaching it. A whole number from `100000` through `1000000` (Claude Code's own accepted range), or `null` to leave every model at its own window. Claude receives it as `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, which outranks any `autoCompactWindow` in Claude's settings files; PI compacts at `cap - piCompactReserveTokens` once a model's window exceeds the cap. Context-usage percentages use the capped window | — |
-| `cacheKeepWarmHours` | number | `6` | Claude on a subscription connection only, where the prompt cache lasts one hour after its last use. While an idle session with at least 100k tokens of context still expects a wake (an open waitpoint, a running monitor, a worker that has not reported back, a background `agent` run), Cortex reads its cache about every 50 minutes so the wake does not re-send the whole context at the cache-write price. Each refresh is one short request on a fork of the session that leaves the conversation unchanged; it costs roughly a tenth of the context's input price and is recorded in costs under the `cache-refresh` trigger. Refreshing stops this many hours after the session last called the model. A cache that may already have expired, such as one whose last refresh came before a server restart, is not refreshed; that session's wake resumes cold. `0` turns it off; `0` through `24`. Also on **Settings → Advanced**, whose field takes whole hours | — |
+| `cacheKeepWarmHours` | number | `6` | Maximum hours after the last model activity to keep an eligible Claude subscription cache warm. An idle session needs at least 100k tokens of context and an expected wake: an open waitpoint, running monitor, worker that has not reported back, or background `agent` run. A sweep runs every five minutes and refreshes caches aged 50–58 minutes, normally every 50–55 minutes; presumed-expired caches are left to cold resume. Each refresh is a short, non-persistent fork, recorded under `cache-refresh`. Account, prefix and weekly guards are described below. `0` disables it; range `0`–`24`. **Settings → Advanced** accepts whole hours | — |
 | `coldResumeClearToolResults` | boolean | `true` | Claude only. When a session with at least 100k tokens of context resumes after its prompt cache has expired (more than 65 minutes since the cache was last used), Cortex replaces the output of all but the 10 most recent tool calls since the last compaction with a short placeholder in its transcript before Claude re-reads it, so the uncached request is smaller. Tool calls, the model's replies, your messages, subagent records, and short tool output that the placeholder would not shrink stay as they were; the model does not see the old tool output and re-runs a tool when it needs that output again. The transcript is left unchanged when this would remove less than 40,000 characters. The placeholders stay in the transcript, including after you rewind the conversation to an earlier turn. Also on **Settings → Advanced** | — |
 | `claudeAiSkillsSync` | boolean | `true` | Claude only. Whether Claude Code loads the skills synced from the signed-in claude.ai account (those enabled in its claude.ai skills settings, plus Anthropic's `pdf`, `xlsx` and similar that always sync). Cortex mirrors the value into its own Claude settings as `syncClaudeAiSkills`: with `false`, Claude Code stops downloading them and, at the next Claude run, moves the copies it already has to the `.trash` folder of its skills directory, so their names and descriptions no longer take up context. Applies to Claude runs that start after the change. Also on **Settings → Advanced** | — |
 | `uiCorsOrigins` | string[] | `[]` | Origins that receive CORS headers from the Web UI HTTP host. See [desktop-app.md](./desktop-app.md) | `CORTEX_UI_CORS_ORIGINS` (comma-separated) |
@@ -921,8 +921,9 @@ cards also show the account's banked resets and a confirmed **Reset** action; se
 A configured threshold, such as `0.8`, pauses **new automatic turns** on the matching
 account and quota window. It applies to monitor and waitpoint wakes, worker reports
 and questions, team messages, agent results, scheduled input, and automatic resumes.
-Human input and existing cache/window maintenance bypass this soft threshold. Running
-tools, accepted backend loops, and external GPU/CPU jobs are not suspended or cancelled.
+Human input and window-start maintenance bypass soft thresholds. Cache refreshes bypass
+five-hour soft thresholds but respect weekly pauses. Running tools, accepted backend
+loops, and external GPU/CPU jobs are not suspended or cancelled.
 Admission is checked before injection/queueing, again at queued execution, and on the
 actual account selected for each run attempt.
 
@@ -936,6 +937,23 @@ live, matching usage reading confirms recovery. Generic RPM/429, outage, authent
 and network failures are not quota-exhaustion evidence. Recovery uses the ordinary
 usage reader, not generation-request probes. `accountFailover` retains its independent
 same-billing authorization, and every candidate account must pass admission too.
+
+Cache refreshes use the account and model observed on the session's last successful
+model activity, including an authorized account failover, without changing its configured
+selection. They require the same Cortex-controlled system prompt, tool, plugin and route
+configuration and recheck the session after queueing. An unknown identity after restart,
+a changed configuration, or a model fallback prevents warming until suitable model
+activity establishes the identity. Weekly soft thresholds and active weekly throttles,
+including matching model-specific limits, stop cache refreshes; any confirmed hard
+quota block stops them too. Five-hour reset does not release an ongoing weekly pause.
+
+A refresh advances the cache-touch time only when it reports cache reads on the expected
+model. Zero-read or unexpected-model results still record their spend, but invalidate
+that warming identity until new model activity; they do not cause repeated cold rewrites.
+Refresh logs include the actual model and reported five-minute/one-hour write buckets.
+A fork's new writes are not assumed to have a one-hour TTL. CLI-loaded context can still
+change outside Cortex's configuration checks, so a cache hit is not guaranteed, and
+subscription quota savings cannot be inferred from API-price estimates.
 
 Deferred automatic opening turns retain immutable source events and frozen batches in
 `$CORTEX_HOME/data/deferred-deliveries.json`. A producer advances its checkpoint
