@@ -908,12 +908,55 @@ weekly, weekly-overage, Codex primary/secondary, and labeled model row. Leaving
 `threshold` out uses the row default: `0.95` for `seven_day` and
 `seven_day_overage_included`, `0.90` for other rows. Spend-only cards have no
 quota controls. Model policy identity follows the reported display label; if a
-provider renames that label, the old entry stops matching. Policy edits
-apply only to future quota observations; an already-active quota or outage
-window keeps its current state until its reset time or a manual **Resume now**
-clear. The Codex and Anthropic cards also show the account's banked resets and
-a confirmed **Reset** action; see
+provider renames that label, the old entry stops matching. Automatic-turn admission
+compares the latest live usage reading against the current policy. A CLI threshold
+warning can also hold automatic input before the usage reader catches up. An active
+legacy throttle or outage window retains its own reset/manual **Resume now** lifecycle;
+clearing it does not clear a confirmed hard quota rejection. The Codex and Anthropic
+cards also show the account's banked resets and a confirmed **Reset** action; see
 [Account usage and banked resets](./backends.md#account-usage-and-banked-resets).
+
+### Quota pauses and retained reports
+
+A configured threshold, such as `0.8`, pauses **new automatic turns** on the matching
+account and quota window. It applies to monitor and waitpoint wakes, worker reports
+and questions, team messages, agent results, scheduled input, and automatic resumes.
+Human input and existing cache/window maintenance bypass this soft threshold. Running
+tools, accepted backend loops, and external GPU/CPU jobs are not suspended or cancelled.
+Admission is checked before injection/queueing, again at queued execution, and on the
+actual account selected for each run attempt.
+
+A confirmed quota rejection is a separate hard block for that account and window,
+including maintenance. It takes effect immediately, while its persistent write is
+pending; a write failure keeps the running process fail-closed. Hard-blocked human
+input appears as **unsent** in the Web transcript and is not automatically retried.
+Disabling soft policy or clicking **Resume now** cannot erase a hard block. Each known
+reset releases only its own window; an unknown reset remains blocked until a newer,
+live, matching usage reading confirms recovery. Generic RPM/429, outage, authentication,
+and network failures are not quota-exhaustion evidence. Recovery uses the ordinary
+usage reader, not generation-request probes. `accountFailover` retains its independent
+same-billing authorization, and every candidate account must pass admission too.
+
+Deferred automatic opening turns retain immutable source events and frozen batches in
+`$CORTEX_HOME/data/deferred-deliveries.json`. A producer advances its checkpoint
+after durable handoff, not after assumed model consumption. Stable source identities
+are deduplicated across retries, including after completion or a channel rebind. On
+recovery, waiting events are merged for the original tracking/backend session, using
+the existing 30-second resume start gap. `autoResume=false` retains this backlog without
+reset-triggered starts; an explicit human continuation can include it. Independently
+authorized account failover remains governed by its own setting. Ordinary unpaused
+live injection keeps its existing acknowledgement path.
+
+An opening-input receipt means the backend runtime consumed the input; it is not proof
+of provider acceptance or generation success. After acknowledged consumption, an
+interrupted batch continues from the original history without inserting its events
+again. An ambiguous acknowledgement, changed target, or unavailable original transcript
+retains an **uncertain** batch, publishes a notice with its batch ID, and blocks blind
+automatic replay. The retained file is available for operator inspection; the notice
+has no automatic retry button. A crash between backend consumption and the local
+receipt write, or a failed disk write followed by process loss, prevents an absolute
+end-to-end or tool-side-effect exactly-once guarantee. Completed source identities
+remain retained for deduplication.
 
 Built-in job intervals must be integer milliseconds from `1000` through
 `2147483647`, the safe range for Node timers. Enabled jobs run once at daemon
@@ -946,8 +989,8 @@ user `cleanupPeriodDays` helper. An image directory goes once its session is
 neither live nor pending deletion and nothing in it changed inside the
 retention window. Orphan history and PI files
 use a two-sweep confirmation before deletion. Active direct sessions, running
-executions, pending interaction/bg-held sessions, live PI
-backend session ids, and active Claude capture pairs are protected.
+executions, pending interaction/bg-held sessions, retained deferred-delivery targets,
+live PI backend session ids, and active Claude capture pairs are protected.
 
 A session deleted by expiry or from the session menu takes its files with it: its conversation
 history, its PI transcript or its Claude transcript with the sidecar directory beside it, its turn

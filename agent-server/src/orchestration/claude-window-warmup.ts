@@ -14,6 +14,8 @@ import { createLogger } from '@core/log.js';
 import { runRegistry } from '@core/run-registry.js';
 import { getSettings } from '@core/settings.js';
 import { usageService } from '@domain/costs/usage-service.js';
+import { quotaPauseFor } from '@domain/costs/quota-admission.js';
+import { recordMaintenanceQuotaRejection } from './maintenance-quota.js';
 import { usageStore, type ProviderUsage } from '@domain/costs/usage-store.js';
 import { credentialInventory, resolveClaudeRoute, SUBSCRIPTION_CONNECTION } from '@domain/connections/index.js';
 import { routeEnvFields } from '@domain/runs/engine-spec.js';
@@ -88,11 +90,20 @@ function observe(state: WarmupState, end: WindowEnd, running: boolean, now: numb
     && (state.lastAttempt === null || now - state.lastAttempt >= WARMUP_RETRY_MS);
 }
 
+/** Match the direct warm-up's actual login and Haiku request, not a conversation selection. */
+function quotaBlocked(connection: string): boolean {
+  return quotaPauseFor({
+    backend: 'claude', provider: null, connection, model: 'haiku', thinking: null,
+  }, 'maintenance') !== null;
+}
+
 async function warmUp(state: WarmupState, deps: WarmupDeps, connection: string): Promise<boolean> {
+  if (quotaBlocked(connection)) return false;
   state.lastAttempt = deps.now();
   try {
     await deps.warm(connection);
   } catch (error) {
+    await recordMaintenanceQuotaRejection(error, connection);
     log.warn(`warm-up failed: ${(error as Error).message}`);
     return false;
   }
@@ -111,7 +122,8 @@ export async function tickWindowWarmup(state: WarmupState, deps: WarmupDeps = pr
   const now = deps.now();
   state.watchingSince ??= now;
   const connection = deps.connection();
-  if (!connection || !observe(state, await deps.windowEnd(), deps.claudeRunning(), now)) return false;
+  if (!connection || quotaBlocked(connection)) return false;
+  if (!observe(state, await deps.windowEnd(), deps.claudeRunning(), now)) return false;
   return warmUp(state, deps, connection);
 }
 
@@ -135,6 +147,7 @@ export async function tickAllWindowWarmups(
 /** The launch a turn on this connection would get: same config dir, route and credentials. It
  *  runs in a scratch directory so no project instructions ride along. */
 export function warmupLaunch(connection: string): WindowWarmupLaunch {
+  if (quotaBlocked(connection)) throw new Error('Claude window warm-up blocked by quota');
   const route = resolveClaudeRoute(connection);
   const { sets, unsets } = routeEnvFields(route);
   const env = buildClaudeEnv(

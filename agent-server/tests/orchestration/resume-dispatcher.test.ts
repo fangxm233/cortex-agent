@@ -15,10 +15,11 @@ import { runRegistry } from '../../src/core/run-registry.js';
 const NOW = 1_000_000_000_000;
 
 function baseDeps(entries: ResumeEntry[], overrides: any = {}) {
-  const calls = { route: [] as any[], taken: 0, active: [] as string[] };
+  const calls = { route: [] as any[], requeued: [] as ResumeEntry[], taken: 0, active: [] as string[] };
   const deps = {
     takeReady: (active: string[]) => { calls.taken++; calls.active = active; return entries; },
-    activeProviders: () => [],
+    activeProviders: () => [], canStart: async () => true,
+    requeue: (entry: ResumeEntry) => { calls.requeued.push(entry); },
     route: async (ctx: any) => { calls.route.push(ctx); },
     channelBusy: (_c: string) => false,
     acquireSessionUse: async (_sessionId: string) => () => {},
@@ -128,7 +129,7 @@ test('old entry is still dispatched (no staleness cutoff)', async () => {
   assert.equal(calls.route.length, 1);
 });
 
-test('direct entry on a busy channel is dropped', async () => {
+test('direct entry on a busy channel is retained', async () => {
   const adapter = new MockAdapter({ adminChannel: 'admin' });
   const { deps, calls } = baseDeps(
     [{ kind: 'direct', channel: 'C1', userMessage: 'orig', recordedAt: NOW }],
@@ -163,7 +164,7 @@ test('direct entry still resumes while only a background subagent of it is runni
   assert.equal(calls.route.length, 1, 'a child is not the conversation, so the channel is idle');
 });
 
-test('disabled flag drains the queue without dispatching', async () => {
+test('disabled flag retains the queue without dispatching', async () => {
   const adapter = new MockAdapter({ adminChannel: 'admin' });
   const prev = process.env.CORTEX_AUTO_RESUME;
   process.env.CORTEX_AUTO_RESUME = '0';
@@ -172,7 +173,8 @@ test('disabled flag drains the queue without dispatching', async () => {
     { kind: 'direct', channel: 'C1', userMessage: 'orig', recordedAt: NOW },
   ]);
   await dispatchPendingResumes(adapter as any, deps);
-  assert.equal(calls.taken, 1, 'queue must be drained');
+  assert.equal(calls.taken, 1, 'readiness checked once');
+  assert.equal(calls.requeued.length, 1, 'input is retained for explicit continuation');
   assert.equal(calls.route.length, 0, 'no dispatch when disabled');
   if (prev === undefined) delete process.env.CORTEX_AUTO_RESUME; else process.env.CORTEX_AUTO_RESUME = prev;
   resetSettingsForTests();

@@ -146,6 +146,7 @@ export class ClaudeEngineSession implements EngineSession {
       base = await this.session.sendMessage(prompt.text, {
         attachments: prompt.attachments,
         ...claudeTurnCallbacks(push),
+        onInputConsumed: (event) => queue.push(event),
       });
       pushDerivedTurnEvents(push, base, this.session);
     } catch (err: any) {

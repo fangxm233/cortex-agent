@@ -1,4 +1,8 @@
-import { describe, test } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
+import type { QuotaPause } from '../../src/domain/costs/quota-admission.js';
+const quota = vi.hoisted(() => ({ pause: vi.fn((): QuotaPause | null => null) }));
+vi.mock('@domain/costs/quota-admission.js', () => ({ quotaPauseFor: quota.pause, recordQuotaRejection: vi.fn(), observeQuotaUsage: vi.fn() }));
+afterEach(() => quota.pause.mockReset());
 import assert from 'node:assert/strict';
 
 import {
@@ -87,6 +91,51 @@ describe('sweepCacheKeepWarm', () => {
       cache_read_tokens: 165_180, cache_creation_tokens: 1_017, provider: 'anthropic', model: 'claude-x',
       session_id: 'track-1',
     }]);
+  });
+
+  test('hard quota prevents enqueueing a maintenance refresh', async () => {
+    quota.pause.mockReturnValue({ kind: 'hard', provider: 'anthropic', route: 'subscription', windows: [] });
+    const { deps, log } = makeDeps([session()], { active: { 'backend-1': NOW - 55 * MIN } });
+    assert.equal(await sweepCacheKeepWarm(deps), 0);
+    assert.deepEqual(log.queued, []);
+    assert.deepEqual(log.refreshed, []);
+  });
+
+  test('a hard latch arriving in the queue prevents refresh and cost recording', async () => {
+    const { deps, log } = makeDeps([session()], { active: { 'backend-1': NOW - 55 * MIN } }, {
+      runQueued: async (_channel, fn) => {
+        quota.pause.mockReturnValue({ kind: 'hard', provider: 'anthropic', route: 'subscription', windows: [] });
+        return fn();
+      },
+    });
+    assert.equal(await sweepCacheKeepWarm(deps), 0);
+    assert.deepEqual(log.refreshed, []);
+    assert.deepEqual(log.costs, []);
+  });
+
+  test('queued execution re-resolves and gates the actual credential', async () => {
+    let selection = session().selection!;
+    const { deps, log } = makeDeps([session()], { active: { 'backend-1': NOW - 55 * MIN } }, {
+      settings: () => ({ hours: 6, subscriptionConnections: ['subscription', 'school'] }),
+      selection: () => selection,
+      runQueued: async (_channel, fn) => {
+        selection = { ...selection, connection: 'school' };
+        quota.pause.mockImplementation((...args: unknown[]) => {
+          const [candidate] = args as [typeof selection];
+          return candidate.connection === 'school'
+            ? { kind: 'hard', provider: 'anthropic', route: 'school', windows: [] } : null;
+        });
+        return fn();
+      },
+    });
+    assert.equal(await sweepCacheKeepWarm(deps), 0);
+    assert.deepEqual(log.refreshed, []);
+  });
+
+  test('maintenance refresh asks for soft-bypass purpose', async () => {
+    const { deps } = makeDeps([session()], { active: { 'backend-1': NOW - 55 * MIN } });
+    assert.equal(await sweepCacheKeepWarm(deps), 1);
+    assert.ok(quota.pause.mock.calls.some((args: unknown[]) => args[1] === 'maintenance'));
   });
 
   test('does nothing when the setting is 0', async () => {

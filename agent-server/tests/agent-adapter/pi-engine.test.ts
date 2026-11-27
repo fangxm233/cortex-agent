@@ -14,6 +14,90 @@ function spec(sessionKey: string): EngineSpec {
   return engineSpecFixture({ sessionId: null, sessionKey, resume: false, piProvider: 'fake' });
 }
 
+async function receiptCheckpoint(events: RunEvent[], expected: RunEvent[]) {
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.deepEqual(events.filter((event) => event.type === 'input_consumed'), expected);
+}
+
+test.each([null, 'previous-entry'])('PI receipts follow opening acceptance once, after %s', async (leafId) => {
+  const fake = makeFakeRuntimeFactory();
+  const engine = new PIAdapter(fake.factory).open(spec('opening-receipt'));
+  const run = engine.run({ text: 'opening' }, { awaitBackground: 'none' });
+  const events: RunEvent[] = [];
+  const drained = (async () => { for await (const event of run.events) events.push(event); })();
+  const runtime = await fake.runtime(0);
+  await runtime.nextCall('prompt');
+  await receiptCheckpoint(events, []);
+  runtime.leafId = leafId;
+  runtime.emit({ type: 'agent_start' });
+  await receiptCheckpoint(events, []);
+  runtime.emitUserMessage('opening');
+  runtime.emitUserMessage('opening');
+  const expected: RunEvent[] = [{ type: 'input_consumed', backendSessionId: 'fake-opening-receipt',
+    ...(leafId ? { position: { after: leafId } } : {}) }];
+  await receiptCheckpoint(events, expected);
+  const injected = engine.steer({ text: 'follow up' }, 'receipt-injection');
+  assert.equal(injected.accepted, true);
+  runtime.leafId = 'opening-entry';
+  runtime.emitUserMessage('follow up');
+  runtime.emitAgentEnd();
+  await run.result;
+  await drained;
+  await receiptCheckpoint(events, expected);
+  assertInjectionReceipt(events);
+  await engine.close();
+});
+
+function assertInjectionReceipt(events: RunEvent[]) {
+  assert.deepEqual(events.filter((event) => event.type === 'injection_delivered'), [{
+    type: 'injection_delivered', injectionId: 'receipt-injection', foldedIntoTurn: true,
+    position: { after: 'opening-entry' },
+  }]);
+}
+
+test('PI history observed during runtime creation is not opening acceptance', async (t) => {
+  const fake = makeFakeRuntimeFactory();
+  const adapter = new PIAdapter(async (request, callbacks, services) => {
+    callbacks.onEvent({ type: 'message_start', message: { role: 'user', content: [] } });
+    return fake.factory(request, callbacks, services);
+  });
+  const engine = adapter.open(spec('receipt-history'));
+  t.onTestFinished(() => engine.close());
+  const run = engine.run({ text: 'opening' }, { awaitBackground: 'none' });
+  const runtime = await fake.runtime(0);
+  await runtime.nextCall('prompt');
+  runtime.emitAgentStart();
+  runtime.emitAgentEnd();
+  await run.result;
+  const receipts = (await collectEvents(run.events)).filter((event) => event.type === 'input_consumed');
+  assert.deepEqual(receipts, [{ type: 'input_consumed', backendSessionId: 'fake-receipt-history' }]);
+});
+
+test('PI preflight rejection has no receipt; each later run gets its own receipt', async (t) => {
+  const fake = makeFakeRuntimeFactory();
+  const engine = new PIAdapter(async (request, callbacks, services) => {
+    const handle = await fake.factory(request, callbacks, services);
+    fake.runtimes[0].promptRejections.push(new Error('preflight refused'));
+    return handle;
+  }).open(spec('receipt-retry'));
+  t.onTestFinished(() => engine.close());
+  const failed = engine.run({ text: 'opening' }, { awaitBackground: 'none' });
+  await assert.rejects(failed.result, /preflight refused/);
+  const failedEvents = await collectEvents(failed.events);
+  assert.equal(failedEvents.some((event) => event.type === 'input_consumed'), false);
+  const runtime = await fake.runtime(0);
+  for (let index = 0; index < 2; index++) {
+    const run = engine.run({ text: 'opening' }, { awaitBackground: 'none' });
+    await runtime.nextCall('prompt');
+    runtime.emitAgentStart();
+    runtime.emitUserMessage('opening');
+    runtime.emitAgentEnd();
+    await run.result;
+    const receipts = (await collectEvents(run.events)).filter((event) => event.type === 'input_consumed');
+    assert.deepEqual(receipts, [{ type: 'input_consumed', backendSessionId: 'fake-receipt-retry' }]);
+  }
+});
+
 /** The trailing phase the engine appends once a PI turn's stream has ended. */
 const DONE: RunEvent = {
   type: 'phase', phase: 'done', pendingBackground: 0, undeliveredBackground: 0,
@@ -75,9 +159,11 @@ test('open().run() yields the phased events, in order, for a scripted PI turn', 
     finalOutput: 'hello',
   };
   // The RunEvent stream is the tapped protocol record phased foreground, minus `turn_complete`
-  // (the marker, not a result), plus the authoritative result and the terminal phase.
+  // (the marker, not a result), plus the input receipt, authoritative result and terminal phase.
   const expected: RunEvent[] = [
-    ...raw
+    toRunEvent(raw[0], 'foreground'),
+    { type: 'input_consumed', backendSessionId: 'fake-pi-engine-parity' },
+    ...raw.slice(1)
       .filter((event) => event.type !== 'turn_complete')
       .map((event) => toRunEvent(event, 'foreground')),
     { type: 'foreground_result', result: expectedResult },
@@ -110,7 +196,7 @@ test('open().run() rejects a failed PI turn with the provider error', async (t) 
 
   // A rejected turn ends the run stream with its terminal phase and no foreground result.
   const events = await collectEvents(run.events);
-  assert.deepEqual(events.map((event) => event.type), ['engine_started', 'cost_record', 'phase']);
+  assert.deepEqual(events.map((event) => event.type), ['engine_started', 'input_consumed', 'cost_record', 'phase']);
   assert.deepEqual(events.at(-1), DONE);
 });
 

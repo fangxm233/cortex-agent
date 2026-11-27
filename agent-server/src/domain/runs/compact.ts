@@ -2,6 +2,7 @@
 import type { Backend, EngineSession, EngineSpec, AgentCompactResult } from '../../agent-adapter/types.js';
 import type { EngineSelection } from '../agents/engine-selection.js';
 import { recordCost } from '../costs/cost-tracker.js';
+import { quotaPauseFor } from '../costs/quota-admission.js';
 import type { ClaudeRoute } from '../connections/claude-route.js';
 import { spawnRouteName } from '../connections/index.js';
 import { engines } from './engines.js';
@@ -74,6 +75,7 @@ export async function compactAgentContext(
   }
   const route = deps.route(request.selection);
   const spec = buildEngineSpec(request, request.selection, { route });
+  if (quotaPauseFor(request.selection, 'maintenance')) throw new Error('Quota exhausted; context compaction is waiting for reset or confirmed recovery');
   const result = await deps.acquireEngine(spec).compact();
   const cost = compactCostEntry(target, result, route);
   if (cost) await deps.recordCost(cost);

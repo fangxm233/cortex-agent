@@ -226,3 +226,21 @@ test('runMigrations preserves legacy fields when existing provider state is malf
     warnSpy.mockRestore();
   }
 });
+
+
+test('hard quota latches survive concurrent soft clears and unrelated provider state writes', async () => {
+  const filePath = path.join(nextDir(), 'provider-state.json');
+  const repo = new ProviderStateRepo(filePath);
+  assert.deepEqual(await repo.getHardQuotaBlocks(), []);
+  const blocks = [{ provider: 'anthropic', route: 'work', windows: [
+    { type: 'seven_day', resetsAt: null, observedAt: Date.now() },
+  ] }];
+  await repo.setHardQuotaBlocks(blocks);
+  await Promise.all([
+    repo.setRateLimitThrottle(null), repo.setResumeQueue(resumeEntries()), repo.setProviderUsage([]),
+  ]);
+  await repo.flush();
+  assert.deepEqual(await new ProviderStateRepo(filePath).getHardQuotaBlocks(), blocks);
+  await repo.setHardQuotaBlocks([]);
+  assert.deepEqual(await repo.getResumeQueue(), resumeEntries());
+});

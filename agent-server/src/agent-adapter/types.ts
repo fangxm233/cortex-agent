@@ -63,7 +63,7 @@ export interface CortexContextEnv {
 export interface EngineSpec {
   engineKey: string;
   cwd?: string;
-  resume: { backendSessionId: string | null; resume: boolean };
+  resume: { backendSessionId: string | null; resume: boolean; requireExisting?: boolean };
   model: { id?: string; provider?: string; thinking?: string; benchmarkMaxOutputTokens?: number };
   prompt: { system?: string; append?: string };
   tools: { canonical?: string[]; rawClaude?: string };
@@ -106,6 +106,9 @@ export interface AgentUsageScope {
 export function resolveMcpComposition(explicit: McpComposition | undefined): McpComposition {
   return explicit ?? 'direct';
 }
+
+/** Per-turn adapter port for the opening-input receipt, separate from injection acknowledgements. */
+export type InputConsumedSink = (event: Extract<RunEvent, { type: 'input_consumed' }>) => void;
 
 export interface UserMessage {
   text: string;

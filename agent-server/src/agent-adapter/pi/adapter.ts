@@ -126,6 +126,9 @@ export class PIAdapter implements EngineAdapter {
   private resolveSpawnSessionPath(spec: EngineSpec, sessionDir: string): string | null {
     if (!spec.resume.resume || !spec.resume.backendSessionId) return null;
     const sessionPath = this.resolveSessionPath(spec.resume.backendSessionId);
+    if (sessionPath === null && spec.resume.requireExisting) {
+      throw Object.assign(new Error(`Pinned backend resume target is unavailable: ${spec.resume.backendSessionId}`), { code: 'PINNED_BACKEND_UNAVAILABLE' });
+    }
     if (sessionPath === null) {
       log.info(`PI resume target '${spec.resume.backendSessionId}' not found (no live session or file in ${sessionDir}); starting fresh`);
     }

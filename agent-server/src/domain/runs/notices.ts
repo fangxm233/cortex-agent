@@ -141,6 +141,7 @@ export class AttemptNoticeTracker {
   }
 
   emitTerminalRateLimit(result: AgentResult): void {
+    if (result.inputNotDispatched) return;
     if (this.emitAutoResume(result.rateLimitProvider, result.rateLimitRoute)) return;
     const detail = result.rateLimitMessage;
     if (typeof detail === 'string' && detail.startsWith('API Error:')) this.emitTerminal(detail);

@@ -2,7 +2,7 @@ import type { CSSProperties } from 'react';
 import { MENU_FOCUS } from '@/design/MenuChrome';
 import type { AuthNoticeAction, ChatNoticeLevel, NoticeAction } from '@cortex-agent/ui-contract';
 import { useOptionalLoginFlow } from '@/features/auth/LoginFlowProvider';
-import { useVocab, useVocabOptional, type Vocab } from '@/i18n';
+import { fmt, useVocab, useVocabOptional, type Vocab } from '@/i18n';
 import { ClaudeUpdateNoticeButton } from '@/features/claude-code-update/ClaudeUpdateNoticeButton';
 
 export interface NoticeTone {
@@ -70,7 +70,7 @@ function NoticeActionButton({
   if (action.kind === 'update-claude-code') {
     return <ClaudeUpdateNoticeButton required={action.required} style={(disabled) => actionButtonStyle(tone.fg, disabled)} />;
   }
-  if (!onAction) return null;
+  if (action.kind !== 'cancel-resume' || !onAction) return null;
   return (
     <button
       type="button" className={MENU_FOCUS} data-notice-action={action.kind} disabled={done}
@@ -97,7 +97,12 @@ function AuthActionButton({ action }: { action: AuthNoticeAction }) {
 }
 
 function localizedNoticeText(text: string, action: NoticeAction | undefined, vocab: Vocab): string {
-  return action?.kind === 'cancel-resume' ? vocab.noticeRateLimitAutoResume : text;
+  switch (action?.kind) {
+    case 'cancel-resume': return vocab.noticeRateLimitAutoResume;
+    case 'quota-paused': return action.reason === 'hard' ? vocab.noticeQuotaPausedHard : vocab.noticeQuotaPausedSoft;
+    case 'delivery-uncertain': return fmt(vocab.noticeDeliveryUncertain, { batchId: action.batchId });
+    default: return text;
+  }
 }
 
 export function ChatNotice({

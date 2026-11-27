@@ -1,5 +1,6 @@
 import { act, create } from 'react-test-renderer';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { NoticeAction } from '@cortex-agent/ui-contract';
 import { LangProvider } from '@/i18n';
 import { ChatNotice } from './ChatNotice';
 
@@ -9,6 +10,52 @@ vi.mock('@/features/auth/LoginFlowProvider', () => ({
 }));
 
 describe('ChatNotice', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it.each([
+    {
+      label: 'hard quota pause', action: { kind: 'quota-paused', reason: 'hard' },
+      en: 'Quota exhausted — new requests are waiting for reset or confirmed recovery. Human input is retained unsent without automatic retry; automatic reports stay queued. Active tools and external jobs continue.',
+      zh: '配额已耗尽，新请求需等待重置或确认恢复。人工输入保留为未发送，不会自动重试；自动报告保留在队列中。运行中的工具和外部任务继续执行。',
+    },
+    {
+      label: 'soft quota pause', action: { kind: 'quota-paused', reason: 'soft' },
+      en: 'Automatic turns are paused at the configured quota threshold. Reports are durably queued; active work continues.',
+      zh: '已达到配置的配额阈值，自动轮次已暂停。报告已持久排队，正在进行的工作继续执行。',
+    },
+    {
+      label: 'uncertain delivery', action: { kind: 'delivery-uncertain', batchId: 'batch-42' },
+      en: 'Delivery acknowledgement is ambiguous after an interruption. Content is retained under batch batch-42 and will not be automatically replayed. You can inspect it and decide what to do.',
+      zh: '中断后无法确认交付回执。内容已保留在批次 batch-42 下，不会自动重放。你可以检查内容并决定如何处理。',
+    },
+  ] satisfies { label: string; action: NoticeAction; en: string; zh: string }[])(
+    'localizes $label without controls and preserves cancel-resume', ({ action, en, zh }) => {
+      for (const [lang, expected] of [['en', en], ['zh', zh]]) {
+        vi.stubGlobal('window', { localStorage: { getItem: () => lang } });
+        const onAction = vi.fn();
+        const renderer = create(
+          <LangProvider>
+            <ChatNotice level="warning" text="server fallback" noticeAction={action} onNoticeAction={onAction} />
+          </LangProvider>,
+        );
+        expect(renderer.root.findAllByType('span')[1].children).toEqual([expected]);
+        expect(renderer.root.findAllByType('button')).toHaveLength(0);
+        expect(onAction).not.toHaveBeenCalled();
+
+        const cancel = { kind: 'cancel-resume' as const };
+        renderer.update(<LangProvider><ChatNotice level="warning" text="server fallback"
+          noticeAction={cancel} onNoticeAction={onAction} /></LangProvider>);
+        const button = renderer.root.findByType('button');
+        expect(button.props.disabled).toBe(false);
+        act(() => { button.props.onClick(); });
+        expect(onAction).toHaveBeenCalledWith(cancel);
+        renderer.update(<LangProvider><ChatNotice level="warning" text="server fallback"
+          noticeAction={cancel} onNoticeAction={onAction} noticeActionDone /></LangProvider>);
+        expect(renderer.root.findByType('button').props.disabled).toBe(true);
+        renderer.unmount();
+      }
+    },
+  );
 
   it('invokes the one-click auth action without rendering its metadata', () => {
     const action = {

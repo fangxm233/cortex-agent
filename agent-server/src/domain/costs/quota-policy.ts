@@ -1,0 +1,33 @@
+import { getSettings, rateLimitPolicyAccount } from '@core/settings.js';
+
+const TYPE_THRESHOLDS: Record<string, number> = {
+  five_hour: 0.90,
+  seven_day: 0.95,
+  seven_day_overage_included: 0.95,
+};
+
+export function thresholdFor(type: string, override: number | null): number {
+  return override ?? TYPE_THRESHOLDS[type] ?? 0.90;
+}
+
+/** Labels identify model windows, but are display-only for account-wide windows. */
+export function sameWindowIdentity(
+  type: string, label: string | undefined, candidate: { type: string; label?: string },
+): boolean {
+  return candidate.type === type && (type !== 'model_scoped' || candidate.label === label);
+}
+
+/** Account window policy, provider window policy, legacy provider switch, then defaults. */
+export function resolveProviderPolicy(
+  provider: string, route: string | null | undefined, type: string, label?: string,
+): { enabled: boolean; threshold: number | null } {
+  const override = getSettings().providerRateLimits[provider];
+  const matches = (candidate: { type: string; label?: string }) => sameWindowIdentity(type, label, candidate);
+  const window = override?.accounts?.[rateLimitPolicyAccount(provider, route)]?.windows.find(matches)
+    ?? override?.windows?.find(matches);
+  if (window) return { enabled: window.enabled, threshold: window.threshold ?? null };
+  if (typeof override?.enabled === 'boolean') {
+    return { enabled: override.enabled, threshold: override.threshold ?? null };
+  }
+  return { enabled: true, threshold: null };
+}

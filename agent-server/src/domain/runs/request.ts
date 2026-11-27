@@ -21,6 +21,8 @@ export interface RunRequest {
     sessionId: string | null;
     /** Backend resume target (Claude `--resume` / PI `--session`); null for a fresh session. */
     backendSessionId: string | null;
+    /** Deferred delivery must not silently create fresh history when its original transcript is missing. */
+    requireExisting?: boolean;
     /** Pool key: session id, `thr:<id>:<slot>` or `<sessionId>::hook`. */
     engineKey: string;
     };
@@ -46,6 +48,8 @@ export interface RunRequest {
     callbackSource?: string | null;
     executionKind: 'local' | 'scheduled';
     isUserInitiated: boolean;
+    /** Trusted input origin for quota admission, independent of presentation/legacy user flags. */
+    quotaPurpose?: 'human' | 'automatic';
     /** The session may lead a team (team mode): its engine also loads the worker tools. */
     teamLead?: boolean;
     /** The session is a team worker: its engine also loads `mark_routine`. */

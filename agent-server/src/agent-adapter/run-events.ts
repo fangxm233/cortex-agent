@@ -16,6 +16,9 @@ export type RunPhase = 'foreground' | 'background' | 'done';
  *  run's own vocabulary (dialogs, injections, accounting, terminal results). */
 export type RunEvent =
   | { type: 'engine_started'; backendSessionId: string; sessionFile?: string }
+  /** Once per run, when its opening user input is consumed by the backend runtime. This is not
+   *  provider acceptance or successful generation; startup and writes alone do not emit it. */
+  | { type: 'input_consumed'; backendSessionId?: string; position?: TranscriptPosition }
   | { type: 'phase'; phase: RunPhase; pendingBackground: number; undeliveredBackground: number }
   | {
       type: 'assistant_text'; text: string; blockId?: string; model?: string | null;

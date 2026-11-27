@@ -78,11 +78,11 @@ test('delivery forwards the origin\'s system origin onto the routed message', as
   assert.equal(calls[0].message.systemOrigin, 'agent-result');
 });
 
-test('delivery with nowhere to go is dropped, not queued for hours later', async () => {
+test('an automatic delivery without an adapter or resolvable target fails back to its producer', async () => {
   const routed: any[] = [];
-  await deliverToSession({
+  await assert.rejects(deliverToSession({
     channel: 'C1', text: 'hello', origin: 'agent-result',
     route: async (ctx) => { routed.push(ctx); },
-  });
-  assert.deepEqual(routed, [], 'no adapter in the runtime ⇒ logged and dropped');
+  }));
+  assert.deepEqual(routed, [], 'unavailable transport cannot acknowledge a lost automatic event');
 });

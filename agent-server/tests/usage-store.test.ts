@@ -191,3 +191,22 @@ test('a header reading keeps the reset credits only an account read knows, and p
   assert.deepEqual(stored[0].resetCredits, resetCredits);
   assert.equal(stored[0].windows[0].utilization, 0.5);
 });
+
+
+test('admission observer only sees accepted persisted usage, including concurrent snapshot merges', async () => {
+  let records: ProviderUsage[] = [];
+  const observations: ProviderUsage[][] = [];
+  let fail = false;
+  const store = new UsageStore({ load: async () => records, save: async (next) => {
+    if (fail) throw new Error('disk unavailable');
+    records = next;
+  } }, undefined, { observe: (rows) => { observations.push(structuredClone([...rows])); } });
+  await store.update({ ...usage('alpha'), observedAt: 200 });
+  await store.update({ ...usage('alpha'), observedAt: 100 });
+  assert.equal(observations.length, 1);
+  await store.commit([{ ...usage('alpha'), observedAt: 150 }]);
+  assert.equal(observations[1][0].observedAt, 200);
+  fail = true;
+  await assert.rejects(store.update({ ...usage('alpha'), observedAt: 300 }), /disk unavailable/);
+  assert.equal(observations.length, 2);
+});

@@ -20,6 +20,7 @@ import { effectiveBackendSessionId, sessionStore, type Session } from '@store/se
 import { hasRunningBackgroundRuns } from '@domain/agents/subagent/registry.js';
 import type { EngineSelection } from '@domain/agents/engine-selection.js';
 import { recordCost } from '@domain/costs/cost-tracker.js';
+import { quotaPauseFor } from '@domain/costs/quota-admission.js';
 import { resolveRunRoute, resolveRunSelection } from '@domain/runs/config-resolver.js';
 import { credentialInventory, routeName } from '@domain/connections/index.js';
 import { buildEngineSpec } from '@domain/runs/engine-spec.js';
@@ -31,6 +32,7 @@ import { lastCacheTouch, lastModelActivity, noteCacheRefresh } from '../agent-ad
 import { computeTranscriptPath } from '../agent-adapter/claude/transcript-path.js';
 import { conduitQueues, enqueueAndWait } from './conduit-queue.js';
 import { conversationEngineRequest } from './conversation-request.js';
+import { recordMaintenanceQuotaRejection } from './maintenance-quota.js';
 import { countMonitors, countOpenWaitpoints, describeTeam, isWorkerBusy, type WorkerView } from './team-state.js';
 
 const log = createLogger('cache-keep-warm');
@@ -125,7 +127,7 @@ export async function dueTarget(
   const backendSessionId = largeClaudeSession(session);
   if (!backendSessionId || !(await deps.hasWakeSource(session))) return null;
   const selection = subscriptionSelection(session, deps, settings.subscriptionConnections);
-  if (!selection) return null;
+  if (!selection || quotaPauseFor(selection, 'maintenance')) return null;
   const target = { session, backendSessionId, selection };
   return refreshDue(target, deps, settings.hours) && !deps.busy(session.channel) ? target : null;
 }
@@ -150,6 +152,16 @@ function costEntry(target: KeepWarmTarget, result: CacheRefreshResult): KeepWarm
   };
 }
 
+/** Re-resolve credentials after queueing; never switch a queued refresh onto a different login. */
+function queuedRefresh(
+  target: KeepWarmTarget, deps: KeepWarmDeps, settings: KeepWarmSettings,
+): Promise<CacheRefreshResult | null> {
+  const selection = subscriptionSelection(target.session, deps, settings.subscriptionConnections);
+  if (!selection || quotaPauseFor(selection, 'maintenance')) return Promise.resolve(null);
+  if (routeName(selection) !== routeName(target.selection)) return Promise.resolve(null);
+  return refreshDue(target, deps, settings.hours) ? deps.refresh(target) : Promise.resolve(null);
+}
+
 /** One refresh, queued on the session's channel so a wake that arrives meanwhile waits for it. A
  *  turn that got into the queue first has already warmed the cache, so the refresh then skips. */
 async function refreshTarget(
@@ -158,9 +170,9 @@ async function refreshTarget(
   const id = shortSessionId(target.session.sessionId);
   let result: CacheRefreshResult | null;
   try {
-    result = await deps.runQueued(target.session.channel, async () =>
-      refreshDue(target, deps, settings.hours) ? deps.refresh(target) : null);
+    result = await deps.runQueued(target.session.channel, () => queuedRefresh(target, deps, settings));
   } catch (error) {
+    await recordMaintenanceQuotaRejection(error, routeName(target.selection));
     log.warn(`cache refresh ${id} failed: ${(error as Error).message}`);
     return false;
   }
@@ -231,6 +243,9 @@ export function keepWarmLaunch(target: KeepWarmTarget): CacheRefreshLaunch {
     ids: { sessionId: session.sessionId, backendSessionId, projectId: session.projectId ?? 'general' },
     channel: session.channel, session, trigger: 'cache-refresh',
   });
+  request.selection = { ...request.selection, connection: routeName(request.selection) };
+  if (routeName(request.selection) !== routeName(target.selection)) throw new Error('Cache refresh credential changed');
+  if (quotaPauseFor(request.selection, 'maintenance')) throw new Error('Cache refresh blocked by quota');
   const spec = buildEngineSpec(request, request.selection, {
     route: resolveRunRoute(request.selection),
     executionId: `cache-refresh-${randomUUID()}`,

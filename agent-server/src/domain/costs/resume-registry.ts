@@ -64,9 +64,11 @@ function takeable(entry: ResumeEntry, active: Set<string>, switchable: ReadonlyS
 
 function takeReadyFrom(
   map: Map<string, ResumeEntry>, active: Set<string>, switchable: ReadonlySet<string>,
+  held: ReadonlySet<string>,
 ): ResumeEntry[] {
   const ready: ResumeEntry[] = [];
   for (const [key, entry] of map) {
+    if (held.has(entry.channel)) continue;
     const taken = takeable(entry, active, switchable);
     if (!taken) continue;
     map.delete(key);
@@ -142,9 +144,11 @@ function removeDirectResume(channel: string): boolean {
 
 /** Take what may start now: entries whose login is no longer limited, and those of the
  *  `switchable` channels, which can go on on another login. */
-function takeReadyResumes(activeProviders: string[], switchable: ReadonlySet<string> = new Set()): ResumeEntry[] {
+function takeReadyResumes(
+  activeProviders: string[], switchable: ReadonlySet<string> = new Set(), held: ReadonlySet<string> = new Set(),
+): ResumeEntry[] {
   const active = new Set(activeProviders);
-  const ready = takeReadyFrom(_direct, active, switchable);
+  const ready = takeReadyFrom(_direct, active, switchable, held);
   if (ready.length > 0) {
     persist();
     fireChange();

@@ -15,6 +15,10 @@ import { deliverToSession } from './session-gateway.js';
 import { acquireSessionUse } from '@domain/sessions/session-use.js';
 import { runRegistry } from '@core/run-registry.js';
 import { createLogger } from '@core/log.js';
+import { dispatchDeferredDeliveries } from './deferred-dispatcher.js';
+import { deferredDeliveries } from './deferred-delivery.js';
+import { quotaTurnContext, turnQuotaPause } from './quota-turn-admission.js';
+import { conduitQueues } from './conduit-queue.js';
 
 const log = createLogger('resume-dispatcher');
 
@@ -28,11 +32,12 @@ export function isAutoResumeEnabled(): boolean {
 }
 
 export interface ResumeDeps {
-  takeReady: (activeProviders: string[], switchable: ReadonlySet<string>) => ResumeEntry[];
+  takeReady: (activeProviders: string[], switchable: ReadonlySet<string>, held?: ReadonlySet<string>) => ResumeEntry[];
   activeProviders: () => string[];
   pending: () => ResumeEntry[];
   /** Whether a waiting conversation can go on now on a free login other than the one it hit. */
   canContinue: (entry: ResumeEntry) => Promise<boolean>;
+  canStart: (entry: ResumeEntry) => Promise<boolean>;
   route: (ctx: Parameters<typeof agentRunner.route>[0]) => Promise<void>;
   channelBusy: (channel: string) => boolean;
   acquireSessionUse: (sessionId: string) => Promise<(() => void) | null>;
@@ -47,10 +52,11 @@ function defaultDeps(): ResumeDeps {
     activeProviders: () => getThrottleState().providers.map((entry) => throttleKey(entry.provider, entry.route)),
     pending: pendingResumes,
     canContinue: sessionContinues,
+    canStart: sessionAdmitted,
     route: (ctx) => agentRunner.route(ctx),
     // Subagent children ride on their parent's channel and outlive its turn; counting them read an
     // idle conversation as busy, which dropped its direct resume.
-    channelBusy: (ch) => runRegistry.getOwnByChannel(ch).length > 0,
+    channelBusy: (ch) => conduitQueues.has(ch) || runRegistry.getOwnByChannel(ch).length > 0,
     acquireSessionUse: (sessionId) => acquireSessionUse(sessionId),
     delay: (ms) => new Promise((r) => setTimeout(r, ms)),
     requeue: requeueResume,
@@ -67,7 +73,7 @@ async function sessionContinues(entry: ResumeEntry): Promise<boolean> {
   if (!getSettings().accountFailover || !entry.trackSessionId) return false;
   try {
     const session = await sessionStore.getById(entry.trackSessionId);
-    return !!session && startsOnFreeLogin(resolveRunSelection({ channel: entry.channel, session }));
+    return !!session && startsOnFreeLogin(resolveRunSelection({ channel: entry.channel, session }), { quotaPurpose: 'automatic' });
   } catch (e) {
     log.warn(`Failover check failed (${entryKey(entry)}): ${(e as Error).message}`);
     return false;
@@ -88,7 +94,7 @@ export function registerResumeWakeOnAgentSettle(
   bus: EventBus,
   adapter: PlatformAdapter,
   dispatch: ResumeDispatch = dispatchPendingResumes,
-  hasWaiting: () => boolean = () => getResumeCount() > 0,
+  hasWaiting: () => boolean = () => true,
 ): () => void {
   const wake = () => { void dispatch(adapter); };
   const completed = bus.subscribe('agent.completed', wake);
@@ -107,11 +113,10 @@ export function registerResumeWakeOnAgentSettle(
 
 /** What this dispatch may start: every ready entry with auto-resume on. With it off the rest are
  *  dropped as before, but account failover's are kept — the user turned that on separately. */
-function dispatchable(ready: ResumeEntry[]): ResumeEntry[] {
+function dispatchable(ready: ResumeEntry[], deps: ResumeDeps): ResumeEntry[] {
   if (isAutoResumeEnabled()) return ready;
   const kept = ready.filter((entry) => entry.failover === true);
-  const dropped = ready.length - kept.length;
-  if (dropped > 0) log.info(`Auto-resume disabled — dropped ${dropped} ready entry(ies)`);
+  for (const entry of ready.filter(item => !item.failover)) deps.requeue(entry);
   return kept;
 }
 
@@ -119,7 +124,7 @@ function dispatchable(ready: ResumeEntry[]): ResumeEntry[] {
  *  other was woken by its window reset and is dropped, as it always has been. */
 function skipBusy(entry: ResumeEntry, deps: ResumeDeps): void {
   log.info(`Resume skip (${entryKey(entry)}): channel already has a running execution`);
-  if (entry.failover) deps.requeue(entry);
+  deps.requeue(entry);
 }
 
 /** Drain entries whose provider is no longer active and re-enter each target.
@@ -127,9 +132,9 @@ function skipBusy(entry: ResumeEntry, deps: ResumeDeps): void {
 export async function dispatchPendingResumes(adapter: PlatformAdapter, overrides: Partial<ResumeDeps> = {}): Promise<void> {
   const deps = { ...defaultDeps(), ...overrides };
   const switchable = await switchableChannels(deps);
-  const entries = dispatchable(deps.takeReady(deps.activeProviders(), switchable));
-  if (entries.length === 0) return;
-  log.info(`Rate-limit window reset — resuming ${entries.length} interrupted target(s)`);
+  const held = await heldChannels(deps, switchable);
+  const entries = dispatchable(deps.takeReady(deps.activeProviders(), switchable, held), deps);
+  if (entries.length > 0) log.info(`Rate-limit window reset — resuming ${entries.length} interrupted target(s)`);
 
   let dispatched = 0;
   for (const entry of entries) {
@@ -144,10 +149,15 @@ export async function dispatchPendingResumes(adapter: PlatformAdapter, overrides
       await resumeDirect(entry, adapter, deps);
       dispatched++;
     } catch (e) {
+      deps.requeue(entry);
       log.error(`Resume failed (${entryKey(entry)}): ${(e as Error).message}`);
     }
   }
-  log.info(`Resume complete — dispatched ${dispatched}/${entries.length}`);
+  await dispatchDeferredDeliveries(adapter, {
+    route: deps.route, delay: deps.delay, alreadyDispatched: dispatched,
+    skipChannels: new Set(entries.map(entry => entry.channel)),
+  });
+  if (entries.length > 0) log.info(`Resume complete — dispatched ${dispatched}/${entries.length}`);
 }
 
 async function resumeDirect(entry: ResumeEntry, adapter: PlatformAdapter, deps: ResumeDeps): Promise<void> {
@@ -162,9 +172,31 @@ async function resumeDirect(entry: ResumeEntry, adapter: PlatformAdapter, deps: 
     await deliverToSession({
       channel: entry.channel, text: notice, origin: 'resume',
       raw: { originalMessage: entry.userMessage },
+      deliveryId: `resume:${entry.trackSessionId ?? entry.channel}:${entry.recordedAt}`,
       adapter, route: deps.route,
     });
   } finally {
     release?.();
   }
+}
+
+async function sessionAdmitted(entry: ResumeEntry): Promise<boolean> {
+  try {
+    const { target, selection } = await quotaTurnContext(entry.channel);
+    if (entry.trackSessionId && target?.sessionId !== entry.trackSessionId) return false;
+    return !turnQuotaPause(selection, 'automatic');
+  } catch {
+    return false;
+  }
+}
+
+/** Keep blocked work in its registry before takeReady can publish a change and wake another drain. */
+async function heldChannels(deps: ResumeDeps, switchable: ReadonlySet<string>): Promise<Set<string>> {
+  const held = new Set<string>();
+  for (const entry of deps.pending()) {
+    const disabled = !isAutoResumeEnabled() && !entry.failover && !switchable.has(entry.channel);
+    const owned = entry.trackSessionId && await deferredDeliveries.hasWaiting(entry.trackSessionId);
+    if (disabled || owned || deps.channelBusy(entry.channel) || !await deps.canStart(entry)) held.add(entry.channel);
+  }
+  return held;
 }

@@ -15,7 +15,7 @@ import type { EngineSelection } from '../agents/engine-selection.js';
 import { publishAuthRecovered, publishAuthRequired, classifyAuthError } from '../auth/auth-events.js';
 import { noticeClaudeUpdateRequired } from '../system/claude-code-required.js';
 import {
-  attemptAccount, attemptAuthType, attemptProvider, attemptProviderOrNull, rateLimitedResult, shouldSkipAttempt,
+  attemptAccount, attemptAuthType, attemptProvider, attemptProviderOrNull, rateLimitedResult, runQuotaPurpose, shouldSkipAttempt,
 } from './fallback.js';
 import { resolveRunRoute } from './config-resolver.js';
 import {
@@ -169,7 +169,9 @@ export class AgentRunImpl implements AgentRun {
         channel: args.request.context.channel,
         isUserInitiated: args.request.context.isUserInitiated,
         trigger: args.request.context.trigger,
-        failoverResume: (provider, route) => resumeFailover(args.request.selection, { provider, route }) !== null,
+        failoverResume: (provider, route) => resumeFailover(args.request.selection, { provider, route }, {
+          quotaPurpose: runQuotaPurpose(args.request.context),
+        }) !== null,
       },
       (text, blockId, noticeLevel, noticeAction, subagent) => this.absorb({
         type: 'assistant_text', text, phase: this.phaseValue,
@@ -249,9 +251,13 @@ export class AgentRunImpl implements AgentRun {
   /** The session's selection, or — with account failover on and its login rate-limited — another
    *  login of the same provider, for this run only. */
   private startingSelection(): EngineSelection {
-    const selection = this.request.selection;
+    const requested = this.request.selection;
+    // Pin the computed Claude credential so admission and the spawn cannot resolve different logins.
+    const selection = requested.backend === 'claude'
+      ? { ...requested, connection: routeName(requested) } : requested;
+    this.attemptValue = { index: 0, config: selection };
     if (!getSettings().accountFailover) return selection;
-    const target = preflightFailover(selection);
+    const target = preflightFailover(selection, { quotaPurpose: runQuotaPurpose(this.request.context) });
     this.noteFailover(target);
     if (!target) return selection;
     this.attemptValue = { index: 0, config: target.selection };

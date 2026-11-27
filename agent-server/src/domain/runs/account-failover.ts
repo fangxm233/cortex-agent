@@ -8,6 +8,7 @@ import type { EngineSelection } from '../agents/engine-selection.js';
 import { configIsRateLimited, resolveRateLimitProvider } from '../agents/provider-run-lifecycle.js';
 import { credentialInventory, routeName, type SelectionRef } from '../connections/index.js';
 import { modelCatalog, routeFor, servingConnections } from '../models/catalog.js';
+import { quotaPauseFor } from '../costs/quota-admission.js';
 
 export interface FailoverTarget {
   /** The attempt's selection: the session's, on the candidate login. */
@@ -23,6 +24,9 @@ export interface FailoverDeps {
   logins?: (selection: EngineSelection) => Array<string | null>;
   billingOf?: (ref: SelectionRef) => string;
   isRateLimited?: (selection: EngineSelection) => boolean;
+  /** Unclassified legacy callers retain human soft-quota behavior. */
+  quotaPurpose?: 'human' | 'automatic';
+  quotaPaused?: (selection: EngineSelection, purpose: 'human' | 'automatic') => boolean;
 }
 
 /** Claude: its subscription and accounts serving the model — never a key connection, which may be
@@ -44,11 +48,17 @@ function resolved(deps: FailoverDeps): Required<FailoverDeps> {
     logins: deps.logins ?? daemonLogins,
     billingOf: deps.billingOf ?? ((ref) => credentialInventory.billingOf(ref)),
     isRateLimited: deps.isRateLimited ?? configIsRateLimited,
+    quotaPurpose: deps.quotaPurpose ?? 'human',
+    quotaPaused: deps.quotaPaused ?? ((selection, purpose) => quotaPauseFor(selection, purpose) !== null),
   };
 }
 
 function onLogin(selection: EngineSelection, connection: string | null): EngineSelection {
   return { ...selection, connection };
+}
+
+function blocked(selection: EngineSelection, deps: Required<FailoverDeps>): boolean {
+  return deps.quotaPaused(selection, deps.quotaPurpose) || deps.isRateLimited(selection);
 }
 
 /** The first other login that bills like the selection's and is not limited; null when the
@@ -61,7 +71,7 @@ export function failoverCandidate(selection: EngineSelection, deps: FailoverDeps
   if (!logins.some((login) => routeName(login) === from)) return null;
   const billing = d.billingOf(selection);
   const free = (login: EngineSelection): boolean => routeName(login) !== from
-    && d.billingOf(login) === billing && !d.isRateLimited(login);
+    && d.billingOf(login) === billing && !blocked(login, d);
   const candidate = logins.find(free);
   return candidate ? { selection: candidate, from, to: routeName(candidate) } : null;
 }
@@ -69,7 +79,7 @@ export function failoverCandidate(selection: EngineSelection, deps: FailoverDeps
 /** Before a run starts: another login while the selection's own is limited. */
 export function preflightFailover(selection: EngineSelection, deps: FailoverDeps = {}): FailoverTarget | null {
   const d = resolved(deps);
-  if (!d.enabled() || !d.isRateLimited(selection)) return null;
+  if (!d.enabled() || !blocked(selection, d)) return null;
   return failoverCandidate(selection, d);
 }
 
@@ -90,7 +100,7 @@ export function resumeFailover(
 export function startsOnFreeLogin(selection: EngineSelection, deps: FailoverDeps = {}): boolean {
   const d = resolved(deps);
   if (!d.enabled()) return false;
-  return !d.isRateLimited(selection) || failoverCandidate(selection, d) !== null;
+  return !blocked(selection, d) || failoverCandidate(selection, d) !== null;
 }
 
 /** A login's name as the session shows it: the account's label, Claude's subscription by its

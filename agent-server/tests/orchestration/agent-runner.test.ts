@@ -148,6 +148,7 @@ test('(a) route() calls addReaction(hourglass) when channel already has a queue'
   const enqueueFns: Array<() => Promise<void>> = [];
   const trackCalls: number[] = [];
   const runner = new AgentRunner({
+    admit: async () => false,
     enqueue: (ch, fn) => { enqueueCalls.push(ch); enqueueFns.push(fn); return true; },
     track: (d) => { trackCalls.push(d); },
     execute: async () => {},
@@ -187,6 +188,7 @@ test('(a) queued marker is removed even when the queued turn fails', async () =>
   const enqueueFns: Array<() => Promise<void>> = [];
   const adapter = new MockAdapter();
   const runner = new AgentRunner({
+    admit: async () => false,
     enqueue: (_ch, fn) => { enqueueFns.push(fn); return true; },
     track: () => {},
     execute: async () => { throw new Error('controlled failure'); },
@@ -214,6 +216,7 @@ test('(a2) route() injects into the live turn instead of queuing it behind that 
   const enqueueCalls: string[] = [];
   const trackCalls: number[] = [];
   const runner = new AgentRunner({
+    admit: async () => false,
     enqueue: (ch, _fn) => { enqueueCalls.push(ch); return true; },
     track: (d) => { trackCalls.push(d); },
     tryInject: async () => true, // the backend took it into the running turn
@@ -243,6 +246,7 @@ test('(a2) route() falls back to the normal queue when there is no live turn to 
   const enqueueCalls: string[] = [];
   const trackCalls: number[] = [];
   const runner = new AgentRunner({
+    admit: async () => false,
     enqueue: (ch, _fn) => { enqueueCalls.push(ch); return true; },
     track: (d) => { trackCalls.push(d); },
     tryInject: async () => false, // no live turn / incapable backend / !command
@@ -272,6 +276,7 @@ test('(a2) a refused live injection reuses its platform download in the queued f
   let injectedFiles: any | undefined;
   let queuedFiles: any | undefined;
   const runner = new AgentRunner({
+    admit: async () => false,
     enqueue: (_ch, fn) => { enqueueFns.push(fn); return false; },
     track: () => {},
     tryInject: async (_ctx, loadPlatformFiles) => {
@@ -303,6 +308,7 @@ test('(b) route() calls track(+1) then the enqueue fn calls track(-1) in finally
   const enqueueFns: Array<() => Promise<void>> = [];
   // Use injectable execute to avoid spawning real Claude
   const runner = new AgentRunner({
+    admit: async () => false,
     enqueue: (_ch, fn) => { enqueueFns.push(fn); return false; },
     track: (d) => { trackCalls.push(d); },
     execute: async () => { throw new Error('test-controlled rejection'); },
@@ -319,4 +325,28 @@ test('(b) route() calls track(+1) then the enqueue fn calls track(-1) in finally
   try { await enqueueFns[0](); } catch {}
 
   assert.ok(trackCalls.includes(-1), 'track(-1) called in finally by enqueue fn');
+});
+
+
+test('quota gate runs before live injection and leaves active work untouched', async () => {
+  let injections = 0; let executions = 0;
+  const runner = new AgentRunner({
+    admit: async () => true,
+    tryInject: async () => { injections++; return true; },
+    execute: async () => { executions++; },
+  });
+  await runner.route(makeCtx() as any);
+  assert.equal(injections, 0); assert.equal(executions, 0);
+});
+
+test('queued execution rechecks a limit that closes after routing', async () => {
+  const queued: Array<() => Promise<void>> = []; let gates = 0; let executions = 0;
+  const runner = new AgentRunner({
+    admit: async () => ++gates > 1,
+    tryInject: async () => false, enqueue: (_ch, fn) => { queued.push(fn); return true; },
+    track: () => {}, execute: async () => { executions++; },
+  });
+  await runner.route(makeCtx() as any);
+  assert.equal(queued.length, 1); await queued[0]();
+  assert.equal(gates, 2); assert.equal(executions, 0);
 });

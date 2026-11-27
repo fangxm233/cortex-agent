@@ -196,6 +196,7 @@ export function buildEngineSpec(
     resume: {
       backendSessionId: request.session.backendSessionId ?? null,
       resume: !!request.session.backendSessionId,
+      ...(request.session.requireExisting ? { requireExisting: true } : {}),
     },
     model: {
       id: attempt.model,

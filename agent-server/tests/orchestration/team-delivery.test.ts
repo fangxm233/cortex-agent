@@ -33,7 +33,7 @@ function view(extra: Partial<WorkerView> = {}): WorkerView {
 let outboxSeq = 0;
 
 function deps(opts: { enabled?: boolean; lead?: boolean; outbox?: TeamOutboxRepo } = {}) {
-  const delivered: Array<{ channel: string; text: string; origin: string }> = [];
+  const delivered: Array<{ channel: string; text: string; origin: string; deliveryId?: string }> = [];
   const sessions = new Map<string, any>([['worker', WORKER], ...(opts.lead === false ? [] : [['lead', LEAD]] as any)]);
   /** Busy count, as the tracker keeps it; `idleAt` records each 1→0 transition (the daemon's cue). */
   const busy = { count: 0, idleAt: [] as number[] };
@@ -52,7 +52,7 @@ function deps(opts: { enabled?: boolean; lead?: boolean; outbox?: TeamOutboxRepo
         if (o.onRebuildHold) await o.onRebuildHold();
         return;
       }
-      delivered.push({ channel: o.channel, text: o.text, origin: o.origin });
+      delivered.push({ channel: o.channel, text: o.text, origin: o.origin, deliveryId: o.deliveryId });
     },
     describe: async (_worker, running) => {
       background.described.push(running);
@@ -367,6 +367,66 @@ test('kept reports whose lead is gone, or that meet team mode off, are dropped',
   assert.equal(await flushTeamOutbox(off.d), 0);
   assert.equal(off.delivered.length, 0);
   assert.deepEqual(await off.d.outbox.list(), []);
+});
+
+test('worker execution and request identities survive retry without timestamp-only keys', async () => {
+  const file = path.join(process.env.CORTEX_HOME!, 'data', 'team-outbox-source-id.json');
+  const before = deps({ outbox: new TeamOutboxRepo(file) });
+  const attempts: Array<string | undefined> = [];
+  before.d.deliver = async opts => {
+    attempts.push(opts.deliveryId);
+    throw new Error('quota outbox write failed');
+  };
+  await assert.rejects(onWorkerTurnCompleted(completed({ executionId: 'exec-durable' }), before.d), /write failed/);
+  assert.equal((await before.d.outbox.list()).length, 1);
+  const after = deps({ outbox: new TeamOutboxRepo(file) });
+  assert.equal(await flushTeamOutbox(after.d), 1);
+  assert.ok(attempts[0]?.includes('exec-durable'));
+  assert.equal(after.delivered[0].deliveryId, attempts[0]);
+  await notifyLeadOfWorkerRequest({ requestId: 'req-durable', sessionId: 'worker', kind: 'ask-user', blocking: true }, after.d);
+  assert.ok(after.delivered[1].deliveryId?.includes('req-durable'));
+});
+
+test('a failing report handoff restores unread updates and retains its outbox until retry', async () => {
+  const { d, delivered, inbox, retries } = deps();
+  await onWorkerTurnCompleted(routineTurn({ finalOutput: 'Routine retained' }), d);
+  const deliver = d.deliver;
+  d.deliver = async () => { throw new Error('no adapter'); };
+  await assert.rejects(onWorkerTurnCompleted(completed({ executionId: 'exec-fail' }), d), /no adapter/);
+  assert.equal((await d.outbox.list()).length, 1);
+  assert.equal(retries(), 1);
+  const unread = await inbox.take('lead');
+  assert.equal(unread[0].items[0].text, 'Routine retained');
+  await inbox.restore('lead', unread);
+  await assert.rejects(flushTeamOutbox(d), /no adapter/);
+  assert.equal(retries(), 2);
+  d.deliver = deliver;
+  assert.equal(await flushTeamOutbox(d), 1);
+  assert.match(delivered[0].text, /Routine retained/);
+  assert.deepEqual(await d.outbox.list(), []);
+});
+
+test('a report remains in the outbox while gateway durable handoff awaits', async () => {
+  const { d } = deps();
+  d.deliver = async opts => {
+    const kept = await d.outbox.list();
+    assert.equal(kept.length, 1);
+    assert.ok(opts.deliveryId);
+  };
+  await onWorkerTurnCompleted(completed({ executionId: 'exec-await' }), d);
+  assert.deepEqual(await d.outbox.list(), []);
+});
+
+test('question refusal is not success and failed handoff restores its digest', async () => {
+  const { d, inbox, hold } = deps();
+  const request = { requestId: 'req-refused', sessionId: 'worker', kind: 'ask-user' as const, blocking: true };
+  hold.on = true;
+  assert.equal(await notifyLeadOfWorkerRequest(request, d), false);
+  hold.on = false;
+  await onWorkerTurnCompleted(routineTurn({ finalOutput: 'Unread on failure' }), d);
+  d.deliver = async () => { throw new Error('persist failed'); };
+  assert.equal(await notifyLeadOfWorkerRequest(request, d), false);
+  assert.equal((await inbox.take('lead'))[0].items[0].text, 'Unread on failure');
 });
 
 test('with team mode off the subscriber takes no busy bracket', async () => {

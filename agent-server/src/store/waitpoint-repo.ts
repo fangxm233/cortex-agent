@@ -66,6 +66,8 @@ export interface Waitpoint {
    *  `heldByCap` marks a pending wake the hourly cap delayed, so its notice says it is late. */
   delivery: {
     pending: boolean; inFlight?: boolean; attempts: number; lastError?: string | null; lastAt?: number | null; heldByCap?: boolean;
+    /** Frozen source range until the gateway confirms a durable handoff. Optional for old records. */
+    handoff?: { deliveryId: string; text: string; signalEnd: number; fires: number; expired: boolean };
   };
   /** Wake timestamps, newest last. Sliding-window rate limit input. */
   wakes: number[];

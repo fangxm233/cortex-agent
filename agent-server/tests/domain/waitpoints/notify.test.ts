@@ -11,6 +11,7 @@ import {
   deliverWakeTurn,
   notifyWaitpointExpiry,
   resetWaitpointTimers,
+  restoreInterruptedDeliveries,
   scheduleWaitpointDelivery,
   type WaitpointNotifierDeps,
 } from '../../../src/orchestration/waitpoint-notifier.js';
@@ -301,7 +302,65 @@ test('a delivery persists its in-flight claim until confirmation', async () => {
     const reopened = new WaitpointRepo({ filePath: (h.repo as any)['_repo'].opts.filePath });
     const claimed = (await reopened.get(waitpoint.id))!;
     assert.equal(claimed.delivery.inFlight, true);
-    assert.equal(claimed.delivery.pending, false);
+    assert.equal(claimed.delivery.pending, true, 'pending is cleared only after the durable handoff');
   } });
   assert.equal((await h.repo.get(waitpoint.id))!.delivery.inFlight, false);
+});
+
+
+test('a failed frozen signal range survives restart and does not ACK arrivals during handoff', async () => {
+  const h = harness();
+  const { waitpoint, secret } = await createWaitpoint(
+    { label: 'stream', intent: 'epochs', owner: owner(), maxSignals: 5 }, h.service,
+  );
+  await applySignal({ id: waitpoint.id, secret, message: 'first', source: 'http' }, h.service);
+  const attempts: Array<{ id?: string; text: string }> = [];
+  await deliverPendingWaitpoints({ ...h.notifier, deliver: async (_channel, text, _tag, id) => {
+    attempts.push({ id, text });
+    throw new Error('handoff disk unavailable');
+  } });
+  await applySignal({ id: waitpoint.id, secret, message: 'second', source: 'http' }, h.service);
+  const reopened = new WaitpointRepo({ filePath: (h.repo as any)['_repo'].opts.filePath });
+  const notifier: WaitpointNotifierDeps = { ...h.notifier, repo: reopened,
+    deliver: async (_channel, text, _tag, id) => { attempts.push({ id, text }); },
+  };
+  await restoreInterruptedDeliveries(notifier);
+  assert.equal(await deliverPendingWaitpoints(notifier), 1);
+  assert.ok(attempts[0].id, 'every handoff has a durable source identity');
+  assert.deepEqual(attempts[1], attempts[0], 'retry the same frozen range, not a larger overlapping one');
+  const stored = (await reopened.get(waitpoint.id))!;
+  assert.equal(stored.delivery.pending, true);
+  assert.ok(stored.signals[0].deliveredAt);
+  assert.ok(!stored.signals[1].deliveredAt);
+  assert.equal(await deliverPendingWaitpoints(notifier), 1);
+  assert.notEqual(attempts[2].id, attempts[0].id);
+  assert.match(attempts[2].text, /second/);
+  assert.doesNotMatch(attempts[2].text, /first/);
+});
+
+test('a new fire while handoff awaits remains pending and unacknowledged', async () => {
+  const h = harness();
+  const { waitpoint, secret } = await createWaitpoint(
+    { label: 'stream', intent: 'epochs', owner: owner(), maxSignals: 5 }, h.service,
+  );
+  await applySignal({ id: waitpoint.id, secret, message: 'first', source: 'http' }, h.service);
+  await deliverPendingWaitpoints({ ...h.notifier, deliver: async () => {
+    assert.equal((await h.repo.get(waitpoint.id))!.delivery.pending, true);
+    await applySignal({ id: waitpoint.id, secret, message: 'second', source: 'http' }, h.service);
+    assert.equal(await deliverPendingWaitpoints(h.notifier), 0, 'the in-flight claim excludes another sender');
+  } });
+  const stored = (await h.repo.get(waitpoint.id))!;
+  assert.equal(stored.delivery.pending, true);
+  assert.ok(!stored.signals[1].deliveredAt);
+  assert.equal(await deliverPendingWaitpoints(h.notifier), 1);
+  assert.match(h.sent[0].text, /second/);
+});
+
+test('wake handoff forwards a stable id and preserves rebuild refusal', async () => {
+  let received: any;
+  await deliverWakeTurn('web:s', 'signal', 'wp', async opts => { received = opts; }, 'external-signal', 'wp:range:1');
+  assert.equal(received.deliveryId, 'wp:range:1');
+  await assert.rejects(deliverWakeTurn('web:s', 'signal', 'wp', async opts => {
+    await opts.onRebuildHold?.();
+  }, 'external-signal', 'wp:range:1'), /rebuild/);
 });

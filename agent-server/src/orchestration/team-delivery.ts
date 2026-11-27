@@ -18,6 +18,7 @@
 // land in between; and a report refused because a restart is already pending is written to the
 // outbox and delivered once the server is back (or once the hold lifts without a restart).
 
+import { randomUUID } from 'node:crypto';
 import type { EventBus } from '@events/index.js';
 import { createLogger } from '@core/log.js';
 import { shortSessionId } from '@core/short-session-id.js';
@@ -33,6 +34,7 @@ import { isRebuildHeld } from '@domain/system/rebuild-hold.js';
 import { trackPendingTask } from './busy-tracker.js';
 import { deliverToSession, type DeliverToSessionOptions } from './session-gateway.js';
 import { publishSessionMessage } from './session-events.js';
+import { orchestrationAdapter } from './runtime.js';
 import { HOLD_OWNER_BG_CONTINUATION } from './turn/background-hold.js';
 import { inboxLine, takeUnreadDigest, withDigest } from './team-inbox.js';
 import {
@@ -53,8 +55,8 @@ const OUTBOX_RETRY_MS = 30_000;
 export interface TeamDeliveryDeps {
   enabled: () => boolean;
   getSession: (id: string) => Promise<Session | null>;
-  /** Resolves once the message is admitted (queued or folded into a live turn), or refused. */
-  deliver: (opts: Pick<DeliverToSessionOptions, 'channel' | 'text' | 'origin' | 'onRebuildHold'>) => Promise<void>;
+  /** Admission or durable quota handoff, NOT model consumption. Refusals throw or call the hold hook. */
+  deliver: (opts: Pick<DeliverToSessionOptions, 'channel' | 'text' | 'origin' | 'onRebuildHold' | 'deliveryId'>) => Promise<void>;
   /** `running` overrides the live busy test (see `describeWorker`). */
   describe: (worker: Session, running?: boolean) => Promise<WorkerView>;
   now: () => number;
@@ -87,7 +89,10 @@ async function recordProgressRow(lead: Session, row: { text: string; worker: Tea
 const defaultDeps: TeamDeliveryDeps = {
   enabled: () => getSettings().teamEnabled,
   getSession: (id) => sessionStore.getById(id),
-  deliver: (opts) => deliverToSession(opts),
+  deliver: async (opts) => {
+    if (!orchestrationAdapter()) throw new Error('no adapter; team delivery stays pending');
+    await deliverToSession(opts);
+  },
   describe: (worker, running) => describeWorker(worker, undefined, { running }),
   now: () => Date.now(),
   track: (delta) => trackPendingTask(delta),
@@ -145,36 +150,42 @@ export function buildWorkerReport(name: string, status: WorkerTurnStatus, view: 
   return `[Worker ${name} · ${status}]\n${statusLine(view)}\n\n${body}`;
 }
 
-/** Deliver one report to its lead, with the lead's unread routine updates appended. True when
- *  admitted; false when a rebuild hold refused it, in which case `keep` has run (the report is in
- *  the outbox) and the updates are unread again. */
+/** The existing outbox retains the report until admission/durable handoff, not model consumption. */
 async function deliverReport(
-  worker: Session, lead: Session, report: Omit<TeamOutboxEntry, 'id' | 'leadId' | 'workerId'>,
-  deps: TeamDeliveryDeps, keep: () => Promise<void>, running?: boolean,
+  worker: Session, lead: Session, report: TeamOutboxEntry, deps: TeamDeliveryDeps, running?: boolean,
 ): Promise<boolean> {
   const view = await deps.describe(worker, running);
   const digest = await takeUnreadDigest(lead.sessionId, deps.inbox, deps.now());
+  let admitted = false;
   let held = false;
-  await deps.deliver({
-    channel: lead.channel, origin: 'worker-result',
-    text: withDigest(buildWorkerReport(worker.workerName ?? shortSessionId(worker.sessionId), report.status, view, report.text), digest.text),
-    onRebuildHold: async () => { await keep(); held = true; },
-  });
-  if (held) await digest.restore();
-  return !held;
+  try {
+    await deps.deliver({
+      channel: lead.channel, origin: 'worker-result', deliveryId: `worker-result:${report.id}`,
+      text: withDigest(buildWorkerReport(worker.workerName ?? shortSessionId(worker.sessionId), report.status, view, report.text), digest.text),
+      onRebuildHold: () => { held = true; },
+    });
+    admitted = !held;
+    return admitted;
+  } finally {
+    if (!admitted) await digest.restore();
+  }
 }
 
 async function deliverOrKeep(
-  worker: Session, lead: Session, report: WorkerReport, deps: TeamDeliveryDeps,
+  worker: Session, lead: Session, report: WorkerReport, deps: TeamDeliveryDeps, executionId?: string | null,
 ): Promise<void> {
-  // The ending turn still counts as running here; only a backgrounded agent outlives it.
-  await deliverReport(worker, lead, report, deps, async () => {
-    await deps.outbox.add({
-      id: `${worker.sessionId}:${report.at}`, leadId: lead.sessionId, workerId: worker.sessionId, ...report,
-    });
-    deps.scheduleRetry();
-    log.info(`worker ${worker.sessionId} report kept for lead ${lead.sessionId} until the restart is over`);
-  }, deps.backgroundWork(worker.sessionId));
+  // Legacy completions without an execution id get a persisted nonce, never a timestamp-only key.
+  const entry = { ...report, leadId: lead.sessionId, workerId: worker.sessionId,
+    id: `${worker.sessionId}:execution:${executionId ?? randomUUID()}:report:${report.status}` };
+  await deps.outbox.add(entry);
+  let admitted = false;
+  try {
+    // The ending turn still counts as running here; only backgrounded work outlives it.
+    admitted = await deliverReport(worker, lead, entry, deps, deps.backgroundWork(worker.sessionId));
+    if (admitted) await deps.outbox.remove([entry.id]);
+  } finally {
+    if (!admitted) deps.scheduleRetry();
+  }
 }
 
 /** A routine reply: a progress row in the lead's chat and an unread item in its inbox. No wake. */
@@ -218,7 +229,7 @@ export function onWorkerTurnCompleted(
       await recordRoutine(worker, lead, report, deps);
       return;
     }
-    await deliverOrKeep(worker, lead, report, deps);
+    await deliverOrKeep(worker, lead, report, deps, event.executionId);
   });
 }
 
@@ -253,7 +264,7 @@ async function runOutboxFlush(deps: TeamDeliveryDeps): Promise<number> {
       }
       // worker_list shows the report the lead is about to read, not one recovered from the transcript.
       recordWorkerReport(entry.workerId, { status: entry.status, text: entry.text, at: entry.at });
-      const admitted = await deliverReport(pair.worker, pair.lead, entry, deps, async () => {});
+      const admitted = await retryReport(pair.worker, pair.lead, entry, deps);
       if (!admitted) {
         deps.scheduleRetry();
         break;
@@ -263,6 +274,15 @@ async function runOutboxFlush(deps: TeamDeliveryDeps): Promise<number> {
     }
     return delivered;
   });
+}
+
+async function retryReport(worker: Session, lead: Session, entry: TeamOutboxEntry, deps: TeamDeliveryDeps): Promise<boolean> {
+  try {
+    return await deliverReport(worker, lead, entry, deps);
+  } catch (error) {
+    deps.scheduleRetry();
+    throw error;
+  }
 }
 
 export interface WorkerRequest {
@@ -300,32 +320,38 @@ export function buildWorkerQuestionNotice(name: string, request: WorkerRequest, 
   return lines.join('\n');
 }
 
-/** Forward a worker's question or plan to its lead. The worker's own card is created as usual. A
- *  notice refused by a rebuild hold is not kept: the question it carries does not survive the
- *  restart either. */
+async function deliverWorkerRequest(request: WorkerRequest, deps: TeamDeliveryDeps): Promise<boolean> {
+  const pair = await workerAndLead(request.sessionId, deps);
+  if (!pair) return false;
+  const { worker, lead } = pair;
+  const name = worker.workerName ?? shortSessionId(worker.sessionId);
+  noteWorkerRequest(request.requestId, name);
+  const view = await deps.describe(worker);
+  const digest = deps.rebuildHeld() ? { text: '', restore: async () => {} }
+    : await takeUnreadDigest(lead.sessionId, deps.inbox, deps.now());
+  let admitted = false;
+  let held = false;
+  try {
+    await deps.deliver({
+      channel: lead.channel, origin: 'worker-question',
+      deliveryId: `worker-question:${worker.sessionId}:${request.kind}:${request.requestId}`,
+      text: withDigest(buildWorkerQuestionNotice(name, request, view), digest.text),
+      onRebuildHold: () => { held = true; },
+    });
+    admitted = !held;
+    return admitted;
+  } finally {
+    if (!admitted) await digest.restore();
+  }
+}
+
+/** A refused request is not forwarded; its card remains with the worker. Quota handoff is durable. */
 export async function notifyLeadOfWorkerRequest(
   request: WorkerRequest, deps: TeamDeliveryDeps = defaultDeps,
 ): Promise<boolean> {
   if (!deps.enabled()) return false;
   try {
-    return await busyWhile(deps, async () => {
-      const pair = await workerAndLead(request.sessionId, deps);
-      if (!pair) return false;
-      const { worker, lead } = pair;
-      const name = worker.workerName ?? shortSessionId(worker.sessionId);
-      noteWorkerRequest(request.requestId, name);
-      const view = await deps.describe(worker);
-      // A notice a rebuild hold would refuse carries no updates: they stay unread for the next one.
-      const digest = deps.rebuildHeld()
-        ? { text: '', restore: async () => {} }
-        : await takeUnreadDigest(lead.sessionId, deps.inbox, deps.now());
-      await deps.deliver({
-        channel: lead.channel, origin: 'worker-question',
-        text: withDigest(buildWorkerQuestionNotice(name, request, view), digest.text),
-      });
-      if (deps.rebuildHeld()) await digest.restore();
-      return true;
-    });
+    return await busyWhile(deps, () => deliverWorkerRequest(request, deps));
   } catch (error) {
     log.warn(`worker request ${request.requestId} not forwarded: ${(error as Error).message}`);
     return false;

@@ -1,12 +1,13 @@
 import type { PlatformAdapter, ActionElement } from '@platform/index.js';
 import { emitSystemNotice } from '@domain/system/system-notice.js';
-import { getSettings, rateLimitPolicyAccount } from '@core/settings.js';
 import { createLogger } from '@core/log.js';
 import { AsyncMutex } from '@core/async-mutex.js';
 import { Icons } from '../../core/icons.js';
 import { t, getLocale } from '@core/i18n.js';
 import { SUBSCRIPTION_CONNECTION } from '@core/connections-file.js';
 import { parseThrottleKey, throttleKey } from './throttle-key.js';
+import { recordQuotaRejection } from './quota-admission.js';
+import { resolveProviderPolicy, sameWindowIdentity, thresholdFor } from './quota-policy.js';
 
 const log = createLogger('rate-limit-throttle');
 
@@ -15,21 +16,16 @@ const log = createLogger('rate-limit-throttle');
  *  throttle key — `provider::route`, or a bare provider for all its routes (empty = all). */
 export const RATE_LIMIT_CLEAR_ACTION_ID = 'rate-limit:clear';
 
-const TYPE_THRESHOLDS: Record<string, number> = {
-  five_hour: 0.90,
-  seven_day: 0.95,
-  seven_day_overage_included: 0.95,
-};
-const DEFAULT_THRESHOLD = 0.90;
 const RESUME_BUFFER_MS = 5_000;
 const EXPIRY_RETRY_DELAY_MS = 5_000;
 const OUTAGE_WINDOW_TYPE = 'outage';
-const MODEL_SCOPED_WINDOW_TYPE = 'model_scoped';
 
 export interface RateLimitSource {
   provider: string;
   displayName: string;
   mode?: string;
+  /** Observation time, epoch seconds or milliseconds, when supplied by the source. */
+  observedAt?: number | null;
 }
 
 export interface RateLimitWindowState {
@@ -74,6 +70,7 @@ export interface ClearThrottleResult {
 }
 
 interface RateLimitInfo {
+  observedAt?: number | null;
   status?: string;
   resetsAt?: number;
   rateLimitType?: string;
@@ -188,41 +185,9 @@ function formatRemaining(epochSec: number): string {
   return `${totalSec}s`;
 }
 
-function thresholdFor(type: string, override: number | null): number {
-  return override ?? TYPE_THRESHOLDS[type] ?? DEFAULT_THRESHOLD;
-}
-
 function canonicalProvider(provider: string | null | undefined): string | null {
   const trimmed = provider?.trim();
   return trimmed ? trimmed : null;
-}
-
-/** A label is part of the identity only for a model-scoped window; elsewhere it is display text. */
-function sameWindowIdentity(
-  type: string,
-  label: string | undefined,
-  candidate: { type: string; label?: string },
-): boolean {
-  return candidate.type === type && (type !== MODEL_SCOPED_WINDOW_TYPE || candidate.label === label);
-}
-
-/** One account's policy for a window: its own entry, else the provider-wide one, else the legacy
- *  provider switch, else on at the type's default threshold. */
-function resolveProviderPolicy(
-  provider: string,
-  route: string | null | undefined,
-  type: string,
-  label?: string,
-): { enabled: boolean; threshold: number | null } {
-  const override = getSettings().providerRateLimits[provider];
-  const matches = (candidate: { type: string; label?: string }) => sameWindowIdentity(type, label, candidate);
-  const window = override?.accounts?.[rateLimitPolicyAccount(provider, route)]?.windows.find(matches)
-    ?? override?.windows?.find(matches);
-  if (window) return { enabled: window.enabled, threshold: window.threshold ?? null };
-  if (typeof override?.enabled === 'boolean') {
-    return { enabled: override.enabled, threshold: override.threshold ?? null };
-  }
-  return { enabled: true, threshold: null };
 }
 
 function normalizeSource(source?: string | RateLimitSource): RateLimitSource {
@@ -525,6 +490,8 @@ async function handleRateLimitEventLocked(raw: RateLimitInfo, rawSource?: string
 }
 
 async function handleRateLimitEvent(info: RateLimitInfo, rawSource?: string | RateLimitSource): Promise<void> {
+  // Confirmed quota latches precede all soft reset/persistence/policy guards.
+  await recordQuotaRejection(info, rawSource);
   await _mutationMutex.run(() => handleRateLimitEventLocked(info, rawSource));
 }
 

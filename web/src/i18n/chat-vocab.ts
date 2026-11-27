@@ -1,5 +1,8 @@
 // Chat surface (desktop and mobile): composer, context usage, slash commands, transcript chrome.
 export const chatEn = {
+  noticeQuotaPausedHard: 'Quota exhausted — new requests are waiting for reset or confirmed recovery. Human input is retained unsent without automatic retry; automatic reports stay queued. Active tools and external jobs continue.',
+  noticeQuotaPausedSoft: 'Automatic turns are paused at the configured quota threshold. Reports are durably queued; active work continues.',
+  noticeDeliveryUncertain: 'Delivery acknowledgement is ambiguous after an interruption. Content is retained under batch {batchId} and will not be automatically replayed. You can inspect it and decide what to do.',
   chatThinking: 'Thinking',
   chatThinkingLive: 'Thinking…',
   chatSelectionFailed: 'Could not change selection',
@@ -132,6 +135,9 @@ export const chatEn = {
   chatTailWaitMany: 'Waiting on {n} external jobs — the agent wakes when they report.',
 };
 export const chatZh: Record<keyof typeof chatEn, string> = {
+  noticeQuotaPausedHard: '配额已耗尽，新请求需等待重置或确认恢复。人工输入保留为未发送，不会自动重试；自动报告保留在队列中。运行中的工具和外部任务继续执行。',
+  noticeQuotaPausedSoft: '已达到配置的配额阈值，自动轮次已暂停。报告已持久排队，正在进行的工作继续执行。',
+  noticeDeliveryUncertain: '中断后无法确认交付回执。内容已保留在批次 {batchId} 下，不会自动重放。你可以检查内容并决定如何处理。',
   chatThinking: '思考',
   chatThinkingLive: '思考中…',
   chatSelectionFailed: '切换失败',

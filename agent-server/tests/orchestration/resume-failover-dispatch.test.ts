@@ -28,6 +28,7 @@ function deps(entries: ResumeEntry[], busy: string[] = []) {
     overrides: {
       takeReady: () => entries,
       activeProviders: () => [],
+      canStart: async () => true,
       route: async (ctx: { channel: string }) => { routed.push(ctx.channel); },
       channelBusy: (channel: string) => busy.includes(channel),
       acquireSessionUse: async () => () => {},
@@ -68,6 +69,7 @@ describe('dispatching resumes', () => {
     await dispatchPendingResumes(adapter, {
       activeProviders: () => ['anthropic::school'],
       canContinue: async (waiting) => waiting.channel === 'web:switch',
+      canStart: async () => true,
       route: async (ctx) => { routed.push(ctx.channel); },
       channelBusy: () => false, acquireSessionUse: async () => () => {}, delay: async () => {},
     });
@@ -75,11 +77,11 @@ describe('dispatching resumes', () => {
     expect(pendingResumes().map((waiting) => waiting.channel)).toEqual(['web:wait']);
   });
 
-  it('puts a failover entry back when its channel is busy, and drops any other as before', async () => {
+  it('retains both failover and ordinary resume entries while their channels are busy', async () => {
     const d = deps([entry('web:wait'), entry('web:switch', true)], ['web:wait', 'web:switch']);
     await dispatchPendingResumes(adapter, d.overrides);
     expect(d.routed).toEqual([]);
-    expect(d.requeued).toEqual(['web:switch']);
+    expect(d.requeued).toEqual(['web:wait', 'web:switch']);
   });
 });
 
@@ -110,6 +112,7 @@ describe('a failover resume, end to end through the queue', () => {
     );
     const routed: string[] = [];
     const stop = registerResumeWakeOnAgentSettle(bus, adapter, (target) => dispatchPendingResumes(target, {
+      canStart: async () => true,
       route: async (ctx) => { routed.push(ctx.channel); },
       channelBusy: () => false, acquireSessionUse: async () => () => {}, delay: async () => {},
     }));
@@ -135,6 +138,7 @@ describe('a resume queued while every login was limited', () => {
   it('goes on once another login frees, without waiting for its own', async () => {
     const routed: string[] = [];
     const dispatch = () => dispatchPendingResumes(adapter, {
+      canStart: async () => true,
       route: async (ctx) => { routed.push(ctx.channel); },
       channelBusy: () => false, acquireSessionUse: async () => () => {}, delay: async () => {},
       canContinue: async () => startsOnFreeLogin(school, failover),

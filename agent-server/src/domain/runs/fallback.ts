@@ -2,16 +2,31 @@
 import type { EngineSelection } from '../agents/engine-selection.js';
 import { configIsRateLimited, resolveRateLimitProvider } from '../agents/provider-run-lifecycle.js';
 import { findAccount, routeName, SUBSCRIPTION_CONNECTION } from '../connections/index.js';
+import { quotaPauseFor } from '../costs/quota-admission.js';
+import type { RunRequest } from './request.js';
 
 export { configIsRateLimited, rateLimitedResult, resolveRateLimitProvider } from '../agents/provider-run-lifecycle.js';
 export { isRetryableError, isRetryableResult } from './retryable-errors.js';
 
-/** A person waiting on a run bypasses cached throttle state. */
-export function shouldSkipAttempt(
-  selection: Parameters<typeof configIsRateLimited>[0],
-  opts: { isUserInitiated?: boolean },
-): boolean {
-  return configIsRateLimited(selection) && !opts.isUserInitiated;
+type AdmissionContext = Partial<Pick<RunRequest['context'],
+  'quotaPurpose' | 'trigger' | 'executionKind' | 'isUserInitiated'>>;
+
+const AUTOMATIC_TRIGGERS = new Set([
+  'scheduled', 'monitor', 'external-signal', 'team-lead', 'worker-result', 'worker-question',
+  'agent-result', 'resume',
+]);
+
+/** Trusted origin wins; legacy unclassified requests remain human for soft quota policy. */
+export function runQuotaPurpose(context: AdmissionContext): 'human' | 'automatic' {
+  if (context.quotaPurpose) return context.quotaPurpose;
+  return context.isUserInitiated === false || context.executionKind === 'scheduled' || AUTOMATIC_TRIGGERS.has(context.trigger ?? '')
+    ? 'automatic' : 'human';
+}
+
+/** A human can bypass cached throttle/soft policy, but never a confirmed hard quota latch. */
+export function shouldSkipAttempt(selection: EngineSelection, opts: AdmissionContext): boolean {
+  if (quotaPauseFor(selection, runQuotaPurpose(opts))) return true;
+  return configIsRateLimited(selection) && (runQuotaPurpose(opts) === 'automatic' || !opts.isUserInitiated);
 }
 
 export function attemptProvider(selection: Parameters<typeof resolveRateLimitProvider>[0]): string {

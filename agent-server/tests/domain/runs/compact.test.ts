@@ -191,3 +191,16 @@ test('with no engine live, compaction asks only for the selection', async () => 
   });
   assert.deepEqual(acquired.map((spec) => spec.model.id), ['deepseek-chat']);
 });
+
+test('manual compaction cannot bypass a confirmed hard quota block through its direct engine command', async () => {
+  const quota = await import('../../../src/domain/costs/quota-admission.js');
+  await quota.initQuotaAdmission({ persistence: { load: async () => [], save: async () => {} }, loadUsage: async () => [] });
+  await quota.recordQuotaRejection({ status: 'rejected', rateLimitType: 'seven_day' }, { provider: 'anthropic', mode: 'anthropic' });
+  let acquired = 0;
+  try {
+    await assert.rejects(compactAgentContext(target(), {
+      acquireEngine: () => { acquired++; throw new Error('must not acquire'); }, route: () => undefined, recordCost: async () => {},
+    }), /quota/i);
+    assert.equal(acquired, 0);
+  } finally { quota.disposeQuotaAdmission(); }
+});

@@ -1,7 +1,7 @@
 import { createLogger } from '@core/log.js';
 import type { AgentResult } from '@core/types/agent-types.js';
 import type { TranscriptPosition } from '@core/types/transcript-anchor.js';
-import type { InjectionAckSink, UserMessage } from '../types.js';
+import type { InjectionAckSink, InputConsumedSink, UserMessage } from '../types.js';
 import type { NormalizedEvent } from '../normalize/event-types.js';
 import { buildPrompt } from '../normalize/prompt-builder.js';
 
@@ -22,6 +22,7 @@ export interface PendingPiTurn {
   totalCostUsd: number | null;
   promptDispatched: boolean;
   openingUserSeen: boolean;
+  onInputConsumed?: InputConsumedSink;
   deferredCompletion: boolean;
   /** The main agent's last complete text block this turn: the turn's final output. */
   lastAssistantText: string | null;
