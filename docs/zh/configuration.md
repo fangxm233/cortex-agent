@@ -552,15 +552,19 @@ Web 工作台可写其中一部分：**设置 → 通知**（`turnNotify`、`aut
 
 ### 配额暂停与报告保留 {#quota-pauses-and-retained-reports}
 
-配置的阈值（例如 `0.8`）暂停对应账号、额度窗口上的**新自动回合**，包括 monitor/waitpoint 唤醒、worker 报告与提问、team 消息、agent 结果、scheduled 输入和自动续跑。人工输入与窗口启动维护绕过软阈值；cache refresh 只绕过 5h 软阈值，仍遵守 weekly 暂停。正在运行的工具、已被 backend 接受的循环和外部 GPU/CPU 作业不会被暂停或终止。入口在注入/排队前、队列实际执行时，以及每次 attempt 最终选定账号后检查。
+配置的阈值（例如 `0.8`）暂停对应账号、额度窗口上的**新自动回合**，包括 monitor/waitpoint 唤醒、worker 报告与提问、team 消息、agent 结果、scheduled 输入和自动续跑。
 
-确认的 quota rejection 是独立的账号/窗口硬阻塞，也拦 maintenance。硬阻塞立即生效，不等待写盘完成；写盘失败时，当前进程仍保持 fail-closed。硬停下的人工输入在 Web 对话中显示为**未发送**，不会自动重试。关闭软策略或点击 **立即恢复** 不能擦掉硬阻塞。已知 reset 只释放自己的窗口；未知 reset 持续阻塞，直到更晚、live、匹配的用量读数确认恢复。普通 RPM/429、outage、认证或网络故障不是额度耗尽证据。恢复依靠正常用量读取器，不发生成请求探针。`accountFailover` 保留独立的同计费授权，候选账号也必须通过入口检查。
+发给运行中会话的消息优先尝试送入该会话自己的 live run，即使配额入口已暂停。人工输入、monitor/waitpoint 报告、team 消息、worker 报告与提问以及 agent 结果都可走此路径。Backend 接受后，消息由 pending/ack ledger 管理，不另开 Cortex 回合，也不为这次投递生成配额暂停提示。没有匹配的 live run 能接收时，才在排队前、队列实际执行时，以及每次 attempt 最终选定账号后检查新开轮资格。Scheduled 输入、quota resume 与冻结恢复批次保留独立开轮语义。
+
+需要新开轮的人工输入与窗口启动维护绕过软阈值；cache refresh 只绕过 5h 软阈值，仍遵守 weekly 暂停。正在运行的工具、已被 backend 接受的循环和外部 GPU/CPU 作业不会被暂停或终止；向 live run 投递消息不控制 backend 内部的模型/工具循环。
+
+确认的 quota rejection 是独立的账号/窗口硬阻塞，也拦 maintenance。硬阻塞立即生效，不等待写盘完成；写盘失败时，新 attempt 仍保持 fail-closed。需要在硬阻塞账号上新开轮的人工输入在 Web 对话中显示为**未发送**，不会自动重试。既有 live run 接受的消息仍走注入路径。关闭软策略或点击 **立即恢复** 不能擦掉硬阻塞。已知 reset 只释放自己的窗口；未知 reset 持续阻塞，直到更晚、live、匹配的用量读数确认恢复。普通 RPM/429、outage、认证或网络故障不是额度耗尽证据。恢复依靠正常用量读取器，不发生成请求探针。`accountFailover` 保留独立的同计费授权，候选账号也必须通过入口检查。
 
 Cache refresh 使用最近一次成功模型活动的实际账号和模型（包括已授权的 account failover），不修改会话配置的 selection。Cortex 可识别的 system prompt、tools、plugins 与路由配置必须一致，排队后还会重查会话。重启后身份未知、配置变化或模型 fallback 时，等新的适用模型活动建立身份后才保温。Weekly 软阈值与已激活的 weekly throttle（含匹配的模型限额）会阻止保温，任何已确认的额度硬阻塞也会阻止保温；5h reset 不解除仍在持续的 weekly 暂停。
 
 刷新只有在预期模型上实际读到缓存才推进 cache-touch 时间。零读取或模型不符仍记录花费，但会使该保温身份失效，等新的模型活动恢复，不反复冷写补温。刷新日志包含实际模型和上报的 5m/1h 写入分类，不把 fork 新写默认当成 1h。CLI 自行加载的上下文仍可能发生变化，因此配置一致不保证命中；API 估价也不能用来推算订阅额度节省。
 
-暂存的自动 opening turn 把不可变源事件和冻结批次保存在 `$CORTEX_HOME/data/deferred-deliveries.json`。Producer 在持久交接成功后才前移 checkpoint，不把交接成功当作模型已消费。稳定的源身份跨重试去重，完成或 channel 重绑后也不会重新交付。恢复把等待事件合并到原 tracking/backend session，并沿用既有 30 秒 resume start gap。`autoResume=false` 保留 backlog，不由 reset 自动启动；显式人工续接可以附带 backlog。独立授权的 account failover 仍由自己的开关管理。正常、未暂停的 live injection 保持既有 ACK 路径。
+暂存的自动 opening turn 把不可变源事件和冻结批次保存在 `$CORTEX_HOME/data/deferred-deliveries.json`。Producer 在持久交接成功后才前移 checkpoint，不把交接成功当作模型已消费。稳定的源身份跨重试去重，完成或 channel 重绑后也不会重新交付。恢复把等待事件合并到原 tracking/backend session，并沿用既有 30 秒 resume start gap。`autoResume=false` 保留 backlog，不由 reset 自动启动；显式人工续接可以附带 backlog。独立授权的 account failover 仍由自己的开关管理。Live injection 采用 pending/ack 路径；旧报告仍在 deferred backlog 中等待时，新报告也可送入活动回合。注入前检查已持久交接的源身份，避免 producer 重试把 deferred store 已接管的事件再次注入。
 
 Opening-input 回执只表示 backend runtime 已消费，不证明 provider 接受或生成成功。已确认消费的中断批次沿原历史继续，不再次插入事件原文。回执含糊、目标改变或原 transcript 不可用时，批次保留为 **uncertain**，发出带 batch ID 的提示，并禁止盲目自动重放。运维人员可检查保留文件；提示没有自动重试按钮。Backend 消费与本地回执写入之间的崩溃，或写盘失败后进程丢失，使端到端及工具副作用的绝对 exactly-once 无法保证。已完成的源身份继续保留以去重。
 

@@ -921,16 +921,25 @@ cards also show the account's banked resets and a confirmed **Reset** action; se
 A configured threshold, such as `0.8`, pauses **new automatic turns** on the matching
 account and quota window. It applies to monitor and waitpoint wakes, worker reports
 and questions, team messages, agent results, scheduled input, and automatic resumes.
-Human input and window-start maintenance bypass soft thresholds. Cache refreshes bypass
-five-hour soft thresholds but respect weekly pauses. Running tools, accepted backend
-loops, and external GPU/CPU jobs are not suspended or cancelled.
-Admission is checked before injection/queueing, again at queued execution, and on the
-actual account selected for each run attempt.
+Messages for an already-running session first try delivery into that session's live run,
+even while quota admission is paused. This includes human input, monitor and waitpoint
+reports, team messages, worker reports and questions, and agent results. An accepted
+injection uses the pending/ack ledger without opening another Cortex turn or producing a
+quota-pause notice for that delivery. If no matching live run can accept it, opening-turn
+admission applies before queueing, again at queued execution, and on the actual account
+selected for each run attempt. Scheduled input, quota resumes, and frozen recovery batches
+keep their separate opening-turn semantics.
+
+Human opening input and window-start maintenance bypass soft thresholds. Cache refreshes
+bypass five-hour soft thresholds but respect weekly pauses. Running tools, accepted backend
+loops, and external GPU/CPU jobs are not suspended or cancelled; delivery to a live run does
+not regulate that backend's internal model/tool cycle.
 
 A confirmed quota rejection is a separate hard block for that account and window,
 including maintenance. It takes effect immediately, while its persistent write is
-pending; a write failure keeps the running process fail-closed. Hard-blocked human
-input appears as **unsent** in the Web transcript and is not automatically retried.
+pending; a write failure keeps new attempts fail-closed. Human input that requires a new
+turn on a hard-blocked account appears as **unsent** in the Web transcript and is not
+automatically retried. Messages accepted into an existing live run keep its injection path.
 Disabling soft policy or clicking **Resume now** cannot erase a hard block. Each known
 reset releases only its own window; an unknown reset remains blocked until a newer,
 live, matching usage reading confirms recovery. Generic RPM/429, outage, authentication,
@@ -962,8 +971,10 @@ are deduplicated across retries, including after completion or a channel rebind.
 recovery, waiting events are merged for the original tracking/backend session, using
 the existing 30-second resume start gap. `autoResume=false` retains this backlog without
 reset-triggered starts; an explicit human continuation can include it. Independently
-authorized account failover remains governed by its own setting. Ordinary unpaused
-live injection keeps its existing acknowledgement path.
+authorized account failover remains governed by its own setting. Live injections keep their
+pending/ack path. Fresh reports may enter an active run while older deferred reports wait;
+retained source identities are checked before injection so a producer retry cannot reinject
+an event already owned by the deferred store.
 
 An opening-input receipt means the backend runtime consumed the input; it is not proof
 of provider acceptance or generation success. After acknowledged consumption, an
