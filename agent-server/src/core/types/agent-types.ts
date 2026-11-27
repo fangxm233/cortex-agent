@@ -165,6 +165,8 @@ export interface AgentResult {
   reportedAccounting?: ReportedAccountingSnapshot;
   num_turns: number | null;
   rateLimited: boolean;
+  /** Local admission refused before backend dispatch; safe to retain the opening input as unsent. */
+  inputNotDispatched?: boolean;
   rateLimitMessage: string | null;
   /** Opaque provider key used by provider-scoped throttle and resume bookkeeping. Set by the
    *  run layer for every attempt, including successful turns whose continuation may fail. */

@@ -46,6 +46,8 @@ export interface RunRequest {
     callbackSource?: string | null;
     executionKind: 'local' | 'scheduled';
     isUserInitiated: boolean;
+    /** Trusted input origin for quota admission, independent of presentation/legacy user flags. */
+    quotaPurpose?: 'human' | 'automatic';
     /** The session may lead a team (team mode): its engine also loads the worker tools. */
     teamLead?: boolean;
     /** The session is a team worker: its engine also loads `mark_routine`. */

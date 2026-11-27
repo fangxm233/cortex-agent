@@ -9,6 +9,9 @@ import type { RunEvent } from '../../../src/domain/runs/events.js';
 import type { RunRequest } from '../../../src/domain/runs/request.js';
 import { loadThrottleHome } from './throttle-fixture.js';
 
+import type { QuotaPause } from '../../../src/domain/costs/quota-admission.js';
+const quota = vi.hoisted(() => ({ pause: vi.fn((): QuotaPause | null => null) }));
+vi.mock('@domain/costs/quota-admission.js', () => ({ quotaPauseFor: quota.pause, recordQuotaRejection: vi.fn(), observeQuotaUsage: vi.fn() }));
 const attempt = vi.hoisted(() => ({ startAttempt: vi.fn() }));
 
 vi.mock('@domain/runs/attempt.js', async (importOriginal) => {
@@ -21,7 +24,8 @@ vi.mock('@domain/runs/account-failover.js', async (importOriginal) => {
   const deps = { logins: () => ['subscription', 'school'], billingOf: () => 'subscription' };
   return {
     ...original,
-    preflightFailover: (selection: Parameters<typeof original.preflightFailover>[0]) => original.preflightFailover(selection, deps),
+    preflightFailover: (selection: Parameters<typeof original.preflightFailover>[0], options = {}) =>
+      original.preflightFailover(selection, { ...options, ...deps }),
     loginLabel: (selection: { connection: string | null }) => `login:${selection.connection}`,
   };
 });
@@ -34,8 +38,13 @@ const { runRequestFixture } = await import('../../run-request-fixture.js');
 const { writeConnections } = await import('../../../src/core/connections-file.js');
 writeConnections([{ id: 'school', backend: 'claude', type: 'account', label: 'School' }]);
 
-afterAll(() => home.dispose());
+afterAll(async () => {
+  const { flushAllRepositories } = await import('../../../src/core/json-repository.js');
+  await flushAllRepositories();
+  home.dispose();
+});
 beforeEach(() => {
+  quota.pause.mockReset().mockReturnValue(null);
   attempt.startAttempt.mockReset();
   attempt.startAttempt.mockImplementation(() => attemptOutcome());
   _resetFailoverAnnouncements();
@@ -76,6 +85,65 @@ async function run(req: RunRequest) {
   return { handle, result, started: attempt.startAttempt.mock.calls.length > 0 ? started : undefined, notices };
 }
 
+function pauseRoutes(routes: string[], kind: 'soft' | 'hard' = 'hard'): void {
+  quota.pause.mockImplementation((...args: unknown[]) => {
+    const [selection, purpose] = args as [RunRequest['selection'], string];
+    if (!routes.includes(selection.connection ?? '') || (kind === 'soft' && purpose !== 'automatic')) return null;
+    return { kind, provider: 'anthropic', route: selection.connection!, windows: [] };
+  });
+}
+
+describe('quota admission at the actual attempt', () => {
+  beforeEach(() => home.rl._testReset());
+
+  it('blocks hard quota for human input without opening or killing a backend', async () => {
+    pauseRoutes(['subscription']);
+    const own = await run(request(true));
+    expect(own.result.rateLimited).toBe(true);
+    expect(attempt.startAttempt).not.toHaveBeenCalled();
+  });
+
+  it('soft quota blocks automatic context even when the old flag says user initiated', async () => {
+    pauseRoutes(['subscription'], 'soft');
+    const req = request(true);
+    req.context.quotaPurpose = 'automatic';
+    expect((await run(req)).result.rateLimited).toBe(true);
+    expect(attempt.startAttempt).not.toHaveBeenCalled();
+    expect((await run(request(true))).result.rateLimited).toBe(false);
+  });
+
+  it('uses authorized failover for quota and excludes blocked candidates', async () => {
+    await updateSettings({ accountFailover: true });
+    pauseRoutes(['subscription']);
+    expect((await run(request(true))).started?.attempt.connection).toBe('school');
+    attempt.startAttempt.mockClear();
+    pauseRoutes(['subscription', 'school']);
+    expect((await run(request(true))).result.rateLimited).toBe(true);
+    expect(attempt.startAttempt).not.toHaveBeenCalled();
+  });
+
+  it('rechecks the chosen failover candidate immediately before opening it', async () => {
+    await updateSettings({ accountFailover: true });
+    let candidateChecks = 0;
+    quota.pause.mockImplementation((...args: unknown[]) => {
+      const [selection] = args as [RunRequest['selection']];
+      if (selection.connection === 'school' && ++candidateChecks === 1) return null;
+      return { kind: 'hard', provider: 'anthropic', route: selection.connection!, windows: [] };
+    });
+    expect((await run(request(true))).result.rateLimited).toBe(true);
+    expect(attempt.startAttempt).not.toHaveBeenCalled();
+  });
+
+  it('pins and checks a computed Claude connection rather than only a null session choice', async () => {
+    pauseRoutes(['subscription']);
+    const req = request(true);
+    req.selection = { ...req.selection, connection: null };
+    expect((await run(req)).result.rateLimited).toBe(true);
+    expect(attempt.startAttempt).not.toHaveBeenCalled();
+    expect(quota.pause).toHaveBeenCalledWith(expect.objectContaining({ connection: 'subscription' }), 'human');
+  });
+});
+
 describe('with account failover off', () => {
   it('blocks background work on a limited login and runs a person\'s turn on it, as before', async () => {
     await home.initThrottle(['subscription']);
@@ -89,7 +157,7 @@ describe('with account failover off', () => {
 });
 
 describe('with account failover on', () => {
-  beforeEach(() => updateSettings({ accountFailover: true }));
+  beforeEach(async () => { await updateSettings({ accountFailover: true }); });
 
   it('starts background work on a free login instead of blocking it', async () => {
     await home.initThrottle(['subscription']);

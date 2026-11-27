@@ -1,5 +1,9 @@
 import path from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { QuotaPause } from '../../src/domain/costs/quota-admission.js';
+const quota = vi.hoisted(() => ({ pause: vi.fn((): QuotaPause | null => null) }));
+vi.mock('@domain/costs/quota-admission.js', () => ({ quotaPauseFor: quota.pause, recordQuotaRejection: vi.fn(), observeQuotaUsage: vi.fn() }));
+afterEach(() => quota.pause.mockReset());
 import { writeConnections } from '../../src/core/connections-file.js';
 import { CLAUDE_ACCOUNTS_HOME } from '../../src/core/paths.js';
 import {
@@ -69,6 +73,31 @@ describe('tickWindowWarmup', () => {
     expect(await tickWindowWarmup(state, h.deps)).toBe(true);
     expect(h.warm).toHaveBeenCalledWith('subscription');
     expect(h.collect).toHaveBeenCalledTimes(1);
+  });
+
+  it('hard quota prevents a due warmup without spending its retry interval', async () => {
+    const h = harness();
+    const state = newWarmupState();
+    await tickUntil(h, state, WARMUP_QUIET_MS);
+    quota.pause.mockReturnValue({ kind: 'hard', provider: 'anthropic', route: 'subscription', windows: [] });
+    expect(await tickWindowWarmup(state, h.deps)).toBe(false);
+    expect(h.warm).not.toHaveBeenCalled();
+    expect(state.lastAttempt).toBeNull();
+    quota.pause.mockReturnValue(null);
+    expect(await tickWindowWarmup(state, h.deps)).toBe(true);
+    expect(quota.pause).toHaveBeenLastCalledWith(expect.objectContaining({ connection: 'subscription' }), 'maintenance');
+  });
+
+  it('rechecks hard quota after awaiting window state, before execution', async () => {
+    const h = harness();
+    const state = newWarmupState();
+    await tickUntil(h, state, WARMUP_QUIET_MS);
+    h.deps.windowEnd = async () => {
+      quota.pause.mockReturnValue({ kind: 'hard', provider: 'anthropic', route: 'subscription', windows: [] });
+      return START;
+    };
+    expect(await tickWindowWarmup(state, h.deps)).toBe(false);
+    expect(h.warm).not.toHaveBeenCalled();
   });
 
   it('does not warm up while the window is still open', async () => {
@@ -181,6 +210,10 @@ describe('tickAllWindowWarmups', () => {
 });
 
 describe('warmupLaunch', () => {
+  it('guards the direct production launch as well as the periodic tick', () => {
+    quota.pause.mockReturnValue({ kind: 'hard', provider: 'anthropic', route: 'subscription', windows: [] });
+    expect(() => warmupLaunch('subscription')).toThrow(/quota/i);
+  });
   it('runs an account warm-up in the account config dir', () => {
     writeConnections([{ id: 'school', backend: 'claude', type: 'account', label: 'School' }]);
     expect(warmupLaunch('school').env.CLAUDE_CONFIG_DIR).toBe(path.join(CLAUDE_ACCOUNTS_HOME, 'school'));

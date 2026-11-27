@@ -1,10 +1,13 @@
-import { afterAll, afterEach, expect, test } from 'vitest';
+import { afterAll, afterEach, expect, test, vi } from 'vitest';
+import type { QuotaPause } from '../../../src/domain/costs/quota-admission.js';
+const quota = vi.hoisted(() => ({ pause: vi.fn((): QuotaPause | null => null) }));
+vi.mock('@domain/costs/quota-admission.js', () => ({ quotaPauseFor: quota.pause, recordQuotaRejection: vi.fn(), observeQuotaUsage: vi.fn() }));
 import { loadThrottleHome } from './throttle-fixture.js';
 const home = await loadThrottleHome('runs-provider-test');
 const { configIsRateLimited, shouldSkipAttempt, attemptProvider, attemptAuthType } = await import('../../../src/domain/runs/fallback.js');
 const selection = { backend: 'claude' as const, provider: null, model: 'sonnet', thinking: null, connection: 'subscription' };
 afterAll(() => home.dispose());
-afterEach(() => home.rl._testReset());
+afterEach(() => { home.rl._testReset(); quota.pause.mockReset(); });
 test('unthrottled selection runs normally', () => {
   expect(configIsRateLimited(selection)).toBe(false);
   expect(shouldSkipAttempt(selection, {})).toBe(false);
@@ -18,6 +21,20 @@ test('only the selected route determines whether background work is blocked', as
 test('user-initiated runs bypass cached throttle state', async () => {
   await home.initThrottle(['subscription']);
   expect(shouldSkipAttempt(selection, { isUserInitiated: true })).toBe(false);
+});
+test('hard quota blocks even a human whose legacy throttle bypass is set', () => {
+  quota.pause.mockReturnValue({ kind: 'hard', provider: 'anthropic', route: 'subscription', windows: [] });
+  expect(shouldSkipAttempt(selection, { isUserInitiated: true })).toBe(true);
+});
+test('trusted quota purpose wins over legacy user flags; scheduled work is automatic', () => {
+  shouldSkipAttempt(selection, { quotaPurpose: 'automatic', isUserInitiated: true });
+  expect(quota.pause).toHaveBeenLastCalledWith(selection, 'automatic');
+  shouldSkipAttempt(selection, { trigger: 'scheduled', isUserInitiated: true });
+  expect(quota.pause).toHaveBeenLastCalledWith(selection, 'automatic');
+  shouldSkipAttempt(selection, { isUserInitiated: false, trigger: 'user' });
+  expect(quota.pause).toHaveBeenLastCalledWith(selection, 'automatic');
+  shouldSkipAttempt(selection, { isUserInitiated: false, quotaPurpose: 'human' });
+  expect(quota.pause).toHaveBeenLastCalledWith(selection, 'human');
 });
 test('provider attribution and credential classification use the selected backend', () => {
   expect(attemptProvider(selection)).toBe('anthropic');
