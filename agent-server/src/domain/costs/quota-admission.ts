@@ -61,6 +61,8 @@ interface AdmissionState {
   now: () => number;
   onChange?: () => void;
   blocks: HardQuotaBlock[];
+  /** Immediate fail-closed observations, retained until a durable write includes them. */
+  observed: Set<HardQuotaBlock>;
   usage: Map<string, ProviderUsage>;
   timer: ReturnType<typeof setTimeout> | null;
 }
@@ -117,7 +119,7 @@ function clearTimer(state: AdmissionState): void {
 
 function resetTimes(state: AdmissionState): number[] {
   const windows = [
-    ...state.blocks.flatMap((block) => block.windows),
+    ...allHardBlocks(state).flatMap((block) => block.windows),
     ...[...state.usage.values()].flatMap((row) => row.windows),
   ];
   return windows.flatMap((window) => {
@@ -139,15 +141,18 @@ function schedule(state: AdmissionState, retry = false): void {
 }
 
 async function publish(state: AdmissionState, blocks: HardQuotaBlock[]): Promise<void> {
-  await state.persistence.save(structuredClone(blocks));
+  const observed = [...state.observed];
+  try { await state.persistence.save(structuredClone(blocks)); }
+  catch (error) { schedule(state, true); throw error; }
   if (active !== state) return;
   state.blocks = blocks;
+  for (const block of observed) state.observed.delete(block);
   schedule(state);
   notify(state);
 }
 
 function retainedBlocks(state: AdmissionState, recover: boolean): HardQuotaBlock[] {
-  return state.blocks.map((block) => {
+  return allHardBlocks(state).map((block) => {
     const row = state.usage.get(key(block.provider, block.route));
     const windows = block.windows.filter((window) => {
       const reset = epochMs(window.resetsAt);
@@ -165,7 +170,7 @@ function windowCount(blocks: HardQuotaBlock[]): number {
 async function expire(state: AdmissionState, recover = false): Promise<void> {
   if (active !== state) return;
   const blocks = retainedBlocks(state, recover);
-  if (windowCount(blocks) !== windowCount(state.blocks)) await publish(state, blocks);
+  if (state.observed.size || windowCount(blocks) !== windowCount(state.blocks)) await publish(state, blocks);
   else { schedule(state); if (!recover) notify(state); }
 }
 
@@ -178,7 +183,7 @@ export async function initQuotaAdmission(options: QuotaAdmissionOptions = {}): P
       save: (blocks) => providerStateRepo.setHardQuotaBlocks(blocks),
     },
     now: options.now ?? Date.now, onChange: options.onChange,
-    blocks: [], usage: new Map(), timer: null,
+    blocks: [], observed: new Set(), usage: new Map(), timer: null,
   };
   active = state;
   await mutations.run(async () => {
@@ -232,6 +237,17 @@ function upsertHardWindow(block: HardQuotaBlock, window: HardQuotaWindow): boole
   return true;
 }
 
+/** Merge observations without allowing an older rejection to replace newer evidence. */
+function allHardBlocks(state: AdmissionState): HardQuotaBlock[] {
+  const blocks = structuredClone(state.blocks);
+  for (const incoming of state.observed) {
+    const block = blocks.find(item => item.provider === incoming.provider && item.route === incoming.route);
+    if (block) upsertHardWindow(block, structuredClone(incoming.windows[0]));
+    else blocks.push(structuredClone(incoming));
+  }
+  return blocks;
+}
+
 function rejectionSuperseded(state: AdmissionState, incoming: HardQuotaBlock): boolean {
   const window = incoming.windows[0];
   const reset = epochMs(window.resetsAt);
@@ -243,7 +259,7 @@ function rejectionSuperseded(state: AdmissionState, incoming: HardQuotaBlock): b
 function addRejection(state: AdmissionState, incoming: HardQuotaBlock): HardQuotaBlock[] | null {
   if (rejectionSuperseded(state, incoming)) return null;
   const window = incoming.windows[0];
-  const blocks = structuredClone(state.blocks);
+  const blocks = allHardBlocks(state);
   const block = blocks.find((item) => item.provider === incoming.provider && item.route === incoming.route);
   if (!block) return [...blocks, incoming];
   return upsertHardWindow(block, window) ? blocks : null;
@@ -257,12 +273,11 @@ export async function recordQuotaRejection(
   const state = active;
   if (!state || !source || rawInfo?.status !== 'rejected' || !QUOTA_TYPES.has(rawInfo.rateLimitType ?? '')) return;
   const incoming = rejectionBlock(rawInfo, source, state.now());
-  if (!incoming.provider) return;
-  await mutations.run(async () => {
-    if (active !== state) return;
-    const blocks = addRejection(state, incoming);
-    if (blocks) await publish(state, blocks);
-  });
+  if (!incoming.provider || !addRejection(state, incoming)) return;
+  state.observed.add(incoming);
+  schedule(state);
+  notify(state);
+  await mutations.run(() => expire(state, true));
 }
 
 function modelMatches(window: { type: string; label?: string }, model: string): boolean {
@@ -294,7 +309,7 @@ export function quotaPauseFor(
 }
 
 function hardPause(state: AdmissionState, provider: string, route: string, model: string): QuotaPause | null {
-  const block = state.blocks.find((item) => item.provider === provider && item.route === route);
+  const block = allHardBlocks(state).find((item) => item.provider === provider && item.route === route);
   const windows = block?.windows.filter((window) => modelMatches(window, model)) ?? [];
   return windows.length ? pause('hard', provider, route, windows) : null;
 }

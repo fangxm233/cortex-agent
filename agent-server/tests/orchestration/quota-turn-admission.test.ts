@@ -21,7 +21,7 @@ test('soft admission persists automatic input before acknowledgement and does no
   const r = setup();
   assert.equal(await admitOrDeferTurn(r.ctx, r.deps), true);
   assert.equal(r.saved.length, 1); assert.equal(r.saved[0].text, 'report');
-  assert.equal(r.saved[0].id, 's1:source:1'); assert.deepEqual(r.notices, ['soft']);
+  assert.equal(r.saved[0].id, 'delivery:source:1'); assert.deepEqual(r.notices, ['soft']);
 });
 test('a persistence failure cannot be reported to the producer as accepted', async () => {
   const r = setup(); r.deps.save = async () => { throw new Error('disk full'); };

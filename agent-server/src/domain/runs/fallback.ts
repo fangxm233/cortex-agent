@@ -26,7 +26,7 @@ export function runQuotaPurpose(context: AdmissionContext): 'human' | 'automatic
 /** A human can bypass cached throttle/soft policy, but never a confirmed hard quota latch. */
 export function shouldSkipAttempt(selection: EngineSelection, opts: AdmissionContext): boolean {
   if (quotaPauseFor(selection, runQuotaPurpose(opts))) return true;
-  return configIsRateLimited(selection) && !opts.isUserInitiated;
+  return configIsRateLimited(selection) && (runQuotaPurpose(opts) === 'automatic' || !opts.isUserInitiated);
 }
 
 export function attemptProvider(selection: Parameters<typeof resolveRateLimitProvider>[0]): string {

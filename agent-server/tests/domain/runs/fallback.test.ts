@@ -44,3 +44,9 @@ test('provider attribution and credential classification use the selected backen
   expect(attemptProvider(pi)).toBe('deepseek');
   expect(attemptAuthType(pi)).toBeNull();
 });
+
+test('an existing threshold warning stops an automatic origin even with the legacy human flag', async () => {
+  await home.initThrottle(['subscription']);
+  expect(shouldSkipAttempt(selection, { quotaPurpose: 'automatic', isUserInitiated: true })).toBe(true);
+  expect(shouldSkipAttempt(selection, { quotaPurpose: 'human', isUserInitiated: true })).toBe(false);
+});

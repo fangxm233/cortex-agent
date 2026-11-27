@@ -117,7 +117,7 @@ test('known resets release independently and notify without clearing the weekly 
   await vi.advanceTimersByTimeAsync(10_000);
   expect(pause('human')?.windows.map((w) => w.type)).toEqual(['seven_day']);
   expect(saved[0].windows.map((w) => w.type)).toEqual(['seven_day']);
-  expect(changed).toHaveBeenCalledTimes(3);
+  expect(changed).toHaveBeenCalledTimes(5);
   await vi.advanceTimersByTimeAsync(90_000);
   expect(pause('human')).toBeNull();
 });
@@ -167,25 +167,29 @@ test('init hydrates hard latches and latest usage snapshots', async () => {
   expect(pause()?.kind).toBe('soft');
 });
 
-test('persistence failure never publishes a rejection', async () => {
+test('a confirmed rejection blocks immediately even if persistence fails', async () => {
   await boot([], { persistence: { load: async () => [], save: async () => { throw new Error('disk unavailable'); } } });
   await expect(reject()).rejects.toThrow('disk unavailable');
-  expect(pause('human')).toBeNull();
+  expect(pause('human')?.kind).toBe('hard');
+  expect(pause('maintenance')?.kind).toBe('hard');
 });
 
-test('recovery is persistence-before-publish, and a disposed generation cannot publish pending writes', async () => {
+test('blocking is immediate before persistence; a disposed generation cannot publish into its successor', async () => {
   let finish!: () => void;
   let entered!: () => void;
   const started = new Promise<void>((resolve) => { entered = resolve; });
   const write = new Promise<void>((resolve) => { finish = resolve; });
   await boot([], { persistence: { load: async () => [], save: async () => { entered(); await write; } } });
   const pending = reject();
+  const beforeWrite = pause('human')?.kind;
   await started;
-  expect(pause('human')).toBeNull();
+  const duringWrite = pause('maintenance')?.kind;
   disposeQuotaAdmission();
   finish();
   await pending;
   await boot();
+  expect(beforeWrite).toBe('hard');
+  expect(duringWrite).toBe('hard');
   expect(pause('human')).toBeNull();
 });
 

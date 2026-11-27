@@ -53,6 +53,8 @@ export interface AgentRunnerCtx {
   /** Internal frozen outbox claim; never supplied by prompt text or an inbound platform payload. */
   deferredBatch?: DeferredDeliveryBatch;
   queuedDelivery?: DeferredDeliveryTarget;
+  /** Once openTurn takes ownership, its receipt owns terminal transitions. */
+  turnOpened?: boolean;
   /** Called instead of the refusal notice when a rebuild hold refuses this message: the sender has
    *  kept it to deliver after the restart, so nothing was lost. A throw falls back to the notice. */
   onRebuildHold?: () => Promise<void> | void;
@@ -143,6 +145,11 @@ export class AgentRunner {
       if (!await claimQueuedDelivery(ctx)) return;
       if (await this._admit(ctx)) return;
       await this._execute(ctx, mutationRelease, loadPlatformFiles);
+    } catch (error) {
+      if (ctx.deferredBatch && !ctx.turnOpened) {
+        await deferredDeliveries.repo.retryBatch(ctx.deferredBatch.id, ctx.deferredBatch.attemptId!, 'Failed before opening the turn');
+      }
+      throw error;
     } finally {
       mutationRelease();
       if (markerRef) await ctx.adapter.unmarkQueued(markerRef).catch(() => {});
@@ -204,6 +211,7 @@ export class AgentRunner {
     const batch = ctx.deferredBatch ?? (deliveryPurpose(message) === 'human' ? await deferredDeliveries.claim(target) : null);
     const prompt = batch && !ctx.deferredBatch ? `${agentMessage}\n\n${deferredPrompt(batch)}` : agentMessage;
     if (batch) ctx.deferredBatch = batch;
+    ctx.turnOpened = true;
     await openTurn({
       channel, adapter, threadAnchorId,
       session: {

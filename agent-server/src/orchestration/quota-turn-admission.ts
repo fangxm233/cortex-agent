@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { EngineSelection } from '@domain/agents/engine-selection.js';
+import { routeName } from '@domain/connections/index.js';
+import { getThrottleState } from '@domain/costs/rate-limit-throttle.js';
 import { quotaPauseFor, type QuotaPause } from '@domain/costs/quota-admission.js';
 import { preflightFailover } from '@domain/runs/account-failover.js';
 import { resolveRecordedSelection, resolveRunSelection } from '@domain/runs/config-resolver.js';
@@ -32,9 +34,20 @@ export interface QuotaTurnDeps {
 
 /** Admission uses the same authorized account failover candidate rules as the final run. */
 export function turnQuotaPause(selection: EngineSelection, purpose: DeliveryPurpose): QuotaPause | null {
-  const own = quotaPauseFor(selection, purpose);
+  const own = quotaPauseFor(selection, purpose) ?? legacyQuotaPause(selection, purpose);
   if (!own) return null;
   return preflightFailover(selection, { quotaPurpose: purpose }) ? null : own;
+}
+
+/** CLI warnings can precede the ordinary usage reader. Retain the existing active quota
+ * windows for automatic admission too; never upgrade an outage/warning to a hard latch. */
+function legacyQuotaPause(selection: EngineSelection, purpose: DeliveryPurpose): QuotaPause | null {
+  if (purpose !== 'automatic') return null;
+  const provider = selection.backend === 'claude' ? 'anthropic' : selection.provider;
+  const route = routeName(selection);
+  const row = getThrottleState().providers.find(item => item.provider === provider && item.route === route);
+  const windows = row?.windows.filter(window => window.type !== 'outage' && window.resetsAt > Date.now() / 1000) ?? [];
+  return provider && windows.length ? { kind: 'soft', provider, route, windows } : null;
 }
 
 export async function quotaTurnContext(channel: string): Promise<QuotaTurnContext> {
@@ -122,7 +135,7 @@ async function ensureTurnTarget(ctx: AgentRunnerCtx): Promise<DeferredDeliveryTa
 
 function deliveryItemId(ctx: AgentRunnerCtx, target: DeferredDeliveryTarget): string {
   const raw = ctx.message.raw as { deliveryId?: string };
-  return `${target.sessionId}:${raw?.deliveryId ?? ctx.message.ref.messageId}`;
+  return raw?.deliveryId ? `delivery:${raw.deliveryId}` : `${target.sessionId}:${ctx.message.ref.messageId}`;
 }
 
 export async function persistQueuedAutomatic(ctx: AgentRunnerCtx): Promise<boolean> {
@@ -130,7 +143,7 @@ export async function persistQueuedAutomatic(ctx: AgentRunnerCtx): Promise<boole
   const target = (await quotaTurnContext(ctx.channel)).target ?? await ensureTurnTarget(ctx);
   const raw = ctx.message.raw as { deliveryId?: string; deliveryOrigin?: string };
   const inserted = await deferredDeliveries.defer({
-    id: `${target.sessionId}:${raw?.deliveryId ?? ctx.message.ref.messageId}`, target,
+    id: deliveryItemId(ctx, target), target,
     origin: raw?.deliveryOrigin ?? ctx.message.systemOrigin ?? 'scheduled',
     text: ctx.agentMessage, createdAt: Date.now(),
   });
