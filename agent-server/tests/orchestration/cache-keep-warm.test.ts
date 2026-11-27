@@ -446,3 +446,29 @@ test('a different reported model does not warm the recorded identity', async () 
   assert.deepEqual(log.noted, []);
   assert.equal(log.costs[0].model, 'claude-other');
 });
+
+
+test('weekly soft pause arriving in the queue prevents the fork', async () => {
+  const { deps, log } = makeDeps([session()], { active: { 'backend-1': NOW - 55 * MIN } }, {
+    runQueued: async (_channel, fn) => {
+      quota.pause.mockReturnValue({ kind: 'soft', provider: 'anthropic', route: 'subscription',
+        windows: [{ type: 'seven_day', resetsAt: NOW / 1000 + 600 }] });
+      return fn();
+    },
+  });
+  assert.equal(await sweepCacheKeepWarm(deps), 0);
+  assert.deepEqual(log.refreshed, []);
+});
+
+test('a cold miss disables further refreshes until new model activity establishes identity', async () => {
+  let prefix: string | null = 'prefix-1';
+  let calls = 0;
+  const { deps } = makeDeps([session()], { active: { 'backend-1': NOW - 55 * MIN } }, {
+    cacheIdentity: () => prefix,
+    invalidate: () => { prefix = null; },
+    refresh: async () => { calls++; return { ...RESULT, usage: { ...RESULT.usage, cacheReadTokens: 0 } }; },
+  });
+  await sweepCacheKeepWarm(deps);
+  await sweepCacheKeepWarm(deps);
+  assert.equal(calls, 1);
+});

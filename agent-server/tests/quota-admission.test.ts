@@ -310,3 +310,15 @@ test('cache refresh respects model weekly limits and any hard rejection', async 
   await reject('five_hour');
   expect(pause('cache-refresh')?.kind).toBe('hard');
 });
+
+
+test('five-hour reset does not release a weekly cache-refresh soft pause', async () => {
+  observeQuotaUsage([usage({ windows: [
+    { type: 'five_hour', utilization: 0.99, resetsAt: NOW / 1000 + 10 },
+    { type: 'seven_day', utilization: 0.97, resetsAt: NOW / 1000 + 100 },
+  ] })]);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(pause('cache-refresh')?.windows.map((w) => w.type)).toEqual(['seven_day']);
+  await vi.advanceTimersByTimeAsync(90_000);
+  expect(pause('cache-refresh')).toBeNull();
+});
