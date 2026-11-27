@@ -1,4 +1,4 @@
-import { afterEach, test } from 'vitest';
+import { afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -60,4 +60,18 @@ test('channel rebinding retains original event as uncertain and never delivers t
   await dispatchDeferredDeliveries(r.adapter, r.deps);
   assert.equal(r.routed.length, 0); assert.equal(r.notified.length, 1);
   assert.equal((await r.service.repo.listBatches())[0].state, 'uncertain');
+});
+
+
+test('dispatch audit identifies the batch but never treats routing as consumption or logs event text', async () => {
+  const r = await setup(); const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
+  try {
+    await dispatchDeferredDeliveries(r.adapter, r.deps);
+    const call = spy.mock.calls.find(args => args[1] === 'Deferred route attempt');
+    assert.ok(call); const fields = call[2] as Record<string, unknown>;
+    assert.equal(fields.sessionId, 's1'); assert.equal(fields.eventCount, 1);
+    assert.equal(fields.consumedContinuation, false);
+    assert.match(String(fields.basis), /recheck-still-apply/);
+    assert.doesNotMatch(JSON.stringify(fields), /GPU done|window reset/i);
+  } finally { spy.mockRestore(); }
 });

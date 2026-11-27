@@ -81,6 +81,8 @@ test('direct entry routes a synthetic system-reminder message', async () => {
   // Tagged so the chat shows a one-line hint instead of putting the reminder in the user's mouth.
   assert.equal(ctx.message.systemOrigin, 'resume');
   assert.ok(ctx.message.text.includes('<system-reminder>'));
+  assert.doesNotMatch(ctx.message.text, /provider has recovered/i);
+  assert.match(ctx.message.text, /quota and account-routing checks/i);
   assert.equal(ctx.message.ref.conduit, 'C1');
 });
 

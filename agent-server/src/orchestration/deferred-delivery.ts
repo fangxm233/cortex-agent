@@ -20,10 +20,20 @@ export function deliveryPurpose(message: IncomingMessage): DeliveryPurpose {
   return AUTOMATIC.has(origin ?? message.systemOrigin) ? 'automatic' : 'human';
 }
 
-export function deferredPrompt(batch: DeferredDeliveryBatch): string {
+export function deferredPrompt(batch: DeferredDeliveryBatch, now = Date.now()): string {
   if (batch.consumed) return `[Deferred delivery ${batch.id}] Continue the interrupted work in this backend history. Its event text was already consumed; do not request it again.`;
-  const events = batch.items.map(item => `[${item.origin} · ${item.id}]\n${item.text}`);
-  return `[Deferred delivery ${batch.id}] Events accumulated while new automatic turns were paused:\n\n${events.join('\n\n')}`;
+  const events = batch.items.map(item => {
+    const age = Math.max(0, Math.floor((now - item.createdAt) / 1000));
+    return `[${item.origin} · ${item.id} · created ${deferredTime(item.createdAt)} · queued ${age}s]\n${item.text}`;
+  });
+  return `[Deferred delivery ${batch.id}] Queued historical events, not newly issued instructions. Original send times and order are preserved; interpret earlier requests alongside later messages and the existing session history:\n\n${events.join('\n\n')}`;
+}
+
+function deferredTime(createdAt: number): string {
+  return new Date(createdAt).toLocaleString('en-CA', {
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+    hourCycle: 'h23', timeZoneName: 'shortOffset',
+  });
 }
 
 export interface DeferredReceipt extends RunObserver {

@@ -93,3 +93,15 @@ test('retention protects pending, inflight and uncertain targets, but releases c
   await repo.markUncertain(batch.id, batch.attemptId!, 'ambiguous');
   assert.equal((await repo.retainedTargets()).length, 1);
 });
+
+test('recovery identifies original event time and age without reordering or reissuing consumed text', async () => {
+  const { service } = await setup(); const createdAt = Date.parse('2026-11-27T03:08:40Z');
+  const now = Date.parse('2026-11-27T04:31:37Z');
+  await service.defer({ id: 'old-lead', target, origin: 'team-lead', text: 'do it now', createdAt });
+  await service.defer({ id: 'new-monitor', target, origin: 'monitor', text: 'later result', createdAt: now - 1000 });
+  const batch = await service.claim(target); const prompt = deferredPrompt(batch, now);
+  assert.match(prompt, /not newly issued instructions/i); assert.match(prompt, /queued 4977s/);
+  assert.match(prompt, /created .*2026.*GMT/); assert.match(prompt, /queued 1s/);
+  assert.ok(prompt.indexOf('do it now') < prompt.indexOf('later result'));
+  assert.doesNotMatch(deferredPrompt({ ...batch, consumed: true }, now), /do it now|queued 4977s/);
+});

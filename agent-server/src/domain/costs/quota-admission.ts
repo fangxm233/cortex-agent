@@ -1,10 +1,14 @@
+import { QuotaEvidenceAudit } from './quota-evidence-audit.js';
 import { AsyncMutex } from '@core/async-mutex.js';
 import { createLogger } from '@core/log.js';
-import { SUBSCRIPTION_CONNECTION } from '@core/connections-file.js';
 import { providerStateRepo } from '@store/provider-state-repo.js';
 import type { EngineSelection } from '../agents/engine-selection.js';
 import { routeName } from '../connections/index.js';
-import type { ProviderUsage, UsageWindow } from './usage-store.js';
+import type { ProviderUsage } from './usage-store.js';
+import {
+  blockingQuotaEvidence, defaultQuotaRoute, epochMs, mergeQuotaEvidence, quotaObservations,
+  QUOTA_TYPES, type QuotaWindowEvidence,
+} from './quota-window-evidence.js';
 import { isWeeklyQuotaWindow, modelMatches, resolveProviderPolicy, sameWindowIdentity, thresholdFor } from './quota-policy.js';
 
 export interface QuotaPause {
@@ -29,6 +33,9 @@ export interface HardQuotaBlock {
 export interface QuotaAdmissionPersistence {
   load(): Promise<HardQuotaBlock[]>;
   save(blocks: HardQuotaBlock[]): Promise<void>;
+  /** Optional only for injected in-memory/test persistence. Production always stores evidence. */
+  loadEvidence?(): Promise<QuotaWindowEvidence[]>;
+  saveEvidence?(evidence: QuotaWindowEvidence[]): Promise<void>;
 }
 
 export interface QuotaAdmissionOptions {
@@ -58,31 +65,21 @@ export interface QuotaSource {
 
 interface AdmissionState {
   persistence: QuotaAdmissionPersistence;
+  audit: QuotaEvidenceAudit;
   now: () => number;
   onChange?: () => void;
   blocks: HardQuotaBlock[];
   /** Immediate fail-closed observations, retained until a durable write includes them. */
   observed: Set<HardQuotaBlock>;
   usage: Map<string, ProviderUsage>;
+  evidence: QuotaWindowEvidence[];
+  pendingEvidence: Set<QuotaWindowEvidence>;
   timer: ReturnType<typeof setTimeout> | null;
 }
 
-const QUOTA_TYPES = new Set([
-  'five_hour', 'seven_day', 'seven_day_overage_included', 'model_scoped', 'codex_primary', 'codex_secondary',
-]);
 const log = createLogger('quota-admission');
 const mutations = new AsyncMutex();
 let active: AdmissionState | null = null;
-
-/** Legacy usage rows use the provider's default subscription login. */
-function defaultRoute(provider: string): string {
-  return provider === 'anthropic' ? SUBSCRIPTION_CONNECTION : provider;
-}
-
-function epochMs(value: number | null | undefined): number | null {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return null;
-  return value < 1_000_000_000_000 ? value * 1000 : value;
-}
 
 function key(provider: string, route: string): string {
   return JSON.stringify([provider, route]);
@@ -93,7 +90,7 @@ function readingTime(row: ProviderUsage): number {
 }
 
 function usageKey(row: ProviderUsage): string {
-  return key(row.provider, row.route || defaultRoute(row.provider));
+  return key(row.provider, row.route || defaultQuotaRoute(row.provider));
 }
 
 function validRecovery(row: ProviderUsage, window: HardQuotaWindow): boolean {
@@ -105,6 +102,7 @@ function validRecovery(row: ProviderUsage, window: HardQuotaWindow): boolean {
 
 function notify(state: AdmissionState): void {
   if (active !== state) return;
+  state.audit.record(state.evidence, [...state.usage.values()], state.now());
   try { state.onChange?.(); } catch (error) { log.warn(`Quota change callback failed: ${String(error)}`); }
 }
 
@@ -120,7 +118,7 @@ function clearTimer(state: AdmissionState): void {
 function resetTimes(state: AdmissionState): number[] {
   const windows = [
     ...allHardBlocks(state).flatMap((block) => block.windows),
-    ...[...state.usage.values()].flatMap((row) => row.windows),
+    ...state.evidence, ...state.pendingEvidence,
   ];
   return windows.flatMap((window) => {
     const reset = epochMs(window.resetsAt);
@@ -172,30 +170,65 @@ async function expire(state: AdmissionState, recover = false): Promise<void> {
   const blocks = retainedBlocks(state, recover);
   if (state.observed.size || windowCount(blocks) !== windowCount(state.blocks)) await publish(state, blocks);
   else { schedule(state); if (!recover) notify(state); }
+  await publishEvidence(state);
 }
 
-/** No probes: hydrate independently persisted hard latches and the latest usage table. */
+function admissionState(options: QuotaAdmissionOptions): AdmissionState {
+  return {
+    persistence: options.persistence ?? {
+      load: () => providerStateRepo.getHardQuotaBlocks(), save: blocks => providerStateRepo.setHardQuotaBlocks(blocks),
+      loadEvidence: () => providerStateRepo.getQuotaWindowEvidence(), saveEvidence: items => providerStateRepo.setQuotaWindowEvidence(items),
+    },
+    now: options.now ?? Date.now, onChange: options.onChange, audit: new QuotaEvidenceAudit(),
+    blocks: [], observed: new Set(), usage: new Map(), evidence: [], pendingEvidence: new Set(), timer: null,
+  };
+}
+
+/** No probes: hydrate durable hard latches and independent last-known window evidence. */
 export async function initQuotaAdmission(options: QuotaAdmissionOptions = {}): Promise<void> {
   disposeQuotaAdmission();
-  const state: AdmissionState = {
-    persistence: options.persistence ?? {
-      load: () => providerStateRepo.getHardQuotaBlocks(),
-      save: (blocks) => providerStateRepo.setHardQuotaBlocks(blocks),
-    },
-    now: options.now ?? Date.now, onChange: options.onChange,
-    blocks: [], observed: new Set(), usage: new Map(), timer: null,
-  };
+  const state = admissionState(options);
   active = state;
   await mutations.run(async () => {
     const blocks = await state.persistence.load();
+    const evidence = await state.persistence.loadEvidence?.() ?? [];
     const records = await (options.loadUsage ?? (() => providerStateRepo.getProviderUsage()))();
     if (active !== state) return;
     state.blocks = structuredClone(blocks);
+    state.evidence = structuredClone(evidence);
     rememberUsage(state, records);
+    stageEvidence(state, records, true);
     const retained = retainedBlocks(state, true);
     if (windowCount(retained) !== windowCount(blocks)) await publish(state, retained);
-    else schedule(state);
+    await publishEvidence(state);
+    if (active !== state) return;
+    state.audit.record(state.evidence, records, state.now());
+    schedule(state);
   });
+}
+
+function stageEvidence(state: AdmissionState, records: readonly ProviderUsage[], bootstrap = false): void {
+  let current = mergeQuotaEvidence(state.evidence, [...state.pendingEvidence]);
+  for (const item of quotaObservations(records, current, bootstrap, state.now())) {
+    const next = mergeQuotaEvidence(current, [item]);
+    if (JSON.stringify(next) === JSON.stringify(current)) continue;
+    state.pendingEvidence.add(item);
+    state.audit.record([item], [...state.usage.values()], state.now(), 'pending');
+    current = next;
+  }
+}
+
+async function publishEvidence(state: AdmissionState): Promise<void> {
+  const observed = [...state.pendingEvidence];
+  if (!observed.length) return;
+  const next = mergeQuotaEvidence(state.evidence, observed);
+  try { await state.persistence.saveEvidence?.(structuredClone(next)); }
+  catch (error) { schedule(state, true); throw error; }
+  if (active !== state) return;
+  state.evidence = next;
+  for (const item of observed) state.pendingEvidence.delete(item);
+  schedule(state);
+  notify(state);
 }
 
 function rememberUsage(state: AdmissionState, records: readonly ProviderUsage[]): void {
@@ -207,12 +240,13 @@ function rememberUsage(state: AdmissionState, records: readonly ProviderUsage[])
   }
 }
 
-/** Called after usage persistence succeeds. Soft admission updates synchronously; hard recovery
- *  is serialized and published only after its own persistence succeeds. Never throws to a reader. */
+/** Called after usage persistence succeeds. New blockers apply immediately; reductions wait for
+ *  durable admission evidence. Raw freshness remains separate for hard recovery. Never throws. */
 export function observeQuotaUsage(records: readonly ProviderUsage[]): void {
   const state = active;
   if (!state) return;
   rememberUsage(state, records);
+  stageEvidence(state, records);
   schedule(state);
   notify(state);
   void mutations.run(() => expire(state, true)).catch(reportFailure);
@@ -223,7 +257,7 @@ function rejectionBlock(raw: QuotaRejection, source: string | QuotaSource, now: 
   const observedAt = epochMs(raw.observedAt ?? origin.observedAt) ?? now;
   const reset = epochMs(raw.resetsAt);
   return {
-    provider: origin.provider.trim(), route: origin.mode || defaultRoute(origin.provider),
+    provider: origin.provider.trim(), route: origin.mode || defaultQuotaRoute(origin.provider),
     windows: [{ type: raw.rateLimitType!, ...(raw.rateLimitLabel ? { label: raw.rateLimitLabel } : {}),
       resetsAt: reset === null ? null : reset / 1000, observedAt }],
   };
@@ -280,12 +314,11 @@ export async function recordQuotaRejection(
   await mutations.run(() => expire(state, true));
 }
 
-function softWindow(state: AdmissionState, row: ProviderUsage, window: UsageWindow, model: string): boolean {
-  if (row.freshness !== 'live' || !readingTime(row) || !QUOTA_TYPES.has(window.type)) return false;
-  if (!modelMatches(window, model) || typeof window.utilization !== 'number' || !Number.isFinite(window.utilization)) return false;
+function softWindow(state: AdmissionState, window: QuotaWindowEvidence, model: string): boolean {
+  if (!modelMatches(window, model)) return false;
   const reset = epochMs(window.resetsAt);
   if (reset !== null && reset <= state.now()) return false;
-  const policy = resolveProviderPolicy(row.provider, row.route, window.type, window.label);
+  const policy = resolveProviderPolicy(window.provider, window.route, window.type, window.label);
   return policy.enabled && window.utilization >= thresholdFor(window.type, policy.threshold);
 }
 
@@ -296,6 +329,7 @@ export function quotaPauseFor(
   const state = active;
   const provider = selection.backend === 'claude' ? 'anthropic' : selection.provider;
   if (!state || !provider) return null;
+  state.audit.record(state.evidence, [...state.usage.values()], state.now());
   return selectionPause(state, selection, provider, purpose);
 }
 
@@ -316,10 +350,13 @@ function hardPause(state: AdmissionState, provider: string, route: string, model
 }
 
 function softPause(state: AdmissionState, provider: string, route: string, model: string, weeklyOnly = false): QuotaPause | null {
-  const row = state.usage.get(key(provider, route));
-  const windows = row?.windows.filter((window) =>
-    (!weeklyOnly || isWeeklyQuotaWindow(window)) && softWindow(state, row, window, model)) ?? [];
-  return windows.length ? pause('soft', provider, route, windows) : null;
+  const windows = blockingQuotaEvidence(state.evidence, state.pendingEvidence).filter(window =>
+    window.provider === provider && window.route === route && (!weeklyOnly || isWeeklyQuotaWindow(window))
+      && softWindow(state, window, model));
+  const unique = [...new Map(windows.map(window => [
+    JSON.stringify([window.type, window.type === 'model_scoped' ? window.label : null]), window,
+  ])).values()];
+  return unique.length ? pause('soft', provider, route, unique) : null;
 }
 
 function pause(kind: QuotaPause['kind'], provider: string, route: string, windows: QuotaPause['windows']): QuotaPause {

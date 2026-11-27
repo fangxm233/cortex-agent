@@ -59,6 +59,7 @@ async function dispatchOne(
   if (!batch) return false;
   try {
     if (started > 0) await deps.delay(30_000); // Same resume-start gap as the existing dispatcher.
+    logRouteAttempt(current, batch);
     await deliverToSession({
       channel: original.channel, text: deferredPrompt(batch), origin: 'resume',
       deliveryId: `deferred:${batch.id}`, deferredBatch: batch, adapter, route: deps.route,
@@ -69,6 +70,17 @@ async function dispatchOne(
     log.warn(`Deferred delivery ${batch.id} retained: ${String(error)}`);
     return false;
   }
+}
+
+/** A route attempt, not a receipt or a claim that a provider window reset. */
+function logRouteAttempt(context: QuotaTurnContext, batch: DeferredDeliveryBatch): void {
+  log.info('Deferred route attempt', {
+    batchId: batch.id, attemptId: batch.attemptId, sessionId: batch.target.sessionId,
+    backendSessionId: batch.target.backendSessionId, configuredSelection: context.selection,
+    eventCount: batch.items.length, oldestCreatedAt: Math.min(...batch.items.map(item => item.createdAt)),
+    consumedContinuation: batch.consumed,
+    basis: 'passed-opening-admission-precheck; routing-and-actual-account-recheck-still-apply',
+  });
 }
 
 // Dynamic import keeps the gateway -> runner -> admission direction acyclic at initialization.
