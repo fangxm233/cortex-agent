@@ -54,8 +54,7 @@ async function dispatchOne(
   original: DeferredDeliveryTarget, adapter: PlatformAdapter, deps: DeferredDispatchDeps, started: number,
 ): Promise<boolean> {
   const current = await deps.context(original.channel).catch(() => null);
-  if (!current?.target) return false;
-  if (!deps.ready(current)) return false;
+  if (!current?.target || !deps.ready(current)) return false;
   const batch = await deps.service.claim(current.target, original.sessionId);
   if (!batch) return false;
   try {

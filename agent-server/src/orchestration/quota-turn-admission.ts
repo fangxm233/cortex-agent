@@ -86,10 +86,17 @@ export async function admitOrDeferTurn(ctx: AgentRunnerCtx, deps: QuotaTurnDeps 
     && await deps.hasWaiting(context.target.sessionId);
   if (!pause && !backlog) return false;
   const target = context.target ?? await deps.ensureTarget(ctx);
+  await retainAdmittedTurn(ctx, target, purpose, pause, deps);
+  return true;
+}
+
+async function retainAdmittedTurn(
+  ctx: AgentRunnerCtx, target: DeferredDeliveryTarget, purpose: DeliveryPurpose,
+  pause: QuotaPause | null, deps: QuotaTurnDeps,
+): Promise<void> {
   if (purpose === 'human') await deps.holdHuman(ctx, target);
   else await retainAutomatic(ctx, target, deps);
   if (pause) await deps.notify(target, pause.kind);
-  return true;
 }
 
 async function rejectChangedTarget(
