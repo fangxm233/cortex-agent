@@ -244,3 +244,15 @@ test('hard quota latches survive concurrent soft clears and unrelated provider s
   await repo.setHardQuotaBlocks([]);
   assert.deepEqual(await repo.getResumeQueue(), resumeEntries());
 });
+
+test('quota window evidence survives restart and concurrent unrelated provider state writes', async () => {
+  const filePath = path.join(nextDir(), 'provider-state.json'); const repo = new ProviderStateRepo(filePath);
+  assert.deepEqual(await repo.getQuotaWindowEvidence(), []);
+  const evidence = [{ provider: 'anthropic', route: 'work', type: 'five_hour', utilization: 0.89,
+    observedAt: Date.now(), resetsAt: Date.now() / 1000 + 300, source: 'live' as const }];
+  await Promise.all([repo.setQuotaWindowEvidence(evidence), repo.setRateLimitThrottle(null),
+    repo.setResumeQueue(resumeEntries()), repo.setProviderUsage([]), repo.setHardQuotaBlocks([])]);
+  await repo.flush();
+  assert.deepEqual(await new ProviderStateRepo(filePath).getQuotaWindowEvidence(), evidence);
+  assert.deepEqual(await repo.getResumeQueue(), resumeEntries());
+});

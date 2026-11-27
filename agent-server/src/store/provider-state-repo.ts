@@ -7,6 +7,7 @@ import type { RateLimitThrottleState } from '@domain/costs/rate-limit-throttle.j
 import type { ResumeEntry } from '@domain/costs/resume-registry.js';
 import type { ProviderUsage } from '@domain/costs/usage-store.js';
 import type { HardQuotaBlock } from '@domain/costs/quota-admission.js';
+import type { QuotaWindowEvidence } from '@domain/costs/quota-window-evidence.js';
 
 export const PROVIDER_STATE_FILE = path.join(STORE_DIR, 'provider-state.json');
 
@@ -16,6 +17,8 @@ export interface ProviderStateData {
   providerUsage: ProviderUsage[];
   /** Confirmed quota rejections, independent of manually clearable soft throttles. */
   hardQuotaBlocks?: HardQuotaBlock[];
+  /** Last valid per-window measurements; collection freshness cannot erase them. */
+  quotaWindowEvidence?: QuotaWindowEvidence[];
   /** Epoch seconds each provider's subscription was last signed out through Cortex. */
   subscriptionSignOuts?: Record<string, number>;
 }
@@ -147,6 +150,16 @@ export class ProviderStateRepo {
     await this.repo.mutate((data) => ({
       next: { ...data, hardQuotaBlocks: blocks },
       result: undefined,
+    }));
+  }
+
+  async getQuotaWindowEvidence(): Promise<QuotaWindowEvidence[]> {
+    return (await this.repo.read()).quotaWindowEvidence ?? [];
+  }
+
+  async setQuotaWindowEvidence(evidence: QuotaWindowEvidence[]): Promise<void> {
+    await this.repo.mutate((data) => ({
+      next: { ...data, quotaWindowEvidence: evidence }, result: undefined,
     }));
   }
 

@@ -58,7 +58,7 @@ test('fresh account usage soft-pauses automatic work without a CLI warning', () 
   expect(pause('automatic', { ...selection, connection: 'other' })).toBeNull();
 });
 
-test('account overrides use existing thresholds and stale or metered rows do not soft-pause', async () => {
+test('account overrides apply dynamically while stale and metered rows cannot erase quota evidence', async () => {
   await updateSettings({ providerRateLimits: { anthropic: { accounts: {
     work: { windows: [{ type: 'five_hour', enabled: true, threshold: 0.95 }] },
   } } } });
@@ -67,9 +67,9 @@ test('account overrides use existing thresholds and stale or metered rows do not
   observeQuotaUsage([usage({ windows: [{ type: 'five_hour', utilization: 0.95, resetsAt: null }] })]);
   expect(pause()?.kind).toBe('soft');
   observeQuotaUsage([usage({ freshness: 'stale' })]);
-  expect(pause()).toBeNull();
+  expect(pause()?.kind).toBe('soft');
   observeQuotaUsage([usage({ billing: 'api' })]);
-  expect(pause()).toBeNull();
+  expect(pause()?.kind).toBe('soft');
 });
 
 test('model-scoped windows only pause matching models', async () => {

@@ -245,3 +245,19 @@ test('scheduled and quota resume controls do not inject even when their session 
   assert.equal(live.calls.length, 0);
   assert.equal(await deferredDeliveries.hasWaiting(f.sessionId), true);
 });
+
+test('stale readings cannot replay queued reports, while live delivery and real recovery still work', async () => {
+  const f = await fixture(); const accepted: string[] = []; let live = false;
+  const runner = new AgentRunner({ execute: async () => {}, tryInject: async ctx => { if (!live) return false; accepted.push(ctx.agentMessage); return true; } });
+  await deliverToSession({ channel: f.channel, text: 'old report', origin: 'monitor', deliveryId: `stale:${f.sessionId}`, adapter: f.adapter, route: ctx => runner.route(ctx) });
+  observeQuotaUsage([{ ...usage(0.1), freshness: 'stale' }]); await flushQuotaAdmission();
+  const routed: string[] = [];
+  await dispatchDeferredDeliveries(f.adapter, { route: async ctx => { routed.push(ctx.channel); }, delay: async () => {} });
+  assert.equal(routed.includes(f.channel), false); assert.equal(await deferredDeliveries.hasWaiting(f.sessionId), true);
+  live = true;
+  await deliverToSession({ channel: f.channel, text: 'new live report', origin: 'worker-result', deliveryId: `live-stale:${f.sessionId}`, adapter: f.adapter, route: ctx => runner.route(ctx) });
+  assert.deepEqual(accepted, ['new live report']);
+  observeQuotaUsage([{ ...usage(0.1), observedAt: Date.now() + 1 }]); await flushQuotaAdmission();
+  await dispatchDeferredDeliveries(f.adapter, { route: async ctx => { routed.push(ctx.channel); }, delay: async () => {} });
+  assert.equal(routed.filter(ch => ch === f.channel).length, 1);
+});
