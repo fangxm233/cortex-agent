@@ -122,7 +122,7 @@ describe('runCacheRefresh', () => {
     const result = await pending;
     assert.deepEqual(spawned, { command: 'claude', args: ['-p'] });
     assert.equal(JSON.parse(child.written).message.content, CACHE_REFRESH_PROMPT);
-    assert.deepEqual(result.usage, { inputTokens: 2, outputTokens: 4, cacheReadTokens: 165_180, cacheWriteTokens: 1_017 });
+    assert.deepEqual(result.usage, { inputTokens: 2, outputTokens: 4, cacheReadTokens: 165_180, cacheWriteTokens: 1_017, cacheWrite5mTokens: 0, cacheWrite1hTokens: 0 });
     assert.equal(result.model, 'claude-opus-5-5');
     assert.ok(Math.abs(result.costUsd - 0.041) < 1e-9);
     assert.equal(child.stdin.writableEnded, true);
@@ -162,4 +162,22 @@ describe('runCacheRefresh', () => {
     stopped.emitLine({ ...RESULT, is_error: true, subtype: 'error_max_turns' });
     assert.equal((await counted).usage.cacheReadTokens, 165_180);
   });
+});
+
+
+test('refresh preserves fork write TTL without assuming it is one hour', async () => {
+  const child = new FakeChild();
+  const pending = runCacheRefresh(launchFor('/nonexistent.jsonl'), {
+    spawn: () => child as unknown as CacheRefreshChild,
+  });
+  child.emitLine({ type: 'assistant', message: { model: 'claude-opus-5-5' } });
+  child.emitLine({ ...RESULT, usage: { ...RESULT.usage,
+    cache_creation: { ephemeral_5m_input_tokens: 900, ephemeral_1h_input_tokens: 117 },
+  } });
+  assert.equal((await pending).usage.cacheWrite5mTokens, 900);
+  // Both buckets are observed independently, not inferred from total creation.
+  const other = new FakeChild();
+  const second = runCacheRefresh(launchFor('/nonexistent.jsonl'), { spawn: () => other as unknown as CacheRefreshChild });
+  other.emitLine({ ...RESULT, usage: { ...RESULT.usage, cache_creation: { ephemeral_1h_input_tokens: 117 } } });
+  assert.equal((await second).usage.cacheWrite1hTokens, 117);
 });

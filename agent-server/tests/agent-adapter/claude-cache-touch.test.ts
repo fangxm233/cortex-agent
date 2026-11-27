@@ -6,7 +6,10 @@ import path from 'node:path';
 
 import {
   lastCacheTouch, lastModelActivity, noteCacheRefresh, resetCacheTouches,
+  cachePrefixIdentity, cacheSession, noteCacheSession, forgetCacheSession,
 } from '../../src/agent-adapter/claude/cache-touch.js';
+
+import { engineSpecFixture } from '../engine-spec-fixture.js';
 
 const dirs: string[] = [];
 
@@ -70,4 +73,54 @@ describe('lastCacheTouch', () => {
     noteCacheRefresh('s', T);
     assert.equal(lastCacheTouch(path.join(os.tmpdir(), 'no-such-transcript.jsonl'), 's'), T);
   });
+});
+
+
+const actualSelection = { backend: 'claude' as const, provider: null, connection: 'work', model: 'claude-x[1m]', thinking: null };
+const cacheSpec = () => engineSpecFixture({
+  model: 'claude-x[1m]', connection: 'work', systemPrompt: 'stable prompt',
+  cortexContext: { selection: actualSelection, trackSessionId: 'track-1' },
+});
+
+test('cache session binds the actual route/model and survives no inferred defaults', () => {
+  assert.equal(cacheSession('s'), null);
+  const spec = cacheSpec();
+  noteCacheSession('s', spec, 'claude-x');
+  assert.deepEqual(cacheSession('s')?.selection, actualSelection);
+  const returned = cacheSession('s')!;
+  returned.selection.connection = 'other';
+  assert.equal(cacheSession('s')?.selection.connection, 'work');
+  forgetCacheSession('s', 'wrong-prefix');
+  assert.ok(cacheSession('s'));
+  forgetCacheSession('s', returned.prefix);
+  assert.equal(cacheSession('s'), null);
+});
+
+test('cache identity ignores execution IDs but tracks model, prefix, tools and route', () => {
+  const spec = cacheSpec();
+  const identity = cachePrefixIdentity(spec);
+  spec.env.context!.executionId = 'next-run';
+  spec.resume.backendSessionId = 'new-backend';
+  assert.equal(cachePrefixIdentity(spec), identity);
+  for (const field of ['model', 'prompt', 'tools', 'route'] as const) {
+    const changed = cacheSpec();
+    if (field === 'model') changed.model.id = 'claude-other';
+    if (field === 'prompt') changed.prompt.append = 'changed';
+    if (field === 'tools') changed.tools.canonical = ['read'];
+    if (field === 'route') changed.route.connection = 'other';
+    assert.notEqual(cachePrefixIdentity(changed), identity);
+  }
+});
+
+test('a fallback model invalidates the old cache identity rather than warming the wrong model', () => {
+  noteCacheSession('s', cacheSpec(), 'claude-x');
+  noteCacheSession('s', cacheSpec(), 'claude-other');
+  assert.equal(cacheSession('s'), null);
+});
+
+test('refresh touch is isolated to its stable cache identity', () => {
+  const file = transcript([{ type: 'assistant', timestamp: iso(T), message: { model: 'claude-x' } }]);
+  noteCacheRefresh('s', T + 50 * 60_000, 'prefix-1');
+  assert.equal(lastCacheTouch(file, 's', 'prefix-1'), T + 50 * 60_000);
+  assert.equal(lastCacheTouch(file, 's', 'prefix-2'), T);
 });

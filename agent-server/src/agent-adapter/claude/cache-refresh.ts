@@ -29,6 +29,8 @@ export interface CacheRefreshUsage {
   outputTokens: number;
   cacheReadTokens: number;
   cacheWriteTokens: number;
+  cacheWrite5mTokens: number;
+  cacheWrite1hTokens: number;
 }
 
 export interface CacheRefreshResult {
@@ -114,6 +116,8 @@ function usageOf(usage: Record<string, unknown> | undefined): CacheRefreshUsage 
     outputTokens: tokens(usage?.output_tokens),
     cacheReadTokens: tokens(usage?.cache_read_input_tokens),
     cacheWriteTokens: tokens(usage?.cache_creation_input_tokens),
+    cacheWrite5mTokens: tokens((usage?.cache_creation as Record<string, unknown>)?.ephemeral_5m_input_tokens),
+    cacheWrite1hTokens: tokens((usage?.cache_creation as Record<string, unknown>)?.ephemeral_1h_input_tokens),
   };
 }
 
@@ -161,7 +165,7 @@ function readForkResult(child: CacheRefreshChild, timeoutMs: number): Promise<Fo
     }, timeoutMs);
     createInterface({ input: child.stdout! }).on('line', (line) => {
       const record = parseRecord(line);
-      if (record?.type === 'assistant') model ??= record.message?.model ?? null;
+      if (record?.type === 'assistant' && !record.parent_tool_use_id) model = record.message?.model ?? model;
       if (record?.type === 'result') finish(null, record);
     });
     child.stderr?.on('data', (data) => { stderr = (stderr + String(data)).slice(-500); });

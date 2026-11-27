@@ -5,7 +5,7 @@ import { providerStateRepo } from '@store/provider-state-repo.js';
 import type { EngineSelection } from '../agents/engine-selection.js';
 import { routeName } from '../connections/index.js';
 import type { ProviderUsage, UsageWindow } from './usage-store.js';
-import { resolveProviderPolicy, sameWindowIdentity, thresholdFor } from './quota-policy.js';
+import { isWeeklyQuotaWindow, modelMatches, resolveProviderPolicy, sameWindowIdentity, thresholdFor } from './quota-policy.js';
 
 export interface QuotaPause {
   kind: 'soft' | 'hard';
@@ -280,12 +280,6 @@ export async function recordQuotaRejection(
   await mutations.run(() => expire(state, true));
 }
 
-function modelMatches(window: { type: string; label?: string }, model: string): boolean {
-  if (window.type !== 'model_scoped' || !window.label) return true;
-  const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  return `-${normalize(model)}-`.includes(`-${normalize(window.label)}-`);
-}
-
 function softWindow(state: AdmissionState, row: ProviderUsage, window: UsageWindow, model: string): boolean {
   if (row.freshness !== 'live' || !readingTime(row) || !QUOTA_TYPES.has(window.type)) return false;
   if (!modelMatches(window, model) || typeof window.utilization !== 'number' || !Number.isFinite(window.utilization)) return false;
@@ -295,17 +289,24 @@ function softWindow(state: AdmissionState, row: ProviderUsage, window: UsageWind
   return policy.enabled && window.utilization >= thresholdFor(window.type, policy.threshold);
 }
 
-/** Pure synchronous read: human and maintenance bypass soft policy, never a hard latch. */
+/** Human/maintenance bypass soft policy; cache refresh bypasses only non-weekly soft windows. */
 export function quotaPauseFor(
-  selection: EngineSelection, purpose: 'human' | 'automatic' | 'maintenance',
+  selection: EngineSelection, purpose: 'human' | 'automatic' | 'maintenance' | 'cache-refresh',
 ): QuotaPause | null {
   const state = active;
-  if (!state) return null;
   const provider = selection.backend === 'claude' ? 'anthropic' : selection.provider;
-  if (!provider) return null;
+  if (!state || !provider) return null;
+  return selectionPause(state, selection, provider, purpose);
+}
+
+function selectionPause(
+  state: AdmissionState, selection: EngineSelection, provider: string, purpose: string,
+): QuotaPause | null {
   const route = routeName(selection);
   const hard = hardPause(state, provider, route, selection.model);
-  return hard ?? (purpose === 'automatic' ? softPause(state, provider, route, selection.model) : null);
+  if (hard) return hard;
+  if (purpose === 'cache-refresh') return softPause(state, provider, route, selection.model, true);
+  return purpose === 'automatic' ? softPause(state, provider, route, selection.model) : null;
 }
 
 function hardPause(state: AdmissionState, provider: string, route: string, model: string): QuotaPause | null {
@@ -314,9 +315,10 @@ function hardPause(state: AdmissionState, provider: string, route: string, model
   return windows.length ? pause('hard', provider, route, windows) : null;
 }
 
-function softPause(state: AdmissionState, provider: string, route: string, model: string): QuotaPause | null {
+function softPause(state: AdmissionState, provider: string, route: string, model: string, weeklyOnly = false): QuotaPause | null {
   const row = state.usage.get(key(provider, route));
-  const windows = row?.windows.filter((window) => softWindow(state, row, window, model)) ?? [];
+  const windows = row?.windows.filter((window) =>
+    (!weeklyOnly || isWeeklyQuotaWindow(window)) && softWindow(state, row, window, model)) ?? [];
   return windows.length ? pause('soft', provider, route, windows) : null;
 }
 

@@ -15,7 +15,7 @@ const selection: EngineSelection = {
   backend: 'claude', provider: null, connection: 'work', model: 'claude-sonnet-4-5', thinking: null,
 };
 let saved: HardQuotaBlock[];
-const pause = (purpose: 'human' | 'automatic' | 'maintenance' = 'automatic', ref = selection) => quotaPauseFor(ref, purpose);
+const pause = (purpose: 'human' | 'automatic' | 'maintenance' | 'cache-refresh' = 'automatic', ref = selection) => quotaPauseFor(ref, purpose);
 const origin = { provider: 'anthropic', displayName: 'Anthropic', mode: 'work' };
 
 function usage(overrides: Partial<ProviderUsage> = {}): ProviderUsage {
@@ -289,4 +289,24 @@ test('the singleton usage store updates quota admission after saving a reading',
   await usageStore.update(usage({ observedAt: NOW / 1000 + 1 }));
   await flushQuotaAdmission();
   expect(pause('human')).toBeNull();
+});
+
+
+test('cache refresh bypasses five-hour soft pause, not weekly soft pause', () => {
+  observeQuotaUsage([usage()]);
+  expect(pause('cache-refresh')).toBeNull();
+  observeQuotaUsage([usage({ windows: [
+    { type: 'five_hour', utilization: 0.91, resetsAt: NOW / 1000 + 300 },
+    { type: 'seven_day', utilization: 0.97, resetsAt: NOW / 1000 + 600 },
+  ] })]);
+  expect(pause('cache-refresh')).toMatchObject({ kind: 'soft', windows: [{ type: 'seven_day' }] });
+  expect(pause('maintenance')).toBeNull();
+});
+
+test('cache refresh respects model weekly limits and any hard rejection', async () => {
+  observeQuotaUsage([usage({ windows: [{ type: 'model_scoped', label: 'Sonnet', utilization: 0.98, resetsAt: null }] })]);
+  expect(pause('cache-refresh')?.kind).toBe('soft');
+  expect(pause('cache-refresh', { ...selection, model: 'claude-opus-4-5' })).toBeNull();
+  await reject('five_hour');
+  expect(pause('cache-refresh')?.kind).toBe('hard');
 });

@@ -1,4 +1,5 @@
 import type { AgentResult } from '@core/types/agent-types.js';
+import { cachePrefixIdentity, noteCacheSession } from './cache-touch.js';
 import { ContinuationPhase } from '../continuation-phase.js';
 import { deferredResult, EngineInjections } from '../engine-injections.js';
 import { RunEventQueue, toRunEvent, type RunEvent } from '../run-events.js';
@@ -59,6 +60,8 @@ export class ClaudeEngineSession implements EngineSession {
   readonly identity: string;
   private readonly session: ClaudeEngineSessionHost;
   private readonly spec: EngineSpec;
+  private readonly cachePrefix: string;
+  private cacheModel: string | null = null;
   /** Injection into the live run; Claude serves one turn at a time. */
   private readonly injections: EngineInjections;
   /** Only the first run of a session emits `session_started`, matching `spawn()`'s `started` flag. */
@@ -69,6 +72,7 @@ export class ClaudeEngineSession implements EngineSession {
   constructor(session: ClaudeEngineSessionHost, spec: EngineSpec, identity: string) {
     this.session = session;
     this.spec = spec;
+    this.cachePrefix = cachePrefixIdentity(spec);
     this.identity = identity;
     this.injections = new EngineInjections(session, 'claude-run-inj');
   }
@@ -79,20 +83,10 @@ export class ClaudeEngineSession implements EngineSession {
 
   run(prompt: UserMessage, opts: EngineRunOptions): EngineRun {
     const queue = new RunEventQueue();
-    // The engine is pooled, but the underlying ClaudeSession still serves one run at a time, so
-    // the run that starts owns the session's ack slot.
-    const injections = this.injections.beginRun(queue);
-    if (!this.started) {
-      // Claude has no turn-stream `session_started`; synthesize it exactly as `spawn().send()` does.
-      queue.push(toRunEvent({ type: 'session_started', sessionId: this.session.sessionId }, 'foreground'));
-      this.started = true;
-    }
-
+    this.cacheModel = null;
+    const injections = this.beginRun(queue);
     const deferred = deferredResult();
     const settled = deferredResult();
-    // The run's background phase. The sink goes in BEFORE the foreground result can land: Claude
-    // fires a background task's continuation the moment that result does, and a sink installed any
-    // later would drop it. The phase also decides when the run is over — see continuation-phase.ts.
     const phase = new ContinuationPhase(opts.awaitBackground, {
       push: (event) => queue.push(event),
       settleForeground: (result) => deferred.resolve(result),
@@ -100,37 +94,44 @@ export class ClaudeEngineSession implements EngineSession {
       close: () => queue.close(),
     });
     injections.attachPhase(phase);
-    this.session.setBackgroundTurnSink(phase.sink());
-
-    // `turn_complete` is the callback stream's terminal marker, not a result: the engine pushes the
-    // authoritative `foreground_result` itself once the turn resolves, and translating the marker
-    // too would emit a second, lossy result event for the same turn.
-    const push = (event: NormalizedEvent) => {
-      opts.onNormalizedEvent?.(event);
-      if (event.type !== 'turn_complete') queue.push(toRunEvent(event, 'foreground'));
-    };
+    this.attachBackgroundSink(phase);
+    const push = (event: NormalizedEvent) => this.pushTurnEvent(event, opts, queue);
     void this.driveRun(prompt, push, queue, phase, deferred);
-    // A failed foreground turn fails the WHOLE run: `settled` has to carry the same rejection, or a
-    // terminal tally awaiting it hangs instead of reporting the failure.
     deferred.promise.catch((error) => settled.reject(error));
-    // The caller observes rejection through `EngineRun.result`; this only prevents an unhandled
-    // rejection when a consumer reads `events` without awaiting `result`. `settled` needs the same
-    // guard for the same reason: a caller that only awaits the foreground turn (or abandons a
-    // retried attempt) must not turn a failure into an unhandled rejection.
-    deferred.promise.catch(() => undefined);
-    settled.promise.catch(() => undefined);
-
+    void deferred.promise.catch(() => undefined);
+    void settled.promise.catch(() => undefined);
     return {
-      events: {
-        [Symbol.asyncIterator]: (): AsyncIterator<RunEvent> => ({ next: () => queue.next() }),
-      },
+      events: { [Symbol.asyncIterator]: (): AsyncIterator<RunEvent> => ({ next: () => queue.next() }) },
       result: deferred.promise,
       settled: settled.promise,
-      // Ends this run, not the session: a run's cancel closes its stream and deliberately not the
-      // pooled session, which serves the next run. Session teardown goes through
-      // SessionEngines.close(key) / kill(key).
       cancel: () => queue.close(),
     };
+  }
+
+  private beginRun(queue: RunEventQueue): ReturnType<EngineInjections['beginRun']> {
+    const injections = this.injections.beginRun(queue);
+    if (!this.started) {
+      queue.push(toRunEvent({ type: 'session_started', sessionId: this.session.sessionId }, 'foreground'));
+      this.started = true;
+    }
+    return injections;
+  }
+
+  private attachBackgroundSink(phase: ContinuationPhase): void {
+    const sink = phase.sink();
+    this.session.setBackgroundTurnSink({ ...sink,
+      onAssistantText: (text, model, subagent) => {
+        if (model && !subagent) this.cacheModel = model;
+        sink.onAssistantText(text, model, subagent);
+      },
+      onResult: (result) => { this.noteCache(result); sink.onResult(result); },
+    });
+  }
+
+  private pushTurnEvent(event: NormalizedEvent, opts: EngineRunOptions, queue: RunEventQueue): void {
+    if (event.type === 'assistant_text' && event.model && !event.subagent) this.cacheModel = event.model;
+    opts.onNormalizedEvent?.(event);
+    if (event.type !== 'turn_complete') queue.push(toRunEvent(event, 'foreground'));
   }
 
   /** One run: the foreground turn, then the background phase it leaves behind. */
@@ -148,21 +149,30 @@ export class ClaudeEngineSession implements EngineSession {
         ...claudeTurnCallbacks(push),
         onInputConsumed: (event) => queue.push(event),
       });
+      this.noteCache(base);
       pushDerivedTurnEvents(push, base, this.session);
     } catch (err: any) {
-      // Same suppression as `spawn().send()`: a cancelled turn is not an error worth surfacing.
-      if (!err?.cancelled) {
-        push({ type: 'error', message: String(err?.message ?? err), fatal: true });
-      }
-      queue.push({ type: 'phase', phase: 'done', pendingBackground: 0, undeliveredBackground: 0 });
-      queue.close();
-      deferred.reject(err);
+      this.failRun(err, push, queue, deferred);
       return;
     }
-    // The authoritative result, pushed once — `turn_complete` was filtered out of `push` above, so
-    // this is the only result event a consumer sees for this turn.
     queue.push({ type: 'foreground_result', result: base });
     phase.start(base);
+  }
+
+  private failRun(
+    error: { cancelled?: boolean; message?: string }, push: (event: NormalizedEvent) => void,
+    queue: RunEventQueue, deferred: { reject: (error: unknown) => void },
+  ): void {
+    if (!error?.cancelled) push({ type: 'error', message: String(error?.message ?? error), fatal: true });
+    queue.push({ type: 'phase', phase: 'done', pendingBackground: 0, undeliveredBackground: 0 });
+    queue.close();
+    deferred.reject(error);
+  }
+
+  private noteCache(result: AgentResult): void {
+    const usage = result.reportedAccounting;
+    if (!usage?.usageReported || (usage.cacheReadTokens ?? 0) + (usage.cacheCreationTokens ?? 0) <= 0) return;
+    noteCacheSession(this.session.sessionId, this.spec, this.cacheModel ?? usage.model, this.cachePrefix);
   }
 
   steer(msg: UserMessage, callerInjectionId?: string): { accepted: boolean; injectionId?: string } {

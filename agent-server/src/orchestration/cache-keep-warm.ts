@@ -21,6 +21,8 @@ import { hasRunningBackgroundRuns } from '@domain/agents/subagent/registry.js';
 import type { EngineSelection } from '@domain/agents/engine-selection.js';
 import { recordCost } from '@domain/costs/cost-tracker.js';
 import { quotaPauseFor } from '@domain/costs/quota-admission.js';
+import { isWeeklyQuotaWindow, modelMatches } from '@domain/costs/quota-policy.js';
+import { getThrottleState } from '@domain/costs/rate-limit-throttle.js';
 import { resolveRunRoute, resolveRunSelection } from '@domain/runs/config-resolver.js';
 import { credentialInventory, routeName } from '@domain/connections/index.js';
 import { buildEngineSpec } from '@domain/runs/engine-spec.js';
@@ -28,7 +30,9 @@ import { isTeamLead } from '@domain/sessions/team.js';
 import {
   cacheRefreshLaunch, runCacheRefresh, type CacheRefreshLaunch, type CacheRefreshResult,
 } from '../agent-adapter/claude/cache-refresh.js';
-import { lastCacheTouch, lastModelActivity, noteCacheRefresh } from '../agent-adapter/claude/cache-touch.js';
+import {
+  cachePrefixIdentity, cacheSession, forgetCacheSession, lastCacheTouch, lastModelActivity, noteCacheRefresh, sameCacheModel,
+} from '../agent-adapter/claude/cache-touch.js';
 import { computeTranscriptPath } from '../agent-adapter/claude/transcript-path.js';
 import { conduitQueues, enqueueAndWait } from './conduit-queue.js';
 import { conversationEngineRequest } from './conversation-request.js';
@@ -54,6 +58,7 @@ export interface KeepWarmTarget {
   session: Session;
   backendSessionId: string;
   selection: EngineSelection;
+  cacheIdentity: string;
 }
 
 export interface KeepWarmCostEntry {
@@ -76,19 +81,22 @@ export interface KeepWarmCostEntry {
 export interface KeepWarmDeps {
   listSessions(): Promise<Session[]>;
   settings(): KeepWarmSettings;
-  /** The selection the session's next turn would run under; throws when it cannot resume there. */
+  /** Last observed cache account/model, compatible with the current session configuration. */
   selection(session: Session): EngineSelection;
+  cacheIdentity(session: Session): string | null;
+  currentSession(session: Session): Promise<Session | null>;
+  invalidate(target: KeepWarmTarget): void;
   /** The Claude transcript of `session`, under the cwd it spawns in. */
   transcriptPath(backendSessionId: string, session: Session): string;
   lastActivity(transcriptPath: string): number | null;
-  lastTouch(transcriptPath: string, backendSessionId: string): number | null;
+  lastTouch(transcriptPath: string, backendSessionId: string, prefix?: string): number | null;
   /** Something will still wake the session: an open waitpoint, a busy worker, a background run. */
   hasWakeSource(session: Session): Promise<boolean>;
   /** A turn is live or queued on the channel. A background hold alone is not busy. */
   busy(channel: string): boolean;
   runQueued<T>(channel: string, fn: () => Promise<T>): Promise<T>;
   refresh(target: KeepWarmTarget): Promise<CacheRefreshResult>;
-  noteRefresh(backendSessionId: string, at: number): void;
+  noteRefresh(backendSessionId: string, at: number, prefix: string): void;
   recordCost(entry: KeepWarmCostEntry): Promise<void>;
   now(): number;
 }
@@ -115,7 +123,7 @@ function refreshDue(target: KeepWarmTarget, deps: KeepWarmDeps, hours: number): 
   const active = deps.lastActivity(transcript);
   if (active === null) return false;
   const now = deps.now();
-  const age = now - (deps.lastTouch(transcript, target.backendSessionId) ?? active);
+  const age = now - (deps.lastTouch(transcript, target.backendSessionId, target.cacheIdentity) ?? active);
   const nearingExpiry = age >= KEEP_WARM_REFRESH_AGE_MS && age < KEEP_WARM_MAX_AGE_MS;
   return now - active <= hours * HOUR_MS && nearingExpiry;
 }
@@ -127,8 +135,9 @@ export async function dueTarget(
   const backendSessionId = largeClaudeSession(session);
   if (!backendSessionId || !(await deps.hasWakeSource(session))) return null;
   const selection = subscriptionSelection(session, deps, settings.subscriptionConnections);
-  if (!selection || quotaPauseFor(selection, 'maintenance')) return null;
-  const target = { session, backendSessionId, selection };
+  const cacheIdentity = deps.cacheIdentity(session);
+  if (!selection || !cacheIdentity || cacheRefreshBlocked(selection, deps.now())) return null;
+  const target = { session, backendSessionId, selection, cacheIdentity };
   return refreshDue(target, deps, settings.hours) && !deps.busy(session.channel) ? target : null;
 }
 
@@ -147,19 +156,53 @@ function costEntry(target: KeepWarmTarget, result: CacheRefreshResult): KeepWarm
     cache_read_tokens: usage.cacheReadTokens,
     cache_creation_tokens: usage.cacheWriteTokens,
     provider: 'anthropic',
-    model: target.selection.model,
+    model: result.model ?? target.selection.model,
     session_id: target.session.sessionId,
   };
 }
 
-/** Re-resolve credentials after queueing; never switch a queued refresh onto a different login. */
-function queuedRefresh(
+/** Cache refresh may bridge a five-hour soft pause, never a weekly pause or any hard block. */
+export function cacheRefreshBlocked(selection: EngineSelection, now = Date.now()): boolean {
+  if (quotaPauseFor(selection, 'cache-refresh')) return true;
+  return getThrottleState().providers.some((provider) => provider.provider === 'anthropic'
+    && (!provider.route || provider.route === routeName(selection))
+    && provider.windows.some((window) => window.resetsAt * 1000 > now
+      && isWeeklyQuotaWindow(window) && modelMatches(window, selection.model)));
+}
+
+/** Re-read the session and cache identity after queueing; never switch a fork onto a changed target. */
+async function queuedRefresh(
   target: KeepWarmTarget, deps: KeepWarmDeps, settings: KeepWarmSettings,
 ): Promise<CacheRefreshResult | null> {
-  const selection = subscriptionSelection(target.session, deps, settings.subscriptionConnections);
-  if (!selection || quotaPauseFor(selection, 'maintenance')) return Promise.resolve(null);
-  if (routeName(selection) !== routeName(target.selection)) return Promise.resolve(null);
-  return refreshDue(target, deps, settings.hours) ? deps.refresh(target) : Promise.resolve(null);
+  const session = await deps.currentSession(target.session);
+  if (!session || session.channel !== target.session.channel || effectiveBackendSessionId(session) !== target.backendSessionId) return null;
+  return refreshQueuedSession(target, session, deps, settings);
+}
+
+function refreshQueuedSession(
+  target: KeepWarmTarget, session: Session, deps: KeepWarmDeps, settings: KeepWarmSettings,
+): Promise<CacheRefreshResult | null> {
+  const selection = subscriptionSelection(session, deps, settings.subscriptionConnections);
+  if (!selection || cacheRefreshBlocked(selection, deps.now())) return Promise.resolve(null);
+  if (routeName(selection) !== routeName(target.selection) || selection.model !== target.selection.model
+    || selection.thinking !== target.selection.thinking || deps.cacheIdentity(session) !== target.cacheIdentity) return Promise.resolve(null);
+  const current = { ...target, session, selection };
+  return refreshDue(current, deps, settings.hours) ? deps.refresh(current) : Promise.resolve(null);
+}
+
+async function recordRefresh(target: KeepWarmTarget, result: CacheRefreshResult, deps: KeepWarmDeps): Promise<boolean> {
+  const id = shortSessionId(target.session.sessionId);
+  await deps.recordCost(costEntry(target, result))
+    .catch((error) => log.warn(`cache refresh ${id} cost not recorded: ${(error as Error).message}`));
+  const { cacheReadTokens, cacheWriteTokens, cacheWrite5mTokens, cacheWrite1hTokens } = result.usage;
+  log.info(`cache refresh ${id}: model ${result.model}, read ${cacheReadTokens}, write ${cacheWriteTokens}, `
+    + `write5m ${cacheWrite5mTokens}, write1h ${cacheWrite1hTokens}, $${result.costUsd.toFixed(3)}, ${(result.durationMs / 1000).toFixed(1)}s`);
+  if (cacheReadTokens <= 0 || !sameCacheModel(result.model, target.selection.model)) {
+    deps.invalidate(target);
+    return false;
+  }
+  deps.noteRefresh(target.backendSessionId, deps.now(), target.cacheIdentity);
+  return true;
 }
 
 /** One refresh, queued on the session's channel so a wake that arrives meanwhile waits for it. A
@@ -177,13 +220,7 @@ async function refreshTarget(
     return false;
   }
   if (!result) return false;
-  deps.noteRefresh(target.backendSessionId, deps.now());
-  await deps.recordCost(costEntry(target, result))
-    .catch((error) => log.warn(`cache refresh ${id} cost not recorded: ${(error as Error).message}`));
-  const { cacheReadTokens, cacheWriteTokens } = result.usage;
-  log.info(`cache refresh ${id}: read ${cacheReadTokens}, write ${cacheWriteTokens}, `
-    + `$${result.costUsd.toFixed(3)}, ${(result.durationMs / 1000).toFixed(1)}s`);
-  return true;
+  return recordRefresh(target, result, deps);
 }
 
 /** One pass, one session at a time. Returns how many sessions were refreshed. */
@@ -243,14 +280,25 @@ export function keepWarmLaunch(target: KeepWarmTarget): CacheRefreshLaunch {
     ids: { sessionId: session.sessionId, backendSessionId, projectId: session.projectId ?? 'general' },
     channel: session.channel, session, trigger: 'cache-refresh',
   });
-  request.selection = { ...request.selection, connection: routeName(request.selection) };
-  if (routeName(request.selection) !== routeName(target.selection)) throw new Error('Cache refresh credential changed');
-  if (quotaPauseFor(request.selection, 'maintenance')) throw new Error('Cache refresh blocked by quota');
+  request.selection = { ...target.selection };
+  if (cacheRefreshBlocked(request.selection)) throw new Error('Cache refresh blocked by quota');
   const spec = buildEngineSpec(request, request.selection, {
     route: resolveRunRoute(request.selection),
     executionId: `cache-refresh-${randomUUID()}`,
   });
+  if (cachePrefixIdentity(spec) !== target.cacheIdentity) throw new Error('Cache refresh prefix changed');
   return cacheRefreshLaunch(spec);
+}
+
+/** Preserve the last successful failover account while refusing a changed configured model. */
+function cachedSelection(session: Session): EngineSelection {
+  const cached = cacheSession(effectiveBackendSessionId(session) ?? '');
+  if (!cached) throw new Error('Cache identity is unknown');
+  const next = resolveRunSelection({ channel: session.channel, session });
+  if (next.backend !== 'claude' || next.model !== cached.selection.model || next.thinking !== cached.selection.thinking) {
+    throw new Error('Cache model changed');
+  }
+  return { ...cached.selection };
 }
 
 export const productionKeepWarmDeps: KeepWarmDeps = {
@@ -261,7 +309,10 @@ export const productionKeepWarmDeps: KeepWarmDeps = {
       .filter((view) => view.billing === 'subscription').map((view) => view.id);
     return { hours: settings.cacheKeepWarmHours, subscriptionConnections };
   },
-  selection: (session) => resolveRunSelection({ channel: session.channel, session }),
+  selection: cachedSelection,
+  cacheIdentity: (session) => cacheSession(effectiveBackendSessionId(session) ?? '')?.prefix ?? null,
+  currentSession: (session) => sessionStore.getById(session.sessionId),
+  invalidate: (target) => forgetCacheSession(target.backendSessionId, target.cacheIdentity),
   // A conversation turn spawns in its session's cwd, which is where its transcript lives.
   transcriptPath: (backendSessionId, session) => computeTranscriptPath(sessionSpawnCwd(session), backendSessionId),
   lastActivity: lastModelActivity,
