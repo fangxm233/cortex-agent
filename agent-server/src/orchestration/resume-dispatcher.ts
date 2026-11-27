@@ -134,24 +134,11 @@ export async function dispatchPendingResumes(adapter: PlatformAdapter, overrides
   const switchable = await switchableChannels(deps);
   const held = await heldChannels(deps, switchable);
   const entries = dispatchable(deps.takeReady(deps.activeProviders(), switchable, held), deps);
-  if (entries.length > 0) log.info(`Rate-limit window reset — resuming ${entries.length} interrupted target(s)`);
+  if (entries.length > 0) log.info(`Resume admission ready — retrying ${entries.length} interrupted target(s)`);
 
   let dispatched = 0;
   for (const entry of entries) {
-    // A direct session is a live conversation — serialize per channel (no interleaved turns).
-    if (deps.channelBusy(entry.channel)) {
-      skipBusy(entry, deps);
-      continue;
-    }
-    try {
-      if (dispatched > 0) await deps.delay(RESUME_STAGGER_MS); // stagger START times, not completion
-      // Awaited so the next dispatch sees the channel as busy.
-      await resumeDirect(entry, adapter, deps);
-      dispatched++;
-    } catch (e) {
-      deps.requeue(entry);
-      log.error(`Resume failed (${entryKey(entry)}): ${(e as Error).message}`);
-    }
+    if (await tryResumeEntry(entry, adapter, deps, dispatched)) dispatched++;
   }
   await dispatchDeferredDeliveries(adapter, {
     route: deps.route, delay: deps.delay, alreadyDispatched: dispatched,
@@ -160,9 +147,27 @@ export async function dispatchPendingResumes(adapter: PlatformAdapter, overrides
   if (entries.length > 0) log.info(`Resume complete — dispatched ${dispatched}/${entries.length}`);
 }
 
+async function tryResumeEntry(entry: ResumeEntry, adapter: PlatformAdapter, deps: ResumeDeps, dispatched: number): Promise<boolean> {
+  if (deps.channelBusy(entry.channel)) {
+    skipBusy(entry, deps);
+    return false;
+  }
+  try {
+    if (dispatched > 0) await deps.delay(RESUME_STAGGER_MS); // Stagger starts, not completion.
+    await resumeDirect(entry, adapter, deps); // Wait until the channel is marked busy.
+    return true;
+  } catch (error) {
+    deps.requeue(entry);
+    log.error(`Resume failed (${entryKey(entry)}): ${(error as Error).message}`);
+    return false;
+  }
+}
+
 async function resumeDirect(entry: ResumeEntry, adapter: PlatformAdapter, deps: ResumeDeps): Promise<void> {
   const notice = buildResumeReminder();
-  log.info(`Resuming direct session on ${entry.channel}`);
+  log.info('Direct resume route attempt', { channel: entry.channel, sessionId: entry.trackSessionId,
+    providerKey: entry.provider, failoverAuthorized: !!entry.failover, recordedAt: entry.recordedAt,
+    waitedSeconds: Math.max(0, Math.floor((Date.now() - entry.recordedAt) / 1000)) });
   const release = entry.trackSessionId ? await deps.acquireSessionUse(entry.trackSessionId) : null;
   if (entry.trackSessionId && !release) {
     log.warn(`Resume skip (direct ${entry.channel}): session is missing or pending deletion`);

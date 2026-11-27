@@ -909,7 +909,7 @@ weekly, weekly-overage, Codex primary/secondary, and labeled model row. Leaving
 `seven_day_overage_included`, `0.90` for other rows. Spend-only cards have no
 quota controls. Model policy identity follows the reported display label; if a
 provider renames that label, the old entry stops matching. Automatic-turn admission
-compares the latest live usage reading against the current policy. A CLI threshold
+compares retained per-window usage evidence against the current policy. A CLI threshold
 warning can also hold automatic input before the usage reader catches up. An active
 legacy throttle or outage window retains its own reset/manual **Resume now** lifecycle;
 clearing it does not clear a confirmed hard quota rejection. The Codex and Anthropic
@@ -929,6 +929,18 @@ quota-pause notice for that delivery. If no matching live run can accept it, ope
 admission applies before queueing, again at queued execution, and on the actual account
 selected for each run attempt. Scheduled input, quota resumes, and frozen recovery batches
 keep their separate opening-turn semantics.
+
+Admission retains the last valid measurement for each account and quota window in
+`$CORTEX_HOME/data/provider-state.json`, independently of collection freshness. Stale
+status, a failed refresh, missing windows and invalid values do not erase known
+above-threshold evidence, including across restart. A newer, live measurement below
+the current threshold, an elapsed known reset, or an explicit soft-policy change can
+release that window. Older or conflicting same-timestamp readings cannot prove recovery;
+an unknown reset has no guessed timeout. New blocking evidence applies immediately,
+and recovery measurements take effect after the admission evidence is durably saved.
+The Usage page still reports the collection's actual freshness. An account without
+quota evidence is not assumed exhausted solely because its reader is unavailable.
+Automatic failover evaluates the same retained evidence for every candidate.
 
 Human opening input and window-start maintenance bypass soft thresholds. Cache refreshes
 bypass five-hour soft thresholds but respect weekly pauses. Running tools, accepted backend
@@ -975,6 +987,16 @@ authorized account failover remains governed by its own setting. Live injections
 pending/ack path. Fresh reports may enter an active run while older deferred reports wait;
 retained source identities are checked before injection so a producer retry cannot reinject
 an event already owned by the deferred store.
+
+Each replayed event includes its original send time, the server's local timezone
+offset and elapsed queued seconds. The batch identifies these as historical events,
+keeps their original order and text, and does not expire tasks automatically. Recovery
+logs record batch/session metadata and window evidence, including utilization,
+threshold, freshness, measurement/reset times and whether the evidence is pending or
+durable. Window expiry and soft-policy changes have distinct reasons. Route-attempt
+logs identify the configured selection, not a promise about the final account or
+provider acceptance; ordinary routing checks and consumption receipts still apply.
+These diagnostics omit event bodies and credentials.
 
 An opening-input receipt means the backend runtime consumed the input; it is not proof
 of provider acceptance or generation success. After acknowledged consumption, an

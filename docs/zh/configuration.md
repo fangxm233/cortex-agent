@@ -548,13 +548,15 @@ Web 工作台可写其中一部分：**设置 → 通知**（`turnNotify`、`aut
 
 对某个账号的某个窗口，先看该账号自己的条目，再看 provider 级 `windows` 条目，最后看 provider 级 `enabled`/`threshold` 字段。这些根字段保留为向后兼容的回退，非默认时会出现在用量页面中，并附带清除它们的操作。
 
-桌面端和移动端的用量页面每个账号一张卡片，卡片上的策略改动都写入该账号自己的条目，不会影响同一 provider 的其他账号。用量页面会在每条显示出的 5 小时、weekly、weekly-overage、Codex 主/次窗口及带名称的模型行上分别放置控件。省略 `threshold` 时使用该行默认值：`seven_day` 与 `seven_day_overage_included` 为 `0.95`，其他行为 `0.90`。只显示花费的卡片没有额度控件。模型策略的身份取决于上报的显示名称；如果 provider 改了名称，旧条目就停止匹配。自动回合入口用最新 live 用量读数与当前策略比较；CLI 的阈值告警也能在用量读取器更新前暂存自动输入。已激活的 legacy throttle 或 outage 窗口保留自己的重置/手动 **立即恢复** 生命周期；清除它们不能清除已确认的额度硬拒绝。Codex 与 Anthropic 卡片还会显示账号的可用重置以及需要确认的 **重置** 操作；见[账号用量与可用重置](./backends.md#account-usage-and-banked-resets)。
+桌面端和移动端的用量页面每个账号一张卡片，卡片上的策略改动都写入该账号自己的条目，不会影响同一 provider 的其他账号。用量页面会在每条显示出的 5 小时、weekly、weekly-overage、Codex 主/次窗口及带名称的模型行上分别放置控件。省略 `threshold` 时使用该行默认值：`seven_day` 与 `seven_day_overage_included` 为 `0.95`，其他行为 `0.90`。只显示花费的卡片没有额度控件。模型策略的身份取决于上报的显示名称；如果 provider 改了名称，旧条目就停止匹配。自动回合入口用保留的各窗口用量证据与当前策略比较；CLI 的阈值告警也能在用量读取器更新前暂存自动输入。已激活的 legacy throttle 或 outage 窗口保留自己的重置/手动 **立即恢复** 生命周期；清除它们不能清除已确认的额度硬拒绝。Codex 与 Anthropic 卡片还会显示账号的可用重置以及需要确认的 **重置** 操作；见[账号用量与可用重置](./backends.md#account-usage-and-banked-resets)。
 
 ### 配额暂停与报告保留 {#quota-pauses-and-retained-reports}
 
 配置的阈值（例如 `0.8`）暂停对应账号、额度窗口上的**新自动回合**，包括 monitor/waitpoint 唤醒、worker 报告与提问、team 消息、agent 结果、scheduled 输入和自动续跑。
 
 发给运行中会话的消息优先尝试送入该会话自己的 live run，即使配额入口已暂停。人工输入、monitor/waitpoint 报告、team 消息、worker 报告与提问以及 agent 结果都可走此路径。Backend 接受后，消息由 pending/ack ledger 管理，不另开 Cortex 回合，也不为这次投递生成配额暂停提示。没有匹配的 live run 能接收时，才在排队前、队列实际执行时，以及每次 attempt 最终选定账号后检查新开轮资格。Scheduled 输入、quota resume 与冻结恢复批次保留独立开轮语义。
+
+配额入口在 `$CORTEX_HOME/data/provider-state.json` 中按账号和窗口保留最后有效测量，与采集的新鲜度分开。Stale、刷新失败、缺失窗口或无效数值不会擦掉已知超阈值证据，重启也会保留。只有更新的 live 读数低于当前阈值、已知 reset 到期，或用户明确修改软策略，才能释放对应窗口。较旧或同时间戳冲突的读数不能证明恢复；未知 reset 不使用猜测的短超时。新的阻塞证据立即生效，恢复测量在入口证据持久化成功后才生效。用量页面仍如实显示采集 freshness；没有额度证据的账号不会仅因读取器不可用就被判为耗尽。自动 failover 对每个候选账号采用同一套保留证据。
 
 需要新开轮的人工输入与窗口启动维护绕过软阈值；cache refresh 只绕过 5h 软阈值，仍遵守 weekly 暂停。正在运行的工具、已被 backend 接受的循环和外部 GPU/CPU 作业不会被暂停或终止；向 live run 投递消息不控制 backend 内部的模型/工具循环。
 
@@ -565,6 +567,8 @@ Cache refresh 使用最近一次成功模型活动的实际账号和模型（包
 刷新只有在预期模型上实际读到缓存才推进 cache-touch 时间。零读取或模型不符仍记录花费，但会使该保温身份失效，等新的模型活动恢复，不反复冷写补温。刷新日志包含实际模型和上报的 5m/1h 写入分类，不把 fork 新写默认当成 1h。CLI 自行加载的上下文仍可能发生变化，因此配置一致不保证命中；API 估价也不能用来推算订阅额度节省。
 
 暂存的自动 opening turn 把不可变源事件和冻结批次保存在 `$CORTEX_HOME/data/deferred-deliveries.json`。Producer 在持久交接成功后才前移 checkpoint，不把交接成功当作模型已消费。稳定的源身份跨重试去重，完成或 channel 重绑后也不会重新交付。恢复把等待事件合并到原 tracking/backend session，并沿用既有 30 秒 resume start gap。`autoResume=false` 保留 backlog，不由 reset 自动启动；显式人工续接可以附带 backlog。独立授权的 account failover 仍由自己的开关管理。Live injection 采用 pending/ack 路径；旧报告仍在 deferred backlog 中等待时，新报告也可送入活动回合。注入前检查已持久交接的源身份，避免 producer 重试把 deferred store 已接管的事件再次注入。
+
+恢复批次的每条事件都附有原始发送时间、服务器本地时区偏移和已排队秒数，并注明它是历史事件。事件保留原顺序和正文，不自动判定任务过期。恢复日志记录批次/会话元数据与窗口证据，包括用量、阈值、freshness、测量/reset 时间，以及证据仍在等待持久化还是已经持久化。窗口到期与软策略修改有各自的原因。Route-attempt 日志中的 selection 是配置选择，不代表最终实际账号或 provider 已接受；正常路由复核与消费回执仍然适用。这些诊断不记录事件正文或凭据。
 
 Opening-input 回执只表示 backend runtime 已消费，不证明 provider 接受或生成成功。已确认消费的中断批次沿原历史继续，不再次插入事件原文。回执含糊、目标改变或原 transcript 不可用时，批次保留为 **uncertain**，发出带 batch ID 的提示，并禁止盲目自动重放。运维人员可检查保留文件；提示没有自动重试按钮。Backend 消费与本地回执写入之间的崩溃，或写盘失败后进程丢失，使端到端及工具副作用的绝对 exactly-once 无法保证。已完成的源身份继续保留以去重。
 

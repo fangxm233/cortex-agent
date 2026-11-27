@@ -1,3 +1,4 @@
+import { QuotaEvidenceAudit } from './quota-evidence-audit.js';
 import { AsyncMutex } from '@core/async-mutex.js';
 import { createLogger } from '@core/log.js';
 import { providerStateRepo } from '@store/provider-state-repo.js';
@@ -64,6 +65,7 @@ export interface QuotaSource {
 
 interface AdmissionState {
   persistence: QuotaAdmissionPersistence;
+  audit: QuotaEvidenceAudit;
   now: () => number;
   onChange?: () => void;
   blocks: HardQuotaBlock[];
@@ -100,6 +102,7 @@ function validRecovery(row: ProviderUsage, window: HardQuotaWindow): boolean {
 
 function notify(state: AdmissionState): void {
   if (active !== state) return;
+  state.audit.record(state.evidence, [...state.usage.values()], state.now());
   try { state.onChange?.(); } catch (error) { log.warn(`Quota change callback failed: ${String(error)}`); }
 }
 
@@ -176,7 +179,7 @@ function admissionState(options: QuotaAdmissionOptions): AdmissionState {
       load: () => providerStateRepo.getHardQuotaBlocks(), save: blocks => providerStateRepo.setHardQuotaBlocks(blocks),
       loadEvidence: () => providerStateRepo.getQuotaWindowEvidence(), saveEvidence: items => providerStateRepo.setQuotaWindowEvidence(items),
     },
-    now: options.now ?? Date.now, onChange: options.onChange,
+    now: options.now ?? Date.now, onChange: options.onChange, audit: new QuotaEvidenceAudit(),
     blocks: [], observed: new Set(), usage: new Map(), evidence: [], pendingEvidence: new Set(), timer: null,
   };
 }
@@ -198,6 +201,8 @@ export async function initQuotaAdmission(options: QuotaAdmissionOptions = {}): P
     const retained = retainedBlocks(state, true);
     if (windowCount(retained) !== windowCount(blocks)) await publish(state, retained);
     await publishEvidence(state);
+    if (active !== state) return;
+    state.audit.record(state.evidence, records, state.now());
     schedule(state);
   });
 }
@@ -208,6 +213,7 @@ function stageEvidence(state: AdmissionState, records: readonly ProviderUsage[],
     const next = mergeQuotaEvidence(current, [item]);
     if (JSON.stringify(next) === JSON.stringify(current)) continue;
     state.pendingEvidence.add(item);
+    state.audit.record([item], [...state.usage.values()], state.now(), 'pending');
     current = next;
   }
 }
@@ -323,6 +329,7 @@ export function quotaPauseFor(
   const state = active;
   const provider = selection.backend === 'claude' ? 'anthropic' : selection.provider;
   if (!state || !provider) return null;
+  state.audit.record(state.evidence, [...state.usage.values()], state.now());
   return selectionPause(state, selection, provider, purpose);
 }
 

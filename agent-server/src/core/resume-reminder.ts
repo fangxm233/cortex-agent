@@ -5,7 +5,7 @@
 export function buildResumeReminder(): string {
   return [
     '<system-reminder>',
-    'The previous turn was interrupted by an API error. The provider has recovered; you may continue.',
+    'The previous turn was interrupted by a provider error or usage limit. Cortex is resuming this session through the normal quota and account-routing checks.',
     'This message is only a resume signal; it should not change your original task.',
     '</system-reminder>',
   ].join('\n');
