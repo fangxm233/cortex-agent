@@ -2,6 +2,7 @@ import type { IncomingMessage } from '@platform/index.js';
 import type { AgentResult } from '@core/types/agent-types.js';
 import type { RunEvent } from '@domain/runs/events.js';
 import type { RunObserver } from '@domain/runs/request.js';
+import { publishDeliveryUncertain } from './quota-delivery-notices.js';
 import {
   deferredDeliveryRepo, type DeferredDeliveryRepo, type DeferredDeliveryBatch,
   type DeferredDeliveryItem, type DeferredDeliveryTarget,
@@ -26,13 +27,14 @@ export function deferredPrompt(batch: DeferredDeliveryBatch): string {
 }
 
 export interface DeferredReceipt extends RunObserver {
-  complete(result: Pick<AgentResult, 'rateLimited' | 'isError'>, provenUnsent?: boolean): Promise<void>;
-  failed(beforeDispatch: boolean): Promise<void>;
+  complete(result: Pick<AgentResult, 'rateLimited'>, provenUnsent?: boolean): Promise<void>;
+  failed(beforeDispatch: boolean, targetUnavailable?: boolean): Promise<void>;
 }
 
 /** Narrow ownership/receipt layer. It does not schedule jobs, cancel tools, or pick accounts. */
 export class DeferredDeliveries {
-  constructor(readonly repo: DeferredDeliveryRepo = deferredDeliveryRepo) {}
+  constructor(readonly repo: DeferredDeliveryRepo = deferredDeliveryRepo,
+    private notify?: (batch: DeferredDeliveryBatch) => Promise<void>) {}
 
   async defer(item: DeferredDeliveryItem): Promise<boolean> {
     return this.repo.putIfAbsent(item);
@@ -43,19 +45,19 @@ export class DeferredDeliveries {
     return (await this.repo.listBatches()).some(b => b.target.sessionId === sessionId && b.state !== 'done');
   }
 
-  async claim(target: DeferredDeliveryTarget): Promise<DeferredDeliveryBatch | null> {
-    const batch = await this.repo.claimBatch(target.sessionId);
+  async claim(target: DeferredDeliveryTarget, originalSessionId = target.sessionId): Promise<DeferredDeliveryBatch | null> {
+    const batch = await this.repo.claimBatch(originalSessionId);
     if (!batch) return null;
     const backendId = batch.receipt?.backendSessionId ?? batch.target.backendSessionId;
-    const matches = batch.target.channel === target.channel && batch.target.backend === target.backend
-      && backendId === target.backendSessionId;
+    const matches = batch.target.sessionId === target.sessionId && batch.target.channel === target.channel && batch.target.backend === target.backend
+      && (backendId === target.backendSessionId || (backendId === null && !batch.consumed));
     if (matches) return batch;
     await this.repo.markUncertain(batch.id, batch.attemptId!, 'Original tracking/backend target changed');
     return null;
   }
 
   receipt(batch: DeferredDeliveryBatch): DeferredReceipt {
-    return new BatchReceipt(this.repo, batch);
+    return new BatchReceipt(this.repo, batch, this.notify ? () => this.notifyUncertain(this.notify!) : undefined);
   }
 
   async notifyUncertain(notify: (batch: DeferredDeliveryBatch) => Promise<void>): Promise<void> {
@@ -73,7 +75,8 @@ class BatchReceipt implements DeferredReceipt {
   private consumed: boolean;
   private targetMismatch = false;
 
-  constructor(private repo: DeferredDeliveryRepo, private batch: DeferredDeliveryBatch) {
+  constructor(private repo: DeferredDeliveryRepo, private batch: DeferredDeliveryBatch,
+    private onUncertain?: () => Promise<void>) {
     this.consumed = batch.consumed;
   }
 
@@ -93,16 +96,17 @@ class BatchReceipt implements DeferredReceipt {
     void this.writes.catch(() => {});
   }
 
-  async complete(result: Pick<AgentResult, 'rateLimited' | 'isError'>, provenUnsent = false): Promise<void> {
+  async complete(result: Pick<AgentResult, 'rateLimited'>, provenUnsent = false): Promise<void> {
     await this.writes;
     if (this.targetMismatch) return this.uncertain('Backend did not resume the original transcript');
     if (!this.consumed && !provenUnsent) return this.uncertain('No durable backend consumption receipt');
-    if (result.rateLimited || result.isError) return this.retry('Interrupted work retained for continuation');
+    if (result.rateLimited) return this.retry('Interrupted work retained for continuation');
     await this.repo.finishBatch(this.batch.id, this.batch.attemptId!);
   }
 
-  async failed(beforeDispatch: boolean): Promise<void> {
+  async failed(beforeDispatch: boolean, targetUnavailable?: boolean): Promise<void> {
     await this.writes;
+    if (targetUnavailable) return this.uncertain('Original backend transcript is unavailable');
     if (this.consumed || beforeDispatch) return this.retry('Turn could not complete');
     await this.uncertain('Turn interrupted before delivery acknowledgement');
   }
@@ -111,9 +115,10 @@ class BatchReceipt implements DeferredReceipt {
     return this.repo.retryBatch(this.batch.id, this.batch.attemptId!, reason);
   }
 
-  private uncertain(reason: string): Promise<void> {
-    return this.repo.markUncertain(this.batch.id, this.batch.attemptId!, reason);
+  private async uncertain(reason: string): Promise<void> {
+    await this.repo.markUncertain(this.batch.id, this.batch.attemptId!, reason);
+    await this.onUncertain?.();
   }
 }
 
-export const deferredDeliveries = new DeferredDeliveries();
+export const deferredDeliveries = new DeferredDeliveries(deferredDeliveryRepo, publishDeliveryUncertain);

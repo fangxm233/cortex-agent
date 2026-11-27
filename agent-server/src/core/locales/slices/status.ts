@@ -21,7 +21,7 @@ export const statusEn = {
   'notify.turnComplete': 'Turn complete',
   'notify.turnFailed': 'Turn failed',
   // --- Semantic chat notices ---
-  'notify.quotaPausedHard': 'Quota exhausted — new requests are waiting for reset or confirmed recovery. Your input is retained unsent and will never be automatically retried. Active tools and external jobs continue.',
+  'notify.quotaPausedHard': 'Quota exhausted — new requests are waiting for reset or confirmed recovery. Human input is retained unsent without automatic retry; automatic reports stay queued. Active tools and external jobs continue.',
   'notify.quotaPausedSoft': 'Automatic turns are paused at the configured quota threshold. Reports are durably queued; active work continues.',
   'notify.deliveryUncertain': 'Delivery acknowledgement is ambiguous after an interruption. Content is retained under batch ${batchId} and will not be automatically replayed. You can inspect it and decide what to do.',
   'notify.contextCompacted': 'Context auto-compacted.',
@@ -86,7 +86,7 @@ export const statusZh: Record<keyof typeof statusEn, string> = {
   'notify.turnComplete': '回合完成',
   'notify.turnFailed': '回合失败',
   // --- Semantic chat notices ---
-  'notify.quotaPausedHard': '配额已耗尽，新请求需等待重置或确认恢复。你的输入已保留为未发送，绝不会自动重试。运行中的工具和外部任务继续执行。',
+  'notify.quotaPausedHard': '配额已耗尽，新请求需等待重置或确认恢复。人工输入保留为未发送，不会自动重试；自动报告保留在队列中。运行中的工具和外部任务继续执行。',
   'notify.quotaPausedSoft': '已达到配置的配额阈值，自动轮次已暂停。报告已持久排队，正在进行的工作继续执行。',
   'notify.deliveryUncertain': '中断后无法确认交付回执。内容已保留在批次 ${batchId} 下，不会自动重放。你可以检查内容并决定如何处理。',
   'notify.contextCompacted': '上下文已自动压缩。',

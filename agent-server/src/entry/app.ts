@@ -85,6 +85,10 @@ import {
   registerResumeWakeOnAgentSettle,
 } from '../orchestration/resume-dispatcher.js';
 import { providerStateRepo } from '@store/provider-state-repo.js';
+import { initQuotaAdmission, flushQuotaAdmission } from '@domain/costs/quota-admission.js';
+import { registerFlushable } from '@core/json-repository.js';
+import { deferredDeliveries } from '@orch/deferred-delivery.js';
+import { publishDeliveryUncertain } from '@orch/quota-delivery-notices.js';
 import { runMigrations, migrateAistatusConfigLocation } from '@store/version-migrations.js';
 import { reloadAgentState } from '@domain/agents/config.js';
 import { loadHookRegistry, type HookEntry } from '@store/hook-registry.js';
@@ -150,15 +154,18 @@ setLocale(process.env.CORTEX_LANG ? normalizeLocale(process.env.CORTEX_LANG) : l
 
 const log = createLogger('app');
 
-function retentionLiveness(): RetentionLivenessSnapshot {
-  return buildSessionRetentionLiveness({
+async function retentionLiveness(): Promise<RetentionLivenessSnapshot> {
+  const retained = await deferredDeliveries.repo.retainedTargets();
+  const snapshot = buildSessionRetentionLiveness({
     runningExecutions: runRegistry,
     bgHeldSessions: sessionHolds,
     interactionRecords,
-    pendingDirectResumeSessionIds: pendingDirectTrackSessionIds(),
+    pendingDirectResumeSessionIds: [...pendingDirectTrackSessionIds(), ...retained.map(target => target.sessionId)],
     activeClaudeCapturePaths: activeClaudeCaptureRegistry.listPaths(),
     activeClaudeCapturePairs: activeClaudeCaptureRegistry.listPairs(),
   });
+  snapshot.protectedBackendSessionIds.push(...retained.flatMap(target => target.backendSessionId ? [target.backendSessionId] : []));
+  return snapshot;
 }
 
 async function runRetentionSweep(retentionDays: number, signal: AbortSignal): Promise<void> {
@@ -174,7 +181,7 @@ async function runRetentionSweep(retentionDays: number, signal: AbortSignal): Pr
       await stopMonitorsForSessions(sessionIds);
     },
     forgetSessions: forgetDeletedSessions,
-    liveness: retentionLiveness(),
+    liveness: await retentionLiveness(),
     paths: sessionFilePaths(),
     syncClaudeUserCleanupPeriodDays,
   });
@@ -400,7 +407,7 @@ configureScheduledJobs({
     else { await adapter.postMessage(destination, { text }); }
   },
   deliverScheduledTurn: ({ channel, text }) => deliverToSession({
-    channel, text, origin: 'scheduled', tag: 'sched', adapter,
+    channel, text, origin: 'scheduled', tag: 'sched', adapter, deliveryId: `scheduled:${channel}`,
   }),
 });
 registerAuthWatch(bus, adapter, {
@@ -466,6 +473,7 @@ const shutdownHandles: ShutdownHandles = {
 installSigtermShutdown(shutdownHandles);
 
 // --- Start ---
+let quotaRecoveryReady = false;
 (async () => {
   const syncManagedAssets = shouldSyncManagedStartupAssets();
   if (syncManagedAssets) ensureMcpConfig();
@@ -477,6 +485,14 @@ installSigtermShutdown(shutdownHandles);
   // 'running' dispatch record poisons a dispatch concurrency slot until the reconciler's next tick.
   await executionRegistry.markMissingRunningExecutionsStale();
   markBootPhase('executions');
+
+  // Hydrate hard latches before any recovered callback, platform input or maintenance can run.
+  registerFlushable({ flush: flushQuotaAdmission });
+  await initQuotaAdmission({ onChange: () => {
+    if (quotaRecoveryReady) bus.publish({ type: 'rate-limit.changed' });
+  } });
+  await deferredDeliveries.repo.recoverClaims();
+  await deferredDeliveries.notifyUncertain(publishDeliveryUncertain);
 
   // A server restart closes every in-process injection window. Commit any durable orphan before
   // the UI transport starts so the first transcript snapshot cannot expose a forever-pending row.
@@ -590,10 +606,14 @@ installSigtermShutdown(shutdownHandles);
       { threadId: ctx.messageRef?.messageId },
     ).catch((e) => log.error(`rate-limit:clear reply failed: ${(e as Error).message}`));
   });
-  if (getResumeCount() > 0) {
-    log.info(`Startup: evaluating ${getResumeCount()} pending provider resume(s)`);
-    await dispatchPendingResumes(adapter);
-  }
+  quotaRecoveryReady = true;
+  onSettingsChange((keys) => {
+    if (keys.some(key => ['autoResume', 'accountFailover', 'providerRateLimits'].includes(key))) {
+      bus.publish({ type: 'rate-limit.changed' });
+    }
+  });
+  log.info(`Startup: evaluating ${getResumeCount()} legacy resumes and durable delivery backlog`);
+  await dispatchPendingResumes(adapter);
 
   // The first sweep runs in the background so boot never waits on it; the session registry
   // serializes it against every other session mutation.

@@ -15,6 +15,7 @@ import { runRegistry } from '@core/run-registry.js';
 import { getSettings } from '@core/settings.js';
 import { usageService } from '@domain/costs/usage-service.js';
 import { quotaPauseFor } from '@domain/costs/quota-admission.js';
+import { recordMaintenanceQuotaRejection } from './maintenance-quota.js';
 import { usageStore, type ProviderUsage } from '@domain/costs/usage-store.js';
 import { credentialInventory, resolveClaudeRoute, SUBSCRIPTION_CONNECTION } from '@domain/connections/index.js';
 import { routeEnvFields } from '@domain/runs/engine-spec.js';
@@ -102,6 +103,7 @@ async function warmUp(state: WarmupState, deps: WarmupDeps, connection: string):
   try {
     await deps.warm(connection);
   } catch (error) {
+    await recordMaintenanceQuotaRejection(error, connection);
     log.warn(`warm-up failed: ${(error as Error).message}`);
     return false;
   }

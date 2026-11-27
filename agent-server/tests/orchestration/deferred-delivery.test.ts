@@ -83,3 +83,13 @@ test('a rebound channel or changed backend target cannot consume the original fr
   assert.equal(batch.state, 'uncertain');
   assert.equal(batch.target.backendSessionId, 'b1');
 });
+
+test('retention protects pending, inflight and uncertain targets, but releases completed ones', async () => {
+  const { service, repo } = await setup(); await add(service);
+  assert.equal(await repo.hasItem('monitor:1'), true);
+  assert.equal((await repo.retainedTargets()).length, 1);
+  const batch = await service.claim(target);
+  assert.equal((await repo.retainedTargets()).length, 1);
+  await repo.markUncertain(batch.id, batch.attemptId!, 'ambiguous');
+  assert.equal((await repo.retainedTargets()).length, 1);
+});

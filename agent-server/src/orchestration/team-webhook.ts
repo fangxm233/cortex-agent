@@ -18,7 +18,7 @@ import { parseModelSpec, type ModelSpec } from '@core/agents/subagent/model-spec
 import { delegationName, type CheckDelegatedModel } from '@core/agents/subagent/delegation-policy.js';
 import { checkDelegatedModel } from '@domain/agents/delegation.js';
 import { isRebuildHeld } from '@domain/system/rebuild-hold.js';
-import { deliverToSessionDetached, type DeliverToSessionOptions } from './session-gateway.js';
+import { deliverToSession, type DeliverToSessionOptions } from './session-gateway.js';
 import { orchestrationBus } from './runtime.js';
 import { cancelChannelRuns } from './routing/commands/cancel.js';
 import { interactionRecords, type InteractionRecords } from './interactions/interaction-records.js';
@@ -51,7 +51,7 @@ export interface TeamWebhookDeps {
   newSessionId: () => string;
   /** A worker joined `boardId`: tell clients its binding and the board's members changed. */
   boardJoined: (boardId: string, worker: { sessionId: string; channel: string }) => Promise<void>;
-  deliver: (opts: Pick<DeliverToSessionOptions, 'channel' | 'text' | 'origin'>) => void;
+  deliver: (opts: Pick<DeliverToSessionOptions, 'channel' | 'text' | 'origin' | 'deliveryId'>) => Promise<void> | void;
   cancel: (channel: string) => Promise<number>;
   readSelection: (channel: string) => EngineSelection;
   /** Complete a worker's selection from the lead's (see resolveSelection). */
@@ -88,7 +88,7 @@ const defaultDeps: TeamWebhookDeps = {
     const board = await boardRepo.find(boardId);
     if (board) bus?.publish({ type: 'board.updated', boardId: board.id, projectId: board.projectId });
   },
-  deliver: (opts) => deliverToSessionDetached(opts),
+  deliver: (opts) => deliverToSession(opts),
   cancel: (channel) => cancelChannelRuns(channel),
   readSelection: (channel) => readChannelSelection(channel),
   resolveSelection: (layers, partial) => resolveDaemonSelection(layers, partial),
@@ -237,7 +237,7 @@ async function spawn(lead: Session, data: Record<string, any>, deps: TeamWebhook
   await deps.sessions.rename(created.sessionId, name);
   if (lead.boardId) await deps.boardJoined(lead.boardId, created);
   noteDispatch(created.sessionId, prompt, deps.now());
-  deps.deliver({ channel: created.channel, text: prompt, origin: 'team-lead' });
+  await deps.deliver({ channel: created.channel, text: prompt, origin: 'team-lead', deliveryId: `team-lead:spawn:${created.sessionId}` });
   return ok(
     `Worker "${name}" started (session ${created.sessionId}). Its report will arrive as a new message; `
     + 'end your turn now unless you have other work to do.',
@@ -260,7 +260,7 @@ async function send(lead: Session, data: Record<string, any>, deps: TeamWebhookD
     await deps.boardJoined(lead.boardId, worker);
   }
   noteDispatch(worker.sessionId, null, deps.now());
-  deps.deliver({ channel: worker.channel, text: message, origin: 'team-lead' });
+  await deps.deliver({ channel: worker.channel, text: message, origin: 'team-lead', deliveryId: `team-lead:send:${worker.sessionId}:${randomUUID()}` });
   return ok(busy
     ? `Delivered into "${worker.workerName}"'s running turn.`
     : `Delivered to "${worker.workerName}"; it starts a new turn. Its report will arrive as a new message.`);

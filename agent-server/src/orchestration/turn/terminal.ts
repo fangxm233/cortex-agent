@@ -111,7 +111,7 @@ export async function handleAgentSuccess({ result, channel, adapter, statusMsg, 
  *  it) and `rate-limited` (queued for auto-resume) are not the end of the conversation's turn. */
 export type AgentErrorOutcome = 'superseded' | 'cancelled' | 'rate-limited' | 'failed';
 
-export async function handleAgentError({ error, channel, adapter, statusMsg, startTime, executionId, sessionId = null, effectiveSessionId = null, threadAnchorId = null, userMessageTs = null, userMessage = null, selection = null }: { error: { message: string; cancelled?: boolean; rateLimitProvider?: string; rateLimitRoute?: string }; channel: string; adapter: PlatformAdapter; statusMsg: MessageRef; startTime: number; executionId: string | null; sessionId?: string | null; effectiveSessionId?: string | null; threadAnchorId?: string | null; userMessageTs?: string | null; userMessage?: string | null; selection?: EngineSelection | null }): Promise<AgentErrorOutcome> {
+export async function handleAgentError({ error, channel, adapter, statusMsg, startTime, executionId, sessionId = null, effectiveSessionId = null, threadAnchorId = null, userMessageTs = null, userMessage = null, selection = null, ownsContinuation = false }: { error: { message: string; cancelled?: boolean; rateLimitProvider?: string; rateLimitRoute?: string }; channel: string; adapter: PlatformAdapter; statusMsg: MessageRef; startTime: number; executionId: string | null; sessionId?: string | null; effectiveSessionId?: string | null; threadAnchorId?: string | null; userMessageTs?: string | null; userMessage?: string | null; selection?: EngineSelection | null; ownsContinuation?: boolean }): Promise<AgentErrorOutcome> {
   // Status and identity both display the stable track ID. The backend ID remains only a resume
   // target; it must never replace the channel binding or registry key.
   const { elapsedStr, elapsedS } = computeElapsed(startTime);
@@ -142,7 +142,7 @@ export async function handleAgentError({ error, channel, adapter, statusMsg, sta
   // normal error path.
   if (userMessage && isApiRateLimitError(error.message)
     && isProviderRateLimited(error.rateLimitProvider, error.rateLimitRoute)) {
-    recordDirectResume({
+    if (!ownsContinuation) recordDirectResume({
       provider: error.rateLimitProvider, route: error.rateLimitRoute, channel, trackSessionId: sessionId, userMessage,
       selection,
     });
@@ -235,8 +235,9 @@ export async function persistErrorSession(args: {
  * continuation callbacks — belonged to the background hold, which the Turn now builds and hands
  * down as one closure. This path decides only whether the turn MAY be held, never how.
  */
-export async function handleDefaultAgentResult({ result, channel, adapter, statusMsg, startTime, userMessage, executionId, sessionId, threadAnchorId, messageTs, callbacks, holdBackground = null, request = null, resumeTarget }: {
+export async function handleDefaultAgentResult({ result, channel, adapter, statusMsg, startTime, userMessage, executionId, sessionId, threadAnchorId, messageTs, callbacks, holdBackground = null, request = null, resumeTarget, ownsContinuation = false }: {
   result: AgentResult; channel: string; adapter: PlatformAdapter; statusMsg: MessageRef; startTime: number;
+  ownsContinuation?: boolean;
   userMessage: string; executionId: string | null; sessionId: string | null;
   threadAnchorId: string | null; messageTs: string | null;
   /** The run's resume target (`AgentRun.backendSessionId`); defaults to `result.sessionId`. */
@@ -250,7 +251,7 @@ export async function handleDefaultAgentResult({ result, channel, adapter, statu
   if (result?.rateLimited) {
     // Record the interrupted conversation so it auto-resumes when the rate-limit window
     // resets (rate-limit-throttle onResume → resume-dispatcher).
-    recordDirectResume({
+    if (!ownsContinuation && !result.inputNotDispatched) recordDirectResume({
       provider: result.rateLimitProvider, route: result.rateLimitRoute, channel, trackSessionId: sessionId, userMessage,
       selection: request?.selection ?? null,
     });

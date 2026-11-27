@@ -32,6 +32,7 @@ import { lastCacheTouch, lastModelActivity, noteCacheRefresh } from '../agent-ad
 import { computeTranscriptPath } from '../agent-adapter/claude/transcript-path.js';
 import { conduitQueues, enqueueAndWait } from './conduit-queue.js';
 import { conversationEngineRequest } from './conversation-request.js';
+import { recordMaintenanceQuotaRejection } from './maintenance-quota.js';
 import { countMonitors, countOpenWaitpoints, describeTeam, isWorkerBusy, type WorkerView } from './team-state.js';
 
 const log = createLogger('cache-keep-warm');
@@ -171,6 +172,7 @@ async function refreshTarget(
   try {
     result = await deps.runQueued(target.session.channel, () => queuedRefresh(target, deps, settings));
   } catch (error) {
+    await recordMaintenanceQuotaRejection(error, routeName(target.selection));
     log.warn(`cache refresh ${id} failed: ${(error as Error).message}`);
     return false;
   }

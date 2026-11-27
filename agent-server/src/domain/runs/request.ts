@@ -21,6 +21,8 @@ export interface RunRequest {
     sessionId: string | null;
     /** Backend resume target (Claude `--resume` / PI `--session`); null for a fresh session. */
     backendSessionId: string | null;
+    /** Deferred delivery must not silently create fresh history when its original transcript is missing. */
+    requireExisting?: boolean;
     /** Pool key: session id, `thr:<id>:<slot>` or `<sessionId>::hook`. */
     engineKey: string;
     };

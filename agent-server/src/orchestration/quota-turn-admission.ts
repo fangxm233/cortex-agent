@@ -1,0 +1,176 @@
+import { randomUUID } from 'node:crypto';
+import type { EngineSelection } from '@domain/agents/engine-selection.js';
+import { quotaPauseFor, type QuotaPause } from '@domain/costs/quota-admission.js';
+import { preflightFailover } from '@domain/runs/account-failover.js';
+import { resolveRecordedSelection, resolveRunSelection } from '@domain/runs/config-resolver.js';
+import { getSessionAsync, setSessionAsync } from '@domain/sessions/session.js';
+import { registerSessionRecord } from '@domain/sessions/session-lifecycle.js';
+import { sessionStore, effectiveBackendSessionId } from '@store/session-registry-repo.js';
+import { pendingInjectionRepo } from '@store/pending-injection-repo.js';
+import type { DeferredDeliveryItem, DeferredDeliveryTarget } from '@store/deferred-delivery-repo.js';
+import type { AgentRunnerCtx } from './agent-runner.js';
+import { deferredDeliveries, deliveryPurpose, type DeliveryPurpose } from './deferred-delivery.js';
+import { publishQuotaPause, publishDeliveryUncertain } from './quota-delivery-notices.js';
+import { publishSessionMessage, publishSessionMessageUnsent } from './session-events.js';
+import { orchestrationBus } from './runtime.js';
+import { collectTurnFiles } from './turn/turn-prep.js';
+import { downloadMessageFiles } from './routing/file-handler.js';
+
+export interface QuotaTurnContext { target: DeferredDeliveryTarget | null; selection: EngineSelection }
+export interface QuotaTurnDeps {
+  context(channel: string): Promise<QuotaTurnContext>;
+  ensureTarget(ctx: AgentRunnerCtx): Promise<DeferredDeliveryTarget>;
+  pause(selection: EngineSelection, purpose: DeliveryPurpose): QuotaPause | null;
+  hasWaiting(sessionId: string): Promise<boolean>;
+  hasItem?(id: string): Promise<boolean>;
+  save(item: DeferredDeliveryItem): Promise<unknown>;
+  holdHuman(ctx: AgentRunnerCtx, target: DeferredDeliveryTarget): Promise<void>;
+  notify(target: DeferredDeliveryTarget, reason: 'hard' | 'soft'): Promise<void>;
+  retry(batchId: string, attemptId: string, reason: string): Promise<void>;
+  uncertain(batchId: string, attemptId: string, reason: string): Promise<void>;
+}
+
+/** Admission uses the same authorized account failover candidate rules as the final run. */
+export function turnQuotaPause(selection: EngineSelection, purpose: DeliveryPurpose): QuotaPause | null {
+  const own = quotaPauseFor(selection, purpose);
+  if (!own) return null;
+  return preflightFailover(selection, { quotaPurpose: purpose }) ? null : own;
+}
+
+export async function quotaTurnContext(channel: string): Promise<QuotaTurnContext> {
+  const id = await getSessionAsync(channel);
+  const session = id ? await sessionStore.getById(id) : null;
+  const selection = resolveRunSelection({ channel, session });
+  const target = session ? {
+    sessionId: session.sessionId, channel, backend: session.backend,
+    backendSessionId: effectiveBackendSessionId(session),
+  } : null;
+  return { target, selection };
+}
+
+const defaultDeps: QuotaTurnDeps = {
+  context: quotaTurnContext, ensureTarget: ensureTurnTarget, pause: turnQuotaPause,
+  hasWaiting: id => deferredDeliveries.hasWaiting(id),
+  hasItem: id => deferredDeliveries.repo.hasItem(id),
+  save: item => deferredDeliveries.defer(item), holdHuman: retainHumanUnsent,
+  notify: publishQuotaPause,
+  retry: (...args) => deferredDeliveries.repo.retryBatch(...args),
+  uncertain: async (...args) => {
+    await deferredDeliveries.repo.markUncertain(...args);
+    await deferredDeliveries.notifyUncertain(publishDeliveryUncertain);
+  },
+};
+
+/** True means durably held, not delivered/consumed. Failures propagate to the source's outbox. */
+export async function admitOrDeferTurn(ctx: AgentRunnerCtx, deps: QuotaTurnDeps = defaultDeps): Promise<boolean> {
+  const context = await deps.context(ctx.channel);
+  if (await rejectChangedTarget(ctx, context.target, deps)) return true;
+  const purpose = deliveryPurpose(ctx.message);
+  if (purpose === 'automatic' && !ctx.deferredBatch && !ctx.queuedDelivery && context.target
+    && await deps.hasItem?.(deliveryItemId(ctx, context.target))) return true;
+  const pause = deps.pause(context.selection, purpose);
+  const backlog = purpose === 'automatic' && !ctx.deferredBatch && !ctx.queuedDelivery && context.target
+    && await deps.hasWaiting(context.target.sessionId);
+  if (!pause && !backlog) return false;
+  const target = context.target ?? await deps.ensureTarget(ctx);
+  if (purpose === 'human') await deps.holdHuman(ctx, target);
+  else await retainAutomatic(ctx, target, deps);
+  if (pause) await deps.notify(target, pause.kind);
+  return true;
+}
+
+async function rejectChangedTarget(
+  ctx: AgentRunnerCtx, target: DeferredDeliveryTarget | null, deps: QuotaTurnDeps,
+): Promise<boolean> {
+  const batch = ctx.deferredBatch;
+  if (!batch) return false;
+  const pinned = batch.target;
+  const backendId = batch.receipt?.backendSessionId ?? pinned.backendSessionId;
+  const same = target && target.sessionId === pinned.sessionId && target.backend === pinned.backend
+    && target.channel === pinned.channel
+    && (target.backendSessionId === backendId || (backendId === null && !batch.consumed));
+  if (same) return false;
+  await deps.uncertain(batch.id, batch.attemptId!, 'Original tracking/backend target changed');
+  return true;
+}
+
+async function retainAutomatic(ctx: AgentRunnerCtx, target: DeferredDeliveryTarget, deps: QuotaTurnDeps): Promise<void> {
+  const batch = ctx.deferredBatch;
+  if (batch) return deps.retry(batch.id, batch.attemptId!, 'Quota admission deferred before dispatch');
+  const raw = ctx.message.raw as { deliveryId?: string; deliveryOrigin?: string };
+  await deps.save({
+    id: deliveryItemId(ctx, target),
+    target, origin: raw?.deliveryOrigin ?? ctx.message.systemOrigin ?? 'scheduled',
+    text: ctx.agentMessage ?? ctx.userMessage, createdAt: Date.now(),
+  });
+  orchestrationBus()?.publish({ type: 'rate-limit.changed' });
+}
+
+async function ensureTurnTarget(ctx: AgentRunnerCtx): Promise<DeferredDeliveryTarget> {
+  const existing = (await quotaTurnContext(ctx.channel)).target;
+  if (existing) return existing;
+  const sessionId = randomUUID();
+  const selection = resolveRecordedSelection({ channel: ctx.channel });
+  await registerSessionRecord(sessionStore, {
+    sessionId, channel: ctx.channel, backend: selection.backend,
+    label: ctx.userMessage?.slice(0, 60) ?? null, selection,
+    projectId: await ctx.adapter.resolveInboundProject(ctx.channel) ?? 'general',
+  });
+  await setSessionAsync(ctx.channel, sessionId);
+  return { sessionId, channel: ctx.channel, backend: selection.backend, backendSessionId: null };
+}
+
+function deliveryItemId(ctx: AgentRunnerCtx, target: DeferredDeliveryTarget): string {
+  const raw = ctx.message.raw as { deliveryId?: string };
+  return `${target.sessionId}:${raw?.deliveryId ?? ctx.message.ref.messageId}`;
+}
+
+export async function persistQueuedAutomatic(ctx: AgentRunnerCtx): Promise<boolean> {
+  if (deliveryPurpose(ctx.message) !== 'automatic' || ctx.deferredBatch) return true;
+  const target = (await quotaTurnContext(ctx.channel)).target ?? await ensureTurnTarget(ctx);
+  const raw = ctx.message.raw as { deliveryId?: string; deliveryOrigin?: string };
+  const inserted = await deferredDeliveries.defer({
+    id: `${target.sessionId}:${raw?.deliveryId ?? ctx.message.ref.messageId}`, target,
+    origin: raw?.deliveryOrigin ?? ctx.message.systemOrigin ?? 'scheduled',
+    text: ctx.agentMessage, createdAt: Date.now(),
+  });
+  if (inserted) ctx.queuedDelivery = target;
+  return inserted;
+}
+
+export async function deferUnavailableTurn(ctx: AgentRunnerCtx): Promise<boolean> {
+  if (deliveryPurpose(ctx.message) !== 'automatic') return false;
+  const target = (await quotaTurnContext(ctx.channel)).target ?? await ensureTurnTarget(ctx);
+  await retainAutomatic(ctx, target, defaultDeps);
+  return true;
+}
+
+/** A final local gate may close during prompt preparation; do not regate and lose its input. */
+export async function retainRejectedTurn(ctx: AgentRunnerCtx): Promise<void> {
+  const { target, selection } = await quotaTurnContext(ctx.channel);
+  const pinned = target ?? await ensureTurnTarget(ctx);
+  if (deliveryPurpose(ctx.message) === 'human') await retainHumanUnsent(ctx, pinned);
+  else await retainAutomatic(ctx, pinned, defaultDeps);
+  const pause = turnQuotaPause(selection, deliveryPurpose(ctx.message));
+  if (pause) await publishQuotaPause(pinned, pause.kind);
+}
+
+export async function retainHumanUnsent(ctx: AgentRunnerCtx, target: DeferredDeliveryTarget): Promise<void> {
+  const id = `quota:${target.sessionId}:${ctx.message.ref.messageId}`;
+  if ((await pendingInjectionRepo.listBySession(target.sessionId)).some(row => row.id === id)) return;
+  const createdAt = new Date().toISOString();
+  const files = await collectTurnFiles(ctx.message, () => downloadMessageFiles(ctx.message, ctx.hasFiles, ctx.adapter));
+  const attachments = [...(ctx.message.webAttachments ?? []), ...(files.platformAttachments ?? [])];
+  const session = await sessionStore.getById(target.sessionId);
+  await pendingInjectionRepo.add({
+    id, sessionId: target.sessionId, channel: ctx.channel, messageId: ctx.message.ref.messageId,
+    backend: target.backend, selection: resolveRunSelection({ channel: ctx.channel, session }),
+    text: ctx.userMessage, agentMessage: ctx.agentMessage, attachments,
+    createdAt, unsentAt: createdAt,
+  });
+  publishSessionMessage({
+    sessionId: target.sessionId, channel: ctx.channel, role: 'user', text: ctx.userMessage,
+    ts: createdAt, pending: true, pendingId: id, attachments,
+  });
+  publishSessionMessageUnsent({ sessionId: target.sessionId, channel: ctx.channel, pendingId: id, messageTs: createdAt });
+}

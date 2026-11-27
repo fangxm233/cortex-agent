@@ -1,0 +1,48 @@
+import { test } from 'vitest';
+import assert from 'node:assert/strict';
+import { admitOrDeferTurn, type QuotaTurnDeps } from '../../src/orchestration/quota-turn-admission.js';
+const target = { sessionId: 's1', channel: 'web:s1', backend: 'claude', backendSessionId: 'b1' };
+const selection = { backend: 'claude', model: 'opus', connection: 'school' } as any;
+const pause = { kind: 'soft', provider: 'anthropic', route: 'school', windows: [] } as any;
+function setup(origin = 'monitor') {
+  const saved: any[] = []; const held: any[] = []; const notices: any[] = [];
+  const ctx = { channel: target.channel, message: { ref: { messageId: 'm1' }, raw: { deliveryOrigin: origin, deliveryId: 'source:1' } }, userMessage: 'report', adapter: {} } as any;
+  const deps: QuotaTurnDeps = {
+    context: async () => ({ target, selection }), ensureTarget: async () => target,
+    pause: (_s, purpose) => purpose === 'human' ? null : pause,
+    hasWaiting: async () => false, save: async item => { saved.push(item); },
+    holdHuman: async (_ctx, t) => { held.push(t); }, notify: async (_t, why) => { notices.push(why); },
+    retry: async () => {}, uncertain: async () => {},
+  };
+  return { ctx, deps, saved, held, notices };
+}
+
+test('soft admission persists automatic input before acknowledgement and does not invoke a backend', async () => {
+  const r = setup();
+  assert.equal(await admitOrDeferTurn(r.ctx, r.deps), true);
+  assert.equal(r.saved.length, 1); assert.equal(r.saved[0].text, 'report');
+  assert.equal(r.saved[0].id, 's1:source:1'); assert.deepEqual(r.notices, ['soft']);
+});
+test('a persistence failure cannot be reported to the producer as accepted', async () => {
+  const r = setup(); r.deps.save = async () => { throw new Error('disk full'); };
+  await assert.rejects(admitOrDeferTurn(r.ctx, r.deps), /disk full/);
+  assert.equal(r.notices.length, 0);
+});
+test('human passes soft gate but hard block keeps it unsent rather than queuing an automatic retry', async () => {
+  const r = setup('web-user'); assert.equal(await admitOrDeferTurn(r.ctx, r.deps), false);
+  r.deps.pause = () => ({ ...pause, kind: 'hard' });
+  assert.equal(await admitOrDeferTurn(r.ctx, r.deps), true);
+  assert.equal(r.saved.length, 0); assert.equal(r.held.length, 1);
+});
+test('new arrivals join existing durable backlog even after the quota gate clears', async () => {
+  const r = setup('worker-result'); r.deps.pause = () => null; r.deps.hasWaiting = async () => true;
+  assert.equal(await admitOrDeferTurn(r.ctx, r.deps), true);
+  assert.equal(r.saved.length, 1); assert.equal(r.notices.length, 0);
+});
+test('pinned deferred delivery never follows a rebound channel into a different session', async () => {
+  const r = setup('resume'); let uncertain = 0;
+  r.ctx.deferredBatch = { id: 'batch', attemptId: 'attempt', target: { ...target, sessionId: 'original' } };
+  r.deps.uncertain = async () => { uncertain++; };
+  assert.equal(await admitOrDeferTurn(r.ctx, r.deps), true);
+  assert.equal(uncertain, 1); assert.equal(r.saved.length, 0);
+});

@@ -24,6 +24,10 @@ import {
 import { downloadMessageFiles, type InboundFiles } from './routing/file-handler.js';
 import { acquireTurnMutationLock, type TurnMutationRelease } from './turn-mutation-lock.js';
 import { isRebuildHeld, refuseTurnForRebuild } from '@domain/system/rebuild-hold.js';
+import { admitOrDeferTurn, deferUnavailableTurn, persistQueuedAutomatic, retainRejectedTurn } from './quota-turn-admission.js';
+import { deferredDeliveries, deferredPrompt, deliveryPurpose } from './deferred-delivery.js';
+import type { DeferredDeliveryBatch, DeferredDeliveryTarget } from '@store/deferred-delivery-repo.js';
+import { orchestrationBus } from './runtime.js';
 
 const log = createLogger('agent-runner');
 
@@ -46,6 +50,9 @@ export interface AgentRunnerCtx {
   userMessage: string;
   agentMessage: string;
   mutationRelease?: TurnMutationRelease;
+  /** Internal frozen outbox claim; never supplied by prompt text or an inbound platform payload. */
+  deferredBatch?: DeferredDeliveryBatch;
+  queuedDelivery?: DeferredDeliveryTarget;
   /** Called instead of the refusal notice when a rebuild hold refuses this message: the sender has
    *  kept it to deliver after the restart, so nothing was lost. A throw falls back to the notice. */
   onRebuildHold?: () => Promise<void> | void;
@@ -57,12 +64,14 @@ export class AgentRunner {
   /** Injectable for unit tests — allows verification of track(-1)-in-finally without spawning Claude. */
   readonly _execute: Executor;
   readonly _tryInject: Injector;
+  readonly _admit: (ctx: AgentRunnerCtx) => Promise<boolean>;
 
-  constructor(opts: { enqueue?: Enqueuer; track?: Tracker; execute?: Executor; tryInject?: Injector } = {}) {
+  constructor(opts: { enqueue?: Enqueuer; track?: Tracker; execute?: Executor; tryInject?: Injector; admit?: (ctx: AgentRunnerCtx) => Promise<boolean> } = {}) {
     this._enqueue = opts.enqueue ?? enqueue;
     this._track = opts.track ?? trackPendingTask;
     this._execute = opts.execute ?? ((ctx, release, load) => this._executeReal(ctx, release, load));
     this._tryInject = opts.tryInject ?? ((ctx, load) => this._tryInjectReal(ctx, load));
+    this._admit = opts.admit ?? admitOrDeferTurn;
   }
 
   async route(ctx: AgentRunnerCtx): Promise<void> {
@@ -88,6 +97,7 @@ export class AgentRunner {
     // (2026-09-21). Refused first, before anything is tracked, marked, leased or injected — a
     // message folded into a turn that is about to die is lost just as thoroughly.
     if (isRebuildHeld()) {
+      if (await deferUnavailableTurn(ctx)) return false;
       log.info(`Refusing turn on ${channel}: supervisor rebuild in progress`);
       if (ctx.onRebuildHold) {
         try {
@@ -111,7 +121,9 @@ export class AgentRunner {
     // bracket — so we return before the queue machinery. Everything it declines (no live turn,
     // incapable backend, !command, synthetic wake, backend refusal) falls through to today's
     // queue behaviour unchanged.
-    if (await this._tryInject(ctx, loadPlatformFiles)) return false;
+    if (await this._admit(ctx)) return false;
+    if (!ctx.deferredBatch && await this._tryInject(ctx, loadPlatformFiles)) return false;
+    if (!await persistQueuedAutomatic(ctx)) return false;
     const markerRef = conduitQueues.has(channel)
       ? { conduit: channel, messageId: message.ref.messageId }
       : null;
@@ -128,11 +140,14 @@ export class AgentRunner {
     loadPlatformFiles: PlatformFileLoader,
   ): Promise<void> {
     try {
+      if (!await claimQueuedDelivery(ctx)) return;
+      if (await this._admit(ctx)) return;
       await this._execute(ctx, mutationRelease, loadPlatformFiles);
     } finally {
       mutationRelease();
       if (markerRef) await ctx.adapter.unmarkQueued(markerRef).catch(() => {});
       this._track(-1);
+      await announceCompletedDelivery(ctx);
     }
   }
 
@@ -185,6 +200,10 @@ export class AgentRunner {
     const backend = resolveBackendForChannel(channel);
     const { lease, backendSessionId } = await bindTurnSession(ctx, backend);
     const session = lease.session;
+    const target = { sessionId: session.sessionId, channel, backend: session.backend, backendSessionId };
+    const batch = ctx.deferredBatch ?? (deliveryPurpose(message) === 'human' ? await deferredDeliveries.claim(target) : null);
+    const prompt = batch && !ctx.deferredBatch ? `${agentMessage}\n\n${deferredPrompt(batch)}` : agentMessage;
+    if (batch) ctx.deferredBatch = batch;
     await openTurn({
       channel, adapter, threadAnchorId,
       session: {
@@ -199,10 +218,14 @@ export class AgentRunner {
       ledger: { userMessageTs: message.ref.messageId },
       trigger: 'user',
       origin: turnOrigin(message),
+      delivery: batch ? deferredDeliveries.receipt(batch) : undefined,
+      onInputNotDispatched: deliveryPurpose(message) === 'human' || !batch
+        ? () => retainRejectedTurn(ctx) : undefined,
       startTime,
       mutationRelease,
       prepareRequest: (turnIds) => prepareConversationRequest({
-        ids: turnIds, channel, session, userMessage: agentMessage,
+        ids: turnIds, channel, session, userMessage: prompt,
+        quotaPurpose: deliveryPurpose(message),
         files: turnFiles.files, failedFiles: turnFiles.failures,
         onPromptBuilt: debugPromptRecorder(session.sessionId, channel),
       }),
@@ -290,4 +313,25 @@ function createPlatformFileLoader(ctx: AgentRunnerCtx): PlatformFileLoader {
     pending ??= downloadMessageFiles(ctx.message, ctx.hasFiles, ctx.adapter);
     return pending;
   };
+}
+
+/** Only opening turns use the outbox; successful normal live injections retain their existing ACK path. */
+async function claimQueuedDelivery(ctx: AgentRunnerCtx): Promise<boolean> {
+  if (!ctx.queuedDelivery) return true;
+  const batch = await deferredDeliveries.claim(ctx.queuedDelivery);
+  if (!batch) return false;
+  ctx.deferredBatch = batch;
+  if (batch.consumed || batch.items.length > 1) {
+    ctx.agentMessage = deferredPrompt(batch);
+    ctx.userMessage = ctx.agentMessage;
+  }
+  return true;
+}
+
+async function announceCompletedDelivery(ctx: AgentRunnerCtx): Promise<void> {
+  if (!ctx.deferredBatch) return;
+  const batches = await deferredDeliveries.repo.listBatches();
+  if (batches.find(batch => batch.id === ctx.deferredBatch!.id)?.state === 'done') {
+    orchestrationBus()?.publish({ type: 'rate-limit.changed' });
+  }
 }

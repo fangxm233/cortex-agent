@@ -57,6 +57,10 @@ import { getSessionAsync, setSessionAsync } from '../../src/domain/sessions/sess
 import { resolveRunBackend } from '../../src/domain/runs/config-resolver.js';
 import { runRegistry } from '../../src/core/run-registry.js';
 import { seedSelections } from './selection-fixture.js';
+import { DeferredDeliveries, type DeferredReceipt } from '../../src/orchestration/deferred-delivery.js';
+import { DeferredDeliveryRepo } from '../../src/store/deferred-delivery-repo.js';
+import { DATA_DIR } from '../../src/core/paths.js';
+import path from 'node:path';
 
 beforeAll(seedSelections);
 
@@ -94,6 +98,8 @@ function runTurn(opts: {
   backendSessionId: string | null;
   files?: DownloadedFile[];
   onPromptBuilt?: (prompt: string) => void;
+  delivery?: DeferredReceipt;
+  beforePrepare?: () => void;
 }): { done: Promise<void>; adapter: MockAdapter } {
   const channel = 'slack:C-interrupt';
   const adapter = new MockAdapter();
@@ -110,14 +116,18 @@ function runTurn(opts: {
     user: { text: 'hello' },
     ledger: null,
     trigger: 'user',
-    prepareRequest: (ids) => prepareConversationRequest({
+    delivery: opts.delivery,
+    prepareRequest: async (ids) => {
+      opts.beforePrepare?.();
+      return prepareConversationRequest({
       ids,
       channel,
       session: null,
       userMessage: 'hello',
       files: opts.files ?? [],
       onPromptBuilt: opts.onPromptBuilt ?? null,
-    }),
+      });
+    },
   });
   return { done, adapter };
 }
@@ -351,4 +361,39 @@ test('a backend that resets the session mid-turn leaves the NEW id as the resume
 
   const rec = await sessionStore.getById('TRACK-MID3');
   assert.equal(rec?.backendSessionId, 'B-restarted', 'the next turn must resume where this one ended');
+});
+
+
+async function deferredTurn(id: string) {
+  const service = new DeferredDeliveries(new DeferredDeliveryRepo(path.join(DATA_DIR, `${id}.json`)));
+  const target = { sessionId: id, channel: 'slack:C-interrupt', backend: 'claude', backendSessionId: 'B-existing' };
+  await service.defer({ id: `${id}:monitor`, target, origin: 'monitor', text: 'GPU done', createdAt: 1 });
+  const batch = await service.claim(target);
+  return { service, batch: batch!, receipt: service.receipt(batch!) };
+}
+
+test('Turn waits for opening consumption persistence and retains rate-limited continuation without replay', async () => {
+  const d = await deferredTurn('TRACK-DEFERRED-CONSUMED');
+  mockStartAttempt.mockImplementationOnce((input) => {
+    input.onEvent({ type: 'input_consumed', backendSessionId: 'B-existing', position: { before: 'user-1' } });
+    return makeSyntheticAttempt({ backendSessionId: 'B-existing', foreground: Promise.resolve({
+      sessionId: 'B-existing', rateLimited: true, finalOutput: null, total_cost_usd: 0, num_turns: 1,
+      rateLimitMessage: 'limited', planFilePath: null, enteredPlanMode: false, exitedPlanMode: false,
+    }) });
+  });
+  await runTurn({ trackSessionId: d.batch.target.sessionId, backendSessionId: 'B-existing', delivery: d.receipt }).done;
+  const stored = (await d.service.repo.listBatches())[0];
+  assert.equal(stored.state, 'pending'); assert.equal(stored.consumed, true);
+  assert.equal(mockStartAttempt.mock.calls.at(-1)?.[0].request.session.requireExisting, true);
+});
+
+test('Turn preparation failure retries a proven-unsent frozen batch without acknowledging it', async () => {
+  const d = await deferredTurn('TRACK-DEFERRED-PREP');
+  const before = mockStartAttempt.mock.calls.length;
+  await runTurn({ trackSessionId: d.batch.target.sessionId, backendSessionId: 'B-existing', delivery: d.receipt,
+    beforePrepare: () => { throw new Error('mock preparation failure'); },
+  }).done;
+  const stored = (await d.service.repo.listBatches())[0];
+  assert.equal(stored.state, 'pending'); assert.equal(stored.consumed, false);
+  assert.equal(mockStartAttempt.mock.calls.length, before);
 });

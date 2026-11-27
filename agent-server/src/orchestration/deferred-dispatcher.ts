@@ -1,0 +1,79 @@
+import type { PlatformAdapter } from '@platform/index.js';
+import { getSettings } from '@core/settings.js';
+import { runRegistry } from '@core/run-registry.js';
+import { isRebuildHeld } from '@domain/system/rebuild-hold.js';
+import { preflightFailover } from '@domain/runs/account-failover.js';
+import { quotaPauseFor } from '@domain/costs/quota-admission.js';
+import { createLogger } from '@core/log.js';
+import { conduitQueues } from './conduit-queue.js';
+import { quotaTurnContext, turnQuotaPause, type QuotaTurnContext } from './quota-turn-admission.js';
+import { deferredDeliveries, deferredPrompt, type DeferredDeliveries } from './deferred-delivery.js';
+import { publishDeliveryUncertain } from './quota-delivery-notices.js';
+import { deliverToSession } from './session-gateway.js';
+import type { AgentRunnerCtx } from './agent-runner.js';
+import type { DeferredDeliveryBatch, DeferredDeliveryTarget } from '@store/deferred-delivery-repo.js';
+
+const log = createLogger('deferred-dispatcher');
+export interface DeferredDispatchDeps {
+  service: DeferredDeliveries;
+  context(channel: string): Promise<QuotaTurnContext>;
+  ready(context: QuotaTurnContext): boolean;
+  busy(channel: string): boolean;
+  route(ctx: AgentRunnerCtx): Promise<void>;
+  notify(batch: DeferredDeliveryBatch): Promise<void>;
+  delay(ms: number): Promise<void>;
+}
+
+function ready(context: QuotaTurnContext): boolean {
+  if (turnQuotaPause(context.selection, 'automatic')) return false;
+  if (getSettings().autoResume) return true;
+  return !!quotaPauseFor(context.selection, 'automatic')
+    && !!preflightFailover(context.selection, { quotaPurpose: 'automatic' });
+}
+
+export async function dispatchDeferredDeliveries(
+  adapter: PlatformAdapter, options: Partial<DeferredDispatchDeps> & { alreadyDispatched?: number; skipChannels?: Set<string> } = {},
+): Promise<number> {
+  const deps: DeferredDispatchDeps = {
+    service: deferredDeliveries, context: quotaTurnContext, ready,
+    busy: ch => isRebuildHeld() || conduitQueues.has(ch) || runRegistry.getOwnByChannel(ch).length > 0,
+    route: ctx => deliverToSessionRoute(ctx), notify: publishDeliveryUncertain,
+    delay: ms => new Promise(resolve => setTimeout(resolve, ms)), ...options,
+  };
+  const targets = await deps.service.repo.pendingTargets();
+  let started = options.alreadyDispatched ?? 0;
+  for (const target of targets) {
+    if (options.skipChannels?.has(target.channel) || deps.busy(target.channel)) continue;
+    if (await dispatchOne(target, adapter, deps, started)) started++;
+  }
+  await deps.service.notifyUncertain(deps.notify);
+  return started - (options.alreadyDispatched ?? 0);
+}
+
+async function dispatchOne(
+  original: DeferredDeliveryTarget, adapter: PlatformAdapter, deps: DeferredDispatchDeps, started: number,
+): Promise<boolean> {
+  const current = await deps.context(original.channel).catch(() => null);
+  if (!current?.target) return false;
+  if (!deps.ready(current)) return false;
+  const batch = await deps.service.claim(current.target, original.sessionId);
+  if (!batch) return false;
+  try {
+    if (started > 0) await deps.delay(30_000); // Same resume-start gap as the existing dispatcher.
+    await deliverToSession({
+      channel: original.channel, text: deferredPrompt(batch), origin: 'resume',
+      deliveryId: `deferred:${batch.id}`, deferredBatch: batch, adapter, route: deps.route,
+    });
+    return true;
+  } catch (error) {
+    await deps.service.repo.retryBatch(batch.id, batch.attemptId!, 'Recovery admission failed before dispatch');
+    log.warn(`Deferred delivery ${batch.id} retained: ${String(error)}`);
+    return false;
+  }
+}
+
+// Dynamic import keeps the gateway -> runner -> admission direction acyclic at initialization.
+async function deliverToSessionRoute(ctx: AgentRunnerCtx): Promise<void> {
+  const { agentRunner } = await import('./agent-runner.js');
+  await agentRunner.route(ctx);
+}

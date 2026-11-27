@@ -118,7 +118,9 @@ export function deliverBackgroundSubagentResult(
     return;
   }
   try {
-    deliverToSessionDetached({ channel, text: deliveryText(view, result), origin: 'agent-result' });
+    deliverToSessionDetached({
+      channel, text: deliveryText(view, result), origin: 'agent-result', deliveryId: `agent-result:${view.id}`,
+    });
   } catch (error) {
     log.error(`Background agent ${view.id} delivery failed: ${(error as Error).message}`);
   }

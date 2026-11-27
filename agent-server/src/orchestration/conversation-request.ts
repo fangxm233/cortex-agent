@@ -52,6 +52,7 @@ export interface PrepareConversationRequestOptions {
   session: Session | null;
   /** The text the agent answers (without the default agent's directive). */
   userMessage: string;
+  quotaPurpose?: 'human' | 'automatic';
   files?: DownloadedFile[];
   /** Attachments the platform refused to hand over; named in the prompt so the agent cannot
    *  answer as though the user had sent nothing. */
@@ -334,7 +335,7 @@ async function composeConversationPrompt(
 /** The options that decide a turn's engine: whose session, on which channel, opened by which
  *  surface. A command on the live engine (compaction) has exactly these. */
 export type ConversationEngineOptions = Pick<
-  PrepareConversationRequestOptions, 'ids' | 'channel' | 'session' | 'trigger'
+  PrepareConversationRequestOptions, 'ids' | 'channel' | 'session' | 'trigger' | 'quotaPurpose'
 >;
 
 interface ConversationShape {
@@ -357,6 +358,7 @@ function conversationContext(
     // A scheduled run stays user-initiated: it is an ordinary session the user reads and may reply
     // to, so it pauses and resumes on a rate limit exactly like one.
     isUserInitiated: true,
+    ...(opts.quotaPurpose ? { quotaPurpose: opts.quotaPurpose } : {}),
     ...(state.teamLead ? { teamLead: true } : {}),
     ...(state.teamWorker ? { teamWorker: true } : {}),
     ...own,

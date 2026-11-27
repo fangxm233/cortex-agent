@@ -63,7 +63,7 @@ export interface CortexContextEnv {
 export interface EngineSpec {
   engineKey: string;
   cwd?: string;
-  resume: { backendSessionId: string | null; resume: boolean };
+  resume: { backendSessionId: string | null; resume: boolean; requireExisting?: boolean };
   model: { id?: string; provider?: string; thinking?: string; benchmarkMaxOutputTokens?: number };
   prompt: { system?: string; append?: string };
   tools: { canonical?: string[]; rawClaude?: string };

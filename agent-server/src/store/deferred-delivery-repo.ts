@@ -110,12 +110,23 @@ export class DeferredDeliveryRepo {
     });
   }
 
+  async hasItem(id: string): Promise<boolean> {
+    return (await this.repo.read()).items.some(item => item.id === id);
+  }
+
   async pendingTargets(): Promise<DeferredDeliveryTarget[]> {
     const data = await this.repo.read();
     const retryTargets = data.batches.filter(batch => batch.state === 'pending').map(batch => batch.target);
     const targets = [...retryTargets, ...pendingItems(data).map(item => item.target)];
     const available = targets.filter(target => !blocked(data, target.sessionId));
     return structuredClone([...new Map(available.map(target => [targetKey(target), target])).values()]);
+  }
+
+  async retainedTargets(): Promise<DeferredDeliveryTarget[]> {
+    const data = await this.repo.read();
+    const targets = [...pendingItems(data).map(item => item.target),
+      ...data.batches.filter(batch => batch.state !== 'done').map(batch => batch.target)];
+    return structuredClone([...new Map(targets.map(target => [targetKey(target), target])).values()]);
   }
 
   async claimBatch(sessionId: string): Promise<DeferredDeliveryBatch | null> {

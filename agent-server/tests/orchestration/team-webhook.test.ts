@@ -205,7 +205,7 @@ test('spawn creates a named worker under the lead and hands it the prompt as tea
     thinking: 'high', connection: 'subscription', seedDefault: false,
   }]);
   assert.equal(created.projectId, 'proj');
-  assert.deepEqual(w.delivered, [{ channel: 'web:w1', text: 'Refactor the API\nmore detail', origin: 'team-lead' }]);
+  assert.deepEqual(w.delivered, [{ channel: 'web:w1', text: 'Refactor the API\nmore detail', origin: 'team-lead', deliveryId: 'team-lead:spawn:w1' }]);
   assert.equal((reply.data as any).sessionId, 'w1');
 
   const listed = await call(w, { action: 'list' });
@@ -268,7 +268,8 @@ test('send reaches an inactive worker, injects into a busy one, and respects the
   w.sessions.get('w1').lastUsedAt = '2026-01-01T00:00:00.000Z';
   const resumed = await call(w, { action: 'send', worker: 'alpha', message: 'continue' });
   assert.equal(resumed.success, true);
-  assert.deepEqual(w.delivered.at(-1), { channel: 'web:w1', text: 'continue', origin: 'team-lead' });
+  assert.match((w.delivered.at(-1) as any).deliveryId, /^team-lead:send:w1:/);
+  assert.deepEqual({ ...w.delivered.at(-1), deliveryId: undefined }, { channel: 'web:w1', text: 'continue', origin: 'team-lead', deliveryId: undefined });
 
   for (let i = 0; i < MAX_RUNNING_WORKERS; i++) {
     await call(w, { action: 'spawn', name: `b-${i}`, prompt: 'p' });

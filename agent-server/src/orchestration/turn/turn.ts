@@ -49,6 +49,7 @@ import {
 import { handleAgentError, handleDefaultAgentResult } from './terminal.js';
 import { activeTurns } from './active-turns.js';
 import { sessionHolds } from '@core/session-holds.js';
+import type { DeferredReceipt } from '../deferred-delivery.js';
 
 const log = createLogger('turn');
 
@@ -106,6 +107,8 @@ export interface TurnInput {
   prepareRequest: (ids: TurnSessionIds) => Promise<PreparedRequest>;
   /** Held by the caller when it already took the channel's mutation admission (agent-runner). */
   mutationRelease?: TurnMutationRelease;
+  delivery?: DeferredReceipt;
+  onInputNotDispatched?: () => Promise<void>;
 }
 
 export type { PreparedRequest };
@@ -133,7 +136,13 @@ export function supportsBackgroundContinuation(run: AgentRun): boolean {
  * that cannot be written); everything from `prepareRequest` onwards is rendered as a failed turn.
  */
 export async function openTurn(input: TurnInput): Promise<void> {
-  await new Turn(input).run();
+  const turn = new Turn(input);
+  try {
+    await turn.run();
+  } catch (error) {
+    await input.delivery?.failed(!turn.dispatchStarted);
+    throw error;
+  }
 }
 
 export class Turn {
@@ -148,6 +157,7 @@ export class Turn {
   private executionId: string | null = null;
   /** Set once `startRun` returns; read by the error path for the backend's own session id. */
   private currentRun: AgentRun | null = null;
+  dispatchStarted = false;
   /** The turn ended with a live background task and a hold took the session over (either
    *  surface). The hold owns the terminal running:false publish, so the finally must NOT seal the
    *  session idle. */
@@ -314,6 +324,7 @@ export class Turn {
           case 'foreground_result':
           case 'background_result':
           case 'injection_delivered':
+          case 'input_consumed':
           case 'injection_rejected':
           case 'error':
           case 'rate_limit':
@@ -339,6 +350,8 @@ export class Turn {
         sessionId, backendSessionId, projectId,
       });
 
+      if (this.input.delivery && backendSessionId) request.session.requireExisting = true;
+
       // 7. Open the run. The resume target is written the moment the backend names itself, not
       //    when the turn ends: a process killed mid-turn never settles a run, and a first turn lost
       //    that way used to orphan its transcript (see resume-target-sink.ts). The sink
@@ -352,7 +365,9 @@ export class Turn {
             liveBackendSessionId: () => started?.backendSessionId ?? null,
           })
         : null;
-      const run = startRun(request, resumeTarget ? [foregroundObserver, resumeTarget] : [foregroundObserver]);
+      const observers = [this.input.delivery, foregroundObserver, resumeTarget].filter(Boolean);
+      this.dispatchStarted = true;
+      const run = startRun(request, observers);
       started = run;
       this.currentRun = run;
       // Claude mints its `--session-id` at spawn, so the id is already on the run here; PI names
@@ -378,6 +393,8 @@ export class Turn {
       let result: AgentResult;
       try {
         result = await run.result;
+        await this.input.delivery?.complete(result, result.inputNotDispatched === true);
+        if (result.inputNotDispatched) await this.input.onInputNotDispatched?.();
       } finally {
         // Settle-time backstop for the early write (fix 9809d9a3's original job): an engine that
         // never announced its id still leaves a resume target behind, and a turn that ended on a
@@ -403,6 +420,7 @@ export class Turn {
         userMessage: this.input.user.text, executionId: run.executionId,
         sessionId, threadAnchorId, messageTs: userMessageTs, callbacks, request,
         resumeTarget: run.backendSessionId,
+        ownsContinuation: !!this.input.delivery,
         // The platform hold REPLACES the seal, so it can only be installed from inside the terminal
         // handler — after the ask-user questions were sent, and with the reply stream it built.
         holdBackground: holdKind === 'platform'
@@ -437,6 +455,7 @@ export class Turn {
         });
       }
     } catch (error) {
+      await this.input.delivery?.failed(!this.dispatchStarted, (error as { code?: string }).code === 'PINNED_BACKEND_UNAVAILABLE');
       activeTurns.releaseStreamingCallback(channel, callbacks.onAssistantMsg);
       const outcome = await handleAgentError({
         error: error as { message: string; cancelled?: boolean },
@@ -445,6 +464,7 @@ export class Turn {
         sessionId, effectiveSessionId: this.backendSessionIdOfRun,
         threadAnchorId, userMessageTs, userMessage: this.input.user.text,
         selection: this.currentRun?.request?.selection ?? null,
+        ownsContinuation: !!this.input.delivery,
       });
       if (outcome === 'cancelled') this.ending = { status: 'stopped', finalOutput: '' };
       else if (outcome === 'failed') this.ending = { status: 'failed', finalOutput: (error as Error)?.message ?? '' };

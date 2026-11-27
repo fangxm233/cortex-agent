@@ -485,10 +485,13 @@ export function resolveResumeForPrint(
 }
 
 /** The resume gate: a pre-registered session id with no transcript yet must create, not resume. */
-function gateResume(launch: ClaudeSessionLaunch): ClaudeSessionLaunch {
+function gateResume(launch: ClaudeSessionLaunch, requireExisting = false): ClaudeSessionLaunch {
   const needsResume = resolveResumeForPrint(
     launch.needsResume, launch.sessionId, undefined, launch.options.cwd,
   );
+  if (requireExisting && !needsResume) {
+    throw Object.assign(new Error(`Pinned backend resume target is unavailable: ${launch.sessionId}`), { code: 'PINNED_BACKEND_UNAVAILABLE' });
+  }
   return { ...launch, needsResume };
 }
 
@@ -519,7 +522,7 @@ export class ClaudeAdapter implements EngineAdapter {
    * only when you have decided to create, the way `acquire` does.
    */
   open(spec: EngineSpec, hooks: ClaudeEngineOpenHooks = {}): ClaudeEngineSession {
-    const session = new ClaudeSession(gateResume(launchFromSpec(spec)), {
+    const session = new ClaudeSession(gateResume(launchFromSpec(spec), spec.resume.requireExisting), {
       onSelfClose: hooks.onSelfClose,
       onEvict: hooks.onEvict,
       onRateLimit: this.onRateLimit,
@@ -536,7 +539,7 @@ export class ClaudeAdapter implements EngineAdapter {
    *  The pool's fourth reuse clause compares this against a live session's `sessionId`: asked to
    *  resume transcript X while the pooled session sits on transcript Y ⇒ a fresh process. */
   claudeResumeTarget(spec: EngineSpec): { needsResume: boolean; sessionId: string } {
-    const { needsResume, sessionId } = gateResume(launchFromSpec(spec));
+    const { needsResume, sessionId } = gateResume(launchFromSpec(spec), spec.resume.requireExisting);
     return { needsResume, sessionId };
   }
 }

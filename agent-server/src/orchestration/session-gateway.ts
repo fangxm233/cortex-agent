@@ -10,6 +10,8 @@ import { createLogger } from '@core/log.js';
 import { agentRunner, type AgentRunnerCtx } from './agent-runner.js';
 import { orchestrationAdapter } from './runtime.js';
 import type { TurnMutationRelease } from './turn-mutation-lock.js';
+import type { DeferredDeliveryBatch } from '@store/deferred-delivery-repo.js';
+import { deferUnavailableTurn } from './quota-turn-admission.js';
 
 const log = createLogger('session-gateway');
 
@@ -69,6 +71,10 @@ export interface DeliverToSessionOptions {
   channel: string;
   text: string;
   origin: DeliveryOrigin;
+  /** Durable source event identity, retained across a producer retry or daemon restart. */
+  deliveryId?: string;
+  /** Internal frozen recovery claim; not read from raw/user-supplied payloads. */
+  deferredBatch?: DeferredDeliveryBatch;
   attachments?: AttachmentMeta[];
   /** Short label folded into a `cb_` messageId (`cb_<tag>_<now>`). Ignored by the other prefixes. */
   tag?: string;
@@ -120,18 +126,16 @@ export function buildDeliveryMessage(opts: {
  * live turn, or queued, or (for an idle channel) run to completion. Callers that hold a lease or a
  * mutation admission across admission await it; fire-and-forget callers do not.
  *
- * With no adapter (an unwired process) the delivery is logged and dropped, the same degradation
- * `wakeSession` has always had: a turn that arrives out of context later is worse than none.
+ * Without an adapter, automatic input with an existing target is retained durably. An unresolved
+ * target throws back to the source outbox; human input retains the unwired-process no-op.
  */
 export async function deliverToSession(opts: DeliverToSessionOptions): Promise<void> {
   const adapter = opts.adapter ?? orchestrationAdapter();
-  if (!adapter) {
-    log.error(`no adapter; cannot deliver a ${opts.origin} turn on ${opts.channel}`);
-    return;
-  }
-  const message = buildDeliveryMessage(opts);
+  const message = buildDeliveryMessage({ ...opts, raw: {
+    ...opts.raw, ...(opts.deliveryId ? { deliveryId: opts.deliveryId } : {}),
+  } });
   const route = opts.route ?? ((ctx: AgentRunnerCtx) => agentRunner.route(ctx));
-  await route({
+  const ctx: AgentRunnerCtx = {
     message,
     channel: opts.channel,
     adapter,
@@ -141,10 +145,17 @@ export async function deliverToSession(opts: DeliverToSessionOptions): Promise<v
     agentMessage: opts.text,
     ...(opts.mutationRelease ? { mutationRelease: opts.mutationRelease } : {}),
     ...(opts.onRebuildHold ? { onRebuildHold: opts.onRebuildHold } : {}),
-  });
+    ...(opts.deferredBatch ? { deferredBatch: opts.deferredBatch } : {}),
+  };
+  if (!adapter) {
+    if (await deferUnavailableTurn(ctx)) return;
+    log.error(`no adapter; cannot deliver a ${opts.origin} turn on ${opts.channel}`);
+    return;
+  }
+  await route(ctx);
 }
 
 /** Fire-and-forget `deliverToSession`: failures surface through the session's own channels. */
 export function deliverToSessionDetached(opts: DeliverToSessionOptions): void {
-  void deliverToSession(opts).catch(() => { /* fire-and-forget */ });
+  void deliverToSession(opts).catch(error => log.error(`Detached ${opts.origin} handoff failed: ${String(error)}`));
 }
