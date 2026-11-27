@@ -548,7 +548,17 @@ Web 工作台可写其中一部分：**设置 → 通知**（`turnNotify`、`aut
 
 对某个账号的某个窗口，先看该账号自己的条目，再看 provider 级 `windows` 条目，最后看 provider 级 `enabled`/`threshold` 字段。这些根字段保留为向后兼容的回退，非默认时会出现在用量页面中，并附带清除它们的操作。
 
-桌面端和移动端的用量页面每个账号一张卡片，卡片上的策略改动都写入该账号自己的条目，不会影响同一 provider 的其他账号。用量页面会在每条显示出的 5 小时、weekly、weekly-overage、Codex 主/次窗口及带名称的模型行上分别放置控件。省略 `threshold` 时使用该行默认值：`seven_day` 与 `seven_day_overage_included` 为 `0.95`，其他行为 `0.90`。只显示花费的卡片没有额度控件。模型策略的身份取决于上报的显示名称；如果 provider 改了名称，旧条目就停止匹配。策略改动只作用于后续的额度观测；已经激活的额度或 outage 窗口保持当前状态，直到其重置时间或被手动 **立即恢复** 清除。Codex 与 Anthropic 卡片还会显示账号的可用重置以及需要确认的 **重置** 操作；见[账号用量与可用重置](./backends.md#account-usage-and-banked-resets)。
+桌面端和移动端的用量页面每个账号一张卡片，卡片上的策略改动都写入该账号自己的条目，不会影响同一 provider 的其他账号。用量页面会在每条显示出的 5 小时、weekly、weekly-overage、Codex 主/次窗口及带名称的模型行上分别放置控件。省略 `threshold` 时使用该行默认值：`seven_day` 与 `seven_day_overage_included` 为 `0.95`，其他行为 `0.90`。只显示花费的卡片没有额度控件。模型策略的身份取决于上报的显示名称；如果 provider 改了名称，旧条目就停止匹配。自动回合入口用最新 live 用量读数与当前策略比较；CLI 的阈值告警也能在用量读取器更新前暂存自动输入。已激活的 legacy throttle 或 outage 窗口保留自己的重置/手动 **立即恢复** 生命周期；清除它们不能清除已确认的额度硬拒绝。Codex 与 Anthropic 卡片还会显示账号的可用重置以及需要确认的 **重置** 操作；见[账号用量与可用重置](./backends.md#account-usage-and-banked-resets)。
+
+### 配额暂停与报告保留 {#quota-pauses-and-retained-reports}
+
+配置的阈值（例如 `0.8`）暂停对应账号、额度窗口上的**新自动回合**，包括 monitor/waitpoint 唤醒、worker 报告与提问、team 消息、agent 结果、scheduled 输入和自动续跑。人工输入与既有 cache/window maintenance 绕过软阈值。正在运行的工具、已被 backend 接受的循环和外部 GPU/CPU 作业不会被暂停或终止。入口在注入/排队前、队列实际执行时，以及每次 attempt 最终选定账号后检查。
+
+确认的 quota rejection 是独立的账号/窗口硬阻塞，也拦 maintenance。硬阻塞立即生效，不等待写盘完成；写盘失败时，当前进程仍保持 fail-closed。硬停下的人工输入在 Web 对话中显示为**未发送**，不会自动重试。关闭软策略或点击 **立即恢复** 不能擦掉硬阻塞。已知 reset 只释放自己的窗口；未知 reset 持续阻塞，直到更晚、live、匹配的用量读数确认恢复。普通 RPM/429、outage、认证或网络故障不是额度耗尽证据。恢复依靠正常用量读取器，不发生成请求探针。`accountFailover` 保留独立的同计费授权，候选账号也必须通过入口检查。
+
+暂存的自动 opening turn 把不可变源事件和冻结批次保存在 `$CORTEX_HOME/data/deferred-deliveries.json`。Producer 在持久交接成功后才前移 checkpoint，不把交接成功当作模型已消费。稳定的源身份跨重试去重，完成或 channel 重绑后也不会重新交付。恢复把等待事件合并到原 tracking/backend session，并沿用既有 30 秒 resume start gap。`autoResume=false` 保留 backlog，不由 reset 自动启动；显式人工续接可以附带 backlog。独立授权的 account failover 仍由自己的开关管理。正常、未暂停的 live injection 保持既有 ACK 路径。
+
+Opening-input 回执只表示 backend runtime 已消费，不证明 provider 接受或生成成功。已确认消费的中断批次沿原历史继续，不再次插入事件原文。回执含糊、目标改变或原 transcript 不可用时，批次保留为 **uncertain**，发出带 batch ID 的提示，并禁止盲目自动重放。运维人员可检查保留文件；提示没有自动重试按钮。Backend 消费与本地回执写入之间的崩溃，或写盘失败后进程丢失，使端到端及工具副作用的绝对 exactly-once 无法保证。已完成的源身份继续保留以去重。
 
 内置作业间隔必须是 `1000` 到 `2147483647` 之间的整数毫秒，这是 Node timer 的安全范围。启用的作业会在 daemon 启动时执行一次。记忆索引重建从不重叠运行；修改后的间隔在当前运行结束后生效。
 
@@ -556,7 +566,7 @@ Web 工作台可写其中一部分：**设置 → 通知**（`turnNotify`、`aut
 
 `maxContextTokens` 也在 **智能体** 分组里。输入框接受 `100000`–`1000000`；清空后保存为 `null`，即每个模型使用自身窗口。PI 每次判断是否压缩时都会读取这个上限，所以运行中的 PI 会话立即遵循新值。Claude 在 CLI 进程启动时读取它，所以新值作用于下一个 Claude 会话；固定版本的 CLI 兼容性试运行从不接收它。
 
-这个保留时钟覆盖六类 housekeeping surface：live session-registry 过期删除（先写 `delete-intent`，再写 `delete-commit`）、孤儿 `data/conversation-history/*.jsonl`、`logs/sessions-pi/` 下的孤儿 PI transcript bundle、`logs/sessions/` 下的孤儿 Claude capture 文件、`tmp/tool-images/` 下按会话存放的孤儿图片目录，以及同步 Claude 用户 `cleanupPeriodDays` 的 helper。当会话既不在用、也不在待删除状态，且目录内在保留窗口内没有任何变动时，其图片目录会被删除。孤儿 history 与 PI 文件采用两轮确认后才删除。活跃直接会话、运行中的 execution、待响应 interaction/bg-held 会话、仍在使用的 PI backend session id，以及活跃 Claude capture pair 都受保护。
+这个保留时钟覆盖六类 housekeeping surface：live session-registry 过期删除（先写 `delete-intent`，再写 `delete-commit`）、孤儿 `data/conversation-history/*.jsonl`、`logs/sessions-pi/` 下的孤儿 PI transcript bundle、`logs/sessions/` 下的孤儿 Claude capture 文件、`tmp/tool-images/` 下按会话存放的孤儿图片目录，以及同步 Claude 用户 `cleanupPeriodDays` 的 helper。当会话既不在用、也不在待删除状态，且目录内在保留窗口内没有任何变动时，其图片目录会被删除。孤儿 history 与 PI 文件采用两轮确认后才删除。活跃直接会话、运行中的 execution、待响应 interaction/bg-held 会话、仍有保留交付的目标会话、仍在使用的 PI backend session id，以及活跃 Claude capture pair 都受保护。
 
 会话无论是过期删除还是从会话菜单删除，都会带走它的文件：对话历史、PI transcript 或 Claude transcript 及其旁边的 sidecar 目录、turn 备份，以及 `tmp/outputs/`、`tmp/attachments/`、`tmp/tool-images/` 下属于它的目录。排队待注入的消息和发给它的 team 邮件也会一并丢弃。
 
