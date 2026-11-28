@@ -2,7 +2,7 @@
 //
 // A Claude subscription session's prompt cache lives one hour past its last read. A session that
 // still expects a wake (an open waitpoint, a running monitor, a busy worker, a background `agent`
-// run) is often woken later than that, and the wake then rewrites its whole context at the
+// run, or being a team worker its lead may message) is often woken later than that, and the wake then rewrites its whole context at the
 // cache-write price. Every few minutes this sweep finds such sessions whose cache is nearing the
 // hour and reads it once through a fork that leaves the session's transcript alone
 // (agent-adapter/claude/cache-refresh.ts). A read restarts the hour, so the cache survives until the
@@ -26,7 +26,7 @@ import { getThrottleState } from '@domain/costs/rate-limit-throttle.js';
 import { resolveRunRoute, resolveRunSelection } from '@domain/runs/config-resolver.js';
 import { credentialInventory, routeName } from '@domain/connections/index.js';
 import { buildEngineSpec } from '@domain/runs/engine-spec.js';
-import { isTeamLead } from '@domain/sessions/team.js';
+import { isTeamLead, isTeamWorker } from '@domain/sessions/team.js';
 import {
   cacheRefreshLaunch, runCacheRefresh, type CacheRefreshLaunch, type CacheRefreshResult,
 } from '../agent-adapter/claude/cache-refresh.js';
@@ -90,7 +90,8 @@ export interface KeepWarmDeps {
   transcriptPath(backendSessionId: string, session: Session): string;
   lastActivity(transcriptPath: string): number | null;
   lastTouch(transcriptPath: string, backendSessionId: string, prefix?: string): number | null;
-  /** Something will still wake the session: an open waitpoint, a busy worker, a background run. */
+  /** Something will still wake the session: an open waitpoint, a busy worker, a background run,
+   *  or a lead that may message it as a worker. */
   hasWakeSource(session: Session): Promise<boolean>;
   /** A turn is live or queued on the channel. A background hold alone is not busy. */
   busy(channel: string): boolean;
@@ -242,6 +243,7 @@ export interface WakeSourceDeps {
   openWaitpoints(sessionId: string, channel: string): Promise<number>;
   monitors(sessionId: string, channel: string): Promise<number>;
   isLead(session: Session): boolean;
+  isWorker(session: Session): boolean;
   team(leadSessionId: string): Promise<WorkerView[]>;
 }
 
@@ -250,6 +252,7 @@ const productionWakeSourceDeps: WakeSourceDeps = {
   openWaitpoints: countOpenWaitpoints,
   monitors: countMonitors,
   isLead: (session) => isTeamLead(session),
+  isWorker: (session) => isTeamWorker(session),
   team: (leadSessionId) => describeTeam(leadSessionId),
 };
 
@@ -261,11 +264,13 @@ async function hasPendingWorker(session: Session, deps: WakeSourceDeps): Promise
   return team.some((view) => isWorkerBusy(view) || view.status === 'external');
 }
 
-/** Whether something will still wake the session: a background `agent` run of its own, an open
- *  waitpoint or running monitor it owns, or (as a lead) a worker that has not reported back. */
+/** Whether something will still wake the session: being a team worker (even idle, its lead may send
+ *  it more work), a background `agent` run of its own, an open waitpoint or running monitor it owns,
+ *  or (as a lead) a worker that has not reported back. */
 export async function hasWakeSource(
   session: Session, deps: WakeSourceDeps = productionWakeSourceDeps,
 ): Promise<boolean> {
+  if (deps.isWorker(session)) return true;
   if (deps.backgroundRuns(session.sessionId)) return true;
   if (await deps.openWaitpoints(session.sessionId, session.channel) > 0) return true;
   if (await deps.monitors(session.sessionId, session.channel) > 0) return true;
