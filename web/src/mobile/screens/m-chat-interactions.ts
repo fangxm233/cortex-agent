@@ -13,12 +13,15 @@ import type { RejectPlanNavState } from './MPlanReadScreen';
 import type { MChatInteractions, MRejectBar } from './MChatView';
 import { interactionHeaderStatus, type ChatHeaderStatus } from './m-chat-vm';
 
-/** The pending interaction that takes over the composer. A non-blocking ask never does: the agent
- *  is still working and the user must stay free to type anything; its card stays tappable inline. */
-function pendingInteractionOf(rows: ChatRow[]): { detail: TranscriptInteractionDetail; ts: string | null } | null {
+/** The pending interaction that takes over the composer. A non-blocking ask does only once its
+ *  Custom… option arms it: the agent is still working and the user must stay free to type anything. */
+export function pendingInteractionOf(
+  rows: ChatRow[],
+  armedAskId: string | null = null,
+): { detail: TranscriptInteractionDetail; ts: string | null } | null {
   for (const r of rows) {
     if (r.kind !== 'interaction' || r.detail?.status !== 'pending') continue;
-    if (r.detail.kind === 'ask-user' && r.detail.payload.blocking === false) continue;
+    if (r.detail.kind === 'ask-user' && r.detail.payload.blocking === false && r.detail.id !== armedAskId) continue;
     return { detail: r.detail, ts: r.ts ?? null };
   }
   return null;
@@ -77,12 +80,13 @@ export interface MobileInteractionRouting {
   /** Plan reject feedback owns the composer (unless an edit does). */
   rejectArmed: boolean;
   rejectBar: MRejectBar | undefined;
-  /** A blocking ask owns the composer: typed text answers its current question. */
+  /** A blocking (or Custom…-armed) ask owns the composer: typed text answers its current question. */
   answering: boolean;
   /** The header line while an interaction blocks the agent; null otherwise. */
   headerStatus: ChatHeaderStatus | null;
   placeholder: string | undefined;
-  disarmReject: () => void;
+  /** Drop plan reject feedback and an armed custom answer. */
+  disarm: () => void;
   /** Route typed text to the interaction that owns the composer. Returns false when none does. */
   submit: (text: string) => boolean;
 }
@@ -100,8 +104,15 @@ export function useMobileInteractions(input: {
 }): MobileInteractionRouting {
   const L = useVocab();
   const navigate = useNavigate();
-  const pending = useMemo(() => pendingInteractionOf(input.rows), [input.rows]);
+  const [customAskId, setCustomAskId] = useState<string | null>(null);
+  const armedAskId = input.editing ? null : customAskId;
+  const pending = useMemo(() => pendingInteractionOf(input.rows, armedAskId), [input.rows, armedAskId]);
   const askModel = pending?.detail.kind === 'ask-user' ? askCardModel(pending.detail, pending.ts) : null;
+  // A custom answer to a non-blocking ask: the agent keeps running, so the header stays its own.
+  const customArmed = !!askModel && !askModel.blocking;
+  useEffect(() => {
+    if (customAskId && askModel?.requestId !== customAskId) setCustomAskId(null);
+  }, [customAskId, askModel?.requestId]);
   const planModel = pending?.detail.kind === 'plan-approval' ? planCardModel(pending.detail, pending.ts, L) : null;
   const ask = useAskAnswers(input.actions);
   const { rejectingId, setRejectingId } = useRejectMode(planModel?.requestId ?? null);
@@ -127,6 +138,7 @@ export function useMobileInteractions(input: {
       onAskPick: ask.answerCurrent,
       onAskToggle: ask.toggle,
       onAskConfirmMulti: ask.confirmMulti,
+      onAskCustom: (m) => { if (!m.blocking) { setRejectingId(null); setCustomAskId(m.requestId); } },
       rejectingId: rejectArmed ? rejectingId : null,
       onApprove: (m) => input.actions.approvePlan(m.requestId),
       onRejectStart: (m) => setRejectingId(m.requestId),
@@ -140,15 +152,21 @@ export function useMobileInteractions(input: {
       chips: [L.chatRejectChipScope, L.chatRejectChipDryRun, L.chatRejectChipBudget, L.chatRejectChipOrder],
       onChipTap: (chip) => input.setText((t) => (t ? `${t}${L.chatRejectChipJoin}${chip}` : chip)),
       onCancel: () => setRejectingId(null),
+    } : customArmed ? {
+      title: fmt(L.chatAskCustomTitle, { n: Math.min(askIndex + 1, askModel!.questions.length) }),
+      chips: [],
+      onChipTap: () => {},
+      onCancel: () => setCustomAskId(null),
+      cancelLabel: L.chatCancelAnswer,
     } : undefined,
     answering: !!askModel,
-    headerStatus: pending
+    headerStatus: pending && !customArmed
       ? interactionHeaderStatus(pending.detail.kind, askIndex, askModel?.questions.length ?? 1, L)
       : null,
     placeholder: rejectArmed
       ? L.chatRejectPh
       : askModel ? fmt(L.chatAskPh, { n: Math.min(askIndex + 1, askModel.questions.length) }) : undefined,
-    disarmReject: () => setRejectingId(null),
+    disarm: () => { setRejectingId(null); setCustomAskId(null); },
     submit,
   };
 }

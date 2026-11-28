@@ -213,7 +213,7 @@ export function MChatScreen(): JSX.Element {
 
   // ── edit (7b) and interaction routing (5a/5b) both take the composer over before a send ──
   const edit = useMobileMessageEdit({
-    rows, running: chat.running, text, setText, rewind: chat.rewind, onStart: () => routing.disarmReject(),
+    rows, running: chat.running, text, setText, rewind: chat.rewind, onStart: () => routing.disarm(),
   });
   const routing = useMobileInteractions({
     rows, sessionId, actions: chat.interactionActions, editing: edit.armed, setText,

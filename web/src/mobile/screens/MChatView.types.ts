@@ -16,6 +16,8 @@ export interface MChatInteractions {
   onAskPick: (model: AskCardModel, label: string) => void;
   onAskToggle: (model: AskCardModel, label: string) => void;
   onAskConfirmMulti: (model: AskCardModel) => void;
+  /** Custom… on a non-blocking ask: the composer takes over to answer it. */
+  onAskCustom: (model: AskCardModel) => void;
   rejectingId: string | null;
   onApprove: (model: PlanCardModel) => void;
   onRejectStart: (model: PlanCardModel) => void;
@@ -29,6 +31,8 @@ export interface MRejectBar {
   chips: string[];
   onChipTap: (chip: string) => void;
   onCancel: () => void;
+  /** Accessible name of ✕; defaults to the reject wording. */
+  cancelLabel?: string;
 }
 
 export interface MMsgMenu {

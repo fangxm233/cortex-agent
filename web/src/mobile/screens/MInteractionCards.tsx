@@ -118,9 +118,11 @@ export interface MAskCardProps {
   onToggle: (label: string) => void;
   /** Commit the multi-select set of the CURRENT question. */
   onConfirmMulti: () => void;
+  /** Custom…: answer the CURRENT question by typing in the composer. */
+  onCustom?: () => void;
 }
 
-export function MAskCard({ model, state, copy, onPick, onToggle, onConfirmMulti }: MAskCardProps): JSX.Element {
+export function MAskCard({ model, state, copy, onPick, onToggle, onConfirmMulti, onCustom }: MAskCardProps): JSX.Element {
   const pending = model.status === 'pending';
   const cur = currentQuestionIndex(model, state);
   const total = model.questions.length;
@@ -229,7 +231,7 @@ export function MAskCard({ model, state, copy, onPick, onToggle, onConfirmMulti 
                   );
                 })}
                 {/* 自定义… — free-text via the composer (scheme 5b L250) */}
-                <button type="button" style={OPTION_BASE}>
+                <button type="button" onClick={onCustom} style={OPTION_BASE}>
                   <span style={{ fontSize: 14.5, fontWeight: 550, color: MC.sub }}>{copy.ixCustomOption}</span>
                 </button>
                 {/* multi-select commit (13b semantics carried into the 5b skeleton — the mobile
