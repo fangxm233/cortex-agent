@@ -75,7 +75,7 @@ export const enExtra = {
   usageNeverObserved: "No quota data yet; some providers update after the next call.",
   usageObserved: 'Observed',
   usageAgo: '{d} ago',
-  usageResetsIn: 'Resets in',
+  usageResetsAt: 'Resets {at}',
   usageResetElapsed: 'Reset elapsed',
   usageToday: 'today',
   usageMonth: 'last 30 days',

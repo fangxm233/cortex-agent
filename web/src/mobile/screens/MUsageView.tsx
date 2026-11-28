@@ -250,7 +250,7 @@ function WindowMeter({ window }: { window: UsageWindowView }) {
 function WindowRow(props: WindowRowProps) {
   const reset = props.window.resetElapsed
     ? props.L.usageResetElapsed
-    : props.window.resetIn === null ? null : `${props.L.usageMobileResetsIn} ${props.window.resetIn}`;
+    : props.window.resetAtLabel === null ? null : fmt(props.L.usageResetsAt, { at: props.window.resetAtLabel });
   return (
     <div data-usage-window={props.window.type} style={{ padding: '9px 0', borderTop: RULE }}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
@@ -301,7 +301,7 @@ function LegacyFallbackNotice(props: LegacyFallbackNoticeProps) {
 }
 
 function resetSummary(kind: UsageResetKindView, L: Vocab): string {
-  return kind.nextExpiresIn === null ? kind.summary : `${kind.summary} · ${fmt(L.usageResetsNextExpiry, { d: kind.nextExpiresIn })}`;
+  return kind.nextExpiresAtLabel === null ? kind.summary : `${kind.summary} · ${fmt(L.usageResetsNextExpiry, { at: kind.nextExpiresAtLabel })}`;
 }
 
 function ResetOutcome({ attempt, L }: { attempt: UsageResetAttempt; L: Vocab }) {

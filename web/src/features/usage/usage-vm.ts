@@ -13,6 +13,7 @@ import type {
 import type { Lang } from '@/i18n';
 import { fmt } from '@/i18n/fmt';
 import { pickVocab } from '@/i18n/lang';
+import { clockOrDate } from '@/i18n/time-format';
 import type { Vocab } from '@/i18n/vocab';
 import { formatUsd } from '@/lib/format';
 
@@ -53,7 +54,8 @@ export interface UsageWindowView {
   utilizationWidth: string;
   severity: UsageSeverity;
   resetsAt: number | null;
-  resetIn: string | null;
+  /** Local wall-clock moment of the reset, dated unless it falls today. */
+  resetAtLabel: string | null;
   resetElapsed: boolean;
   policy: UsageWindowPolicyView | null;
 }
@@ -73,7 +75,7 @@ export interface UsageResetKindView {
   creditId: string | null;
   /** Earliest-expiring reset of the kind; null when only the count is known. */
   nextExpiresAt: number | null;
-  nextExpiresIn: string | null;
+  nextExpiresAtLabel: string | null;
   /** What the confirm step says before a reset is spent, one paragraph per line. */
   confirm: string[];
 }
@@ -266,6 +268,10 @@ export function formatUsageDuration(seconds: number, lang: Lang): string {
   return m;
 }
 
+function localMoment(atSec: number, nowSec: number, lang: Lang): string {
+  return clockOrDate(atSec * 1000, nowSec * 1000, lang);
+}
+
 function windowLabel(window: Pick<UsageWindow, 'type' | 'label'>, lang: Lang): string {
   if (window.label && window.type === 'seven_day_overage_included') {
     return fmt(pickVocab(lang).usageWindowSevenDayModel, { model: window.label });
@@ -304,7 +310,7 @@ function buildWindow(
     utilizationWidth: window.utilization === null ? '0%' : `${window.utilization * 100}%`,
     severity: utilizationSeverity(window.utilization),
     resetsAt: window.resetsAt,
-    resetIn: window.resetsAt === null || resetElapsed ? null : formatUsageDuration(window.resetsAt - nowSec, lang),
+    resetAtLabel: window.resetsAt === null || resetElapsed ? null : localMoment(window.resetsAt, nowSec, lang),
     resetElapsed,
     policy: showPolicy ? effectiveWindowPolicy(provider, account, window, providerRateLimits) : null,
   };
@@ -389,7 +395,7 @@ function kindView(group: UsageResetCredit[], ctx: ResetKindContext): UsageResetK
     available,
     creditId: ctx.pinCredit ? next.id : null,
     nextExpiresAt,
-    nextExpiresIn: nextExpiresAt === null ? null : formatUsageDuration(nextExpiresAt - ctx.nowSec, ctx.lang),
+    nextExpiresAtLabel: nextExpiresAt === null ? null : localMoment(nextExpiresAt, ctx.nowSec, ctx.lang),
     confirm: resetConfirm(ctx.record, clears, ctx.lang),
   };
 }
@@ -398,7 +404,7 @@ function kindView(group: UsageResetCredit[], ctx: ResetKindContext): UsageResetK
 function countOnlyKind(record: ProviderUsage, available: number, lang: Lang): UsageResetKindView {
   return {
     key: '', summary: kindSummary(record, [], available, lang), available, creditId: null,
-    nextExpiresAt: null, nextExpiresIn: null, confirm: resetConfirm(record, [], lang),
+    nextExpiresAt: null, nextExpiresAtLabel: null, confirm: resetConfirm(record, [], lang),
   };
 }
 

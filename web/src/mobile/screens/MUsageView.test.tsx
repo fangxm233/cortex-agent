@@ -3,9 +3,11 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ProviderRateLimits, SystemUsageStatus } from '@cortex-agent/ui-contract';
 import { buildUsageView } from '@/features/usage';
 import { LangProvider } from '@/i18n';
+import { clockOrDate } from '@/i18n/time-format';
 import { MUsageView } from './MUsageView';
 
 const NOW = 1_800_000_000;
+const inDays = (days: number) => clockOrDate((NOW + days * 86400) * 1000, NOW * 1000, 'en');
 const status: SystemUsageStatus = [
   {
     provider: 'anthropic', displayName: 'Anthropic', modes: ['plan'], freshness: 'live',
@@ -190,7 +192,7 @@ describe('MUsageView banked resets', () => {
       view: buildUsageView(withResets, policies, NOW, 'en'),
       reset: { redeem, provider: null, connection: null, creditId: null, isRedeeming: false, status: null, error: null },
     }));
-    expect(JSON.stringify(renderer.toJSON())).toContain('Banked resets 1 · next expires in 2d');
+    expect(JSON.stringify(renderer.toJSON())).toContain(`Banked resets 1 · next expires ${inDays(2)}`);
 
     act(() => block(renderer, 'openai-codex').findByProps({ 'data-usage-reset-use': true }).props.onClick());
     expect(redeem).not.toHaveBeenCalled();
@@ -251,8 +253,8 @@ describe('MUsageView banked resets', () => {
     }));
 
     const text = JSON.stringify(renderer.toJSON());
-    expect(text).toContain('Full reset 1 · next expires in 1d');
-    expect(text).toContain('Fable reset 2 · next expires in 3d');
+    expect(text).toContain(`Full reset 1 · next expires ${inDays(1)}`);
+    expect(text).toContain(`Fable reset 2 · next expires ${inDays(3)}`);
     const fable = block(renderer, 'anthropic').findByProps({ 'data-usage-reset-kind': 'five_hour,seven_day_overage_included' });
     act(() => fable.findByProps({ 'data-usage-reset-use': true }).props.onClick());
     expect(JSON.stringify(renderer.toJSON())).toContain('Clears the 5 hours, 7 days (Fable) limits');

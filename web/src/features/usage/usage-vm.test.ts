@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProviderRateLimits, SystemUsageStatus } from '@cortex-agent/ui-contract';
+import { clockOrDate } from '@/i18n/time-format';
 import { buildUsageView, resetOutcomeView, utilizationSeverity } from './usage-vm';
 
 const NOW = 1_800_000_000;
@@ -121,8 +122,22 @@ describe('buildUsageView', () => {
     }], policies, NOW, 'en');
 
     expect(vm.providers[0].windows[0]).toMatchObject({
-      resetsAt: NOW - 60, resetIn: null, resetElapsed: true,
+      resetsAt: NOW - 60, resetAtLabel: null, resetElapsed: true,
     });
+  });
+
+  it('labels a reset with the local clock, dated only when it is not today', () => {
+    const sec = (date: Date) => date.getTime() / 1000;
+    const now = sec(new Date(2026, 10, 27, 9, 0));
+    const record = (resetsAt: number): SystemUsageStatus => [{
+      provider: 'anthropic', displayName: 'Anthropic', modes: ['plan'], freshness: 'live',
+      observedAt: now, windows: [{ type: 'five_hour', utilization: 0.5, resetsAt }],
+    }];
+    const label = (resetsAt: number, lang: 'en' | 'zh') => buildUsageView(record(resetsAt), null, now, lang).providers[0].windows[0].resetAtLabel;
+
+    expect(label(sec(new Date(2026, 10, 27, 14, 30)), 'en')).toBe('14:30');
+    expect(label(sec(new Date(2026, 10, 30, 2, 5)), 'en')).toBe('Nov 30 02:05');
+    expect(label(sec(new Date(2026, 10, 30, 2, 5)), 'zh')).toBe('11月30日 02:05');
   });
 
   it('keeps windows configurable only while config is ready', () => {
@@ -296,7 +311,8 @@ describe('banked resets', () => {
       provider: 'openai-codex', connection: null,
       kinds: [{
         key: '', summary: 'Banked resets 2', available: 2, creditId: null,
-        nextExpiresAt: NOW + 29 * 86400 + 3 * 3600, nextExpiresIn: '29d 3h', confirm: CODEX_CONFIRM,
+        nextExpiresAt: NOW + 29 * 86400 + 3 * 3600,
+        nextExpiresAtLabel: clockOrDate((NOW + 29 * 86400 + 3 * 3600) * 1000, NOW * 1000, 'en'), confirm: CODEX_CONFIRM,
       }],
     });
   });
@@ -307,7 +323,7 @@ describe('banked resets', () => {
       provider: 'openai-codex', connection: null,
       kinds: [{
         key: '', summary: 'Banked resets 1', available: 1, creditId: null,
-        nextExpiresAt: null, nextExpiresIn: null, confirm: CODEX_CONFIRM,
+        nextExpiresAt: null, nextExpiresAtLabel: null, confirm: CODEX_CONFIRM,
       }],
     });
     expect(buildUsageView([codex], null, NOW, 'en').providers[0].resets).toBeNull();
@@ -338,9 +354,10 @@ describe('banked resets', () => {
     }], null, NOW, 'en');
 
     const kinds = vm.providers[0].resets?.kinds ?? [];
-    expect(kinds.map((kind) => [kind.summary, kind.available, kind.creditId, kind.nextExpiresIn])).toEqual([
-      ['Full reset 1', 1, 'full', '29d'],
-      ['Fable reset 3', 3, 'fable', '100d'],
+    const at = (days: number) => clockOrDate((NOW + days * 86400) * 1000, NOW * 1000, 'en');
+    expect(kinds.map((kind) => [kind.summary, kind.available, kind.creditId, kind.nextExpiresAtLabel])).toEqual([
+      ['Full reset 1', 1, 'full', at(29)],
+      ['Fable reset 3', 3, 'fable', at(100)],
     ]);
     expect(kinds[0].confirm[0]).toContain('Clears the 5 hours, 7 days, 7 days (Fable) limits');
     expect(kinds[1].confirm).toEqual([

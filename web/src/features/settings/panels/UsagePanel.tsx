@@ -87,11 +87,11 @@ function ProviderMeta({ provider }: { provider: ProviderUsageView }) {
 function ResetLine({ window }: { window: UsageWindowView }) {
   const L = useVocab();
   if (window.resetElapsed) return <div style={META_TEXT}>{L.usageResetElapsed}</div>;
-  if (window.resetsAt === null || window.resetIn === null) return null;
+  if (window.resetsAt === null || window.resetAtLabel === null) return null;
   const timestamp = isoTime(window.resetsAt);
   return (
     <div style={META_TEXT}>
-      {L.usageResetsIn}{' '}<time dateTime={timestamp} title={timestamp}>{window.resetIn}</time>
+      <time dateTime={timestamp} title={timestamp}>{fmt(L.usageResetsAt, { at: window.resetAtLabel })}</time>
     </div>
   );
 }
@@ -329,8 +329,8 @@ function LegacyFallbackNotice(props: {
 
 function ResetSummary({ kind }: { kind: UsageResetKindView }) {
   const L = useVocab();
-  const expiry = kind.nextExpiresAt !== null && kind.nextExpiresIn !== null
-    ? <span title={isoTime(kind.nextExpiresAt)}>{` · ${fmt(L.usageResetsNextExpiry, { d: kind.nextExpiresIn })}`}</span>
+  const expiry = kind.nextExpiresAt !== null && kind.nextExpiresAtLabel !== null
+    ? <span title={isoTime(kind.nextExpiresAt)}>{` · ${fmt(L.usageResetsNextExpiry, { at: kind.nextExpiresAtLabel })}`}</span>
     : null;
   return <span style={META_TEXT}>{kind.summary}{expiry}</span>;
 }

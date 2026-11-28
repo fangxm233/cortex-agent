@@ -75,7 +75,7 @@ export const zhExtra = {
   usageNeverObserved: "暂无配额数据；部分服务会在下次调用后更新。",
   usageObserved: '观测于',
   usageAgo: '{d}前',
-  usageResetsIn: '重置倒计时',
+  usageResetsAt: '{at} 重置',
   usageResetElapsed: '重置时间已过',
   usageToday: '今日',
   usageMonth: '近 30 天',

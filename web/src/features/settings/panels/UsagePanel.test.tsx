@@ -2,6 +2,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConfigSnapshot, ConfigSettingEntry, SystemUsageStatus } from '@cortex-agent/ui-contract';
 import { LangProvider } from '@/i18n';
+import { clockOrDate } from '@/i18n/time-format';
 
 const NOW = Math.floor(Date.now() / 1000);
 const usage: SystemUsageStatus = [
@@ -520,7 +521,7 @@ describe('desktop Settings Usage panel banked resets', () => {
 
     const text = JSON.stringify(renderer.toJSON());
     expect(text).toContain('Banked resets 1');
-    expect(text).toContain('next expires in 3d');
+    expect(text).toContain(`next expires ${clockOrDate((NOW + 3 * 86400) * 1000, NOW * 1000, 'en')}`);
     expect(text).toContain('Full reset 2');
     expect(resetBlock(renderer, 'anthropic').findByProps({ 'data-usage-reset-outcome': 'nothing_to_reset' })).toBeTruthy();
     expect(resetBlock(renderer, 'openai-codex').findAllByProps({ 'data-usage-reset-outcome': 'nothing_to_reset' })).toHaveLength(0);
