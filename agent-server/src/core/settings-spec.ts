@@ -355,7 +355,7 @@ export const SETTINGS_SPEC = {
   // its one-hour prompt cache refreshed, counted from its last model activity. 0 turns it off.
   cacheKeepWarmHours: {
     type: 'number',
-    default: 6,
+    default: 8,
     validate: validateCacheKeepWarmHours,
   },
   // Claude only: on a --resume whose prompt cache has certainly expired, stub out all but the most

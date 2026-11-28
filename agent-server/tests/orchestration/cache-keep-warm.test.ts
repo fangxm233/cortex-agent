@@ -291,6 +291,7 @@ describe('hasWakeSource', () => {
       openWaitpoints: async () => 0,
       monitors: async () => 0,
       isLead: () => false,
+      isWorker: () => false,
       team: async () => [],
       ...overrides,
     };
@@ -322,6 +323,11 @@ describe('hasWakeSource', () => {
     }
     const idle = wakeDeps({ isLead: () => true, team: async () => [worker('idle'), worker('error')] });
     assert.equal(await hasWakeSource(session(), idle), false);
+  });
+
+  test('a team worker, even idle with nothing pending: its lead may send it more work', async () => {
+    const deps = wakeDeps({ isWorker: (s) => s.sessionId === 'track-1' });
+    assert.equal(await hasWakeSource(session(), deps), true);
   });
 
   test('a busy worker does not count for a session that is not a lead', async () => {
