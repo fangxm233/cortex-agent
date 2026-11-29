@@ -153,10 +153,14 @@ function monitorCommand(
       resolve(result);
     };
     const timer = setTimeout(() => {
+      // The shell already exited and only a background job holds the pipes: not a timeout.
+      if (proc.exitCode !== null || proc.signalCode !== null) return finish(snapshot(proc.exitCode ?? 1));
       if (proc.pid) killCommandTree(proc.pid);
       finish(snapshot(124, `Command timed out after ${timeoutMs / 1000}s`));
     }, timeoutMs);
-    proc.on('exit', (code) => { drainTimer = setTimeout(() => finish(snapshot(code ?? 1)), EXIT_DRAIN_MS); });
+    proc.on('exit', (code) => {
+      if (!settled) drainTimer = setTimeout(() => finish(snapshot(code ?? 1)), EXIT_DRAIN_MS);
+    });
     proc.on('close', (code) => finish(snapshot(code ?? 1)));
     proc.on('error', (error) => finish(snapshot(127, error.message)));
   });

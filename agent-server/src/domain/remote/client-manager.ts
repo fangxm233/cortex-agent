@@ -33,6 +33,8 @@ interface DeviceInfo {
   lastHeartbeat: Date;
   /** Client-reported bundle identity (hello). Null for clients outside the managed layout. */
   bundleHash: string | null;
+  /** The client process's PID from hello; null for older clients. */
+  pid: number | null;
   ws: WebSocket;
 }
 
@@ -130,8 +132,31 @@ function isLoopbackAddress(address: string | undefined): boolean {
   return !!address && (address === '::1' || /^(::ffff:)?127\./.test(address));
 }
 
+function helloPid(msg: HelloFrame): number | null {
+  return typeof msg.pid === 'number' && Number.isInteger(msg.pid) && msg.pid > 0 ? msg.pid : null;
+}
+
+/**
+ * A hello for a device that already holds a socket. The same client process opens a new socket
+ * only after its old one closed, so a matching PID proves the old socket dead even when this side
+ * has not noticed yet: it is retired, and the device's commands carry over through the hello. Any
+ * other client is a second one fighting for the name and is refused.
+ */
+function admitOverExisting(ws: WebSocket, existing: DeviceInfo, pid: number | null): boolean {
+  if (pid !== null && existing.pid === pid) {
+    log.info(`Device ${existing.device} reconnected before its old socket closed; retiring the old one`);
+    devices.delete(existing.device);
+    cancelStreamsFor(existing.device);
+    try { existing.ws.terminate(); } catch {}
+    return true;
+  }
+  log.info(`Device ${existing.device} already connected, rejecting new connection`);
+  ws.close(4002, 'Device already connected');
+  return false;
+}
+
 /** Reject before publishing the device or invoking any hello hooks. */
-function acceptHelloDevice(ws: WebSocket, device: string): boolean {
+function acceptHelloDevice(ws: WebSocket, device: string, pid: number | null): boolean {
   if (!device) {
     ws.close(4001, 'Missing device name');
     return false;
@@ -141,12 +166,7 @@ function acceptHelloDevice(ws: WebSocket, device: string): boolean {
     return false;
   }
   const existing = devices.get(device);
-  if (existing && existing.ws !== ws) {
-    log.info(`Device ${device} already connected, rejecting new connection`);
-    ws.close(4002, 'Device already connected');
-    return false;
-  }
-  return true;
+  return !existing || existing.ws === ws || admitOverExisting(ws, existing, pid);
 }
 
 /**
@@ -155,12 +175,13 @@ function acceptHelloDevice(ws: WebSocket, device: string): boolean {
  */
 function registerHelloDevice(ws: WebSocket, msg: HelloFrame, remoteAddress: string | undefined): string | null {
   const device = msg.device;
-  if (!acceptHelloDevice(ws, device)) return null;
+  const pid = helloPid(msg);
+  if (!acceptHelloDevice(ws, device, pid)) return null;
   const bundleHash = typeof msg.bundleHash === 'string' && msg.bundleHash ? msg.bundleHash : null;
   const platform = msg.platform || 'unknown';
   devices.set(device, {
     device, platform, capabilities: msg.capabilities || [],
-    connectedAt: new Date(), lastHeartbeat: new Date(), bundleHash, ws,
+    connectedAt: new Date(), lastHeartbeat: new Date(), bundleHash, pid, ws,
   });
   log.info(`Device connected: ${device} (${platform})`);
   offlineSince.delete(device);
@@ -172,7 +193,6 @@ function registerHelloDevice(ws: WebSocket, msg: HelloFrame, remoteAddress: stri
   try { updateHooks?.onHello(device, bundleHash); } catch (e) {
     log.warn(`onHello hook failed for ${device}: ${(e as Error).message}`);
   }
-  const pid = typeof msg.pid === 'number' && Number.isInteger(msg.pid) && msg.pid > 0 ? msg.pid : null;
   try { lifecycleHooks?.onHello?.(device, { pid, loopback: isLoopbackAddress(remoteAddress) }); } catch (e) {
     log.warn(`lifecycle hello hook failed for ${device}: ${(e as Error).message}`);
   }
@@ -392,6 +412,7 @@ function waitForDevice(device: string): Promise<boolean> {
     const done = (online: boolean): void => {
       clearTimeout(timer);
       waiters.delete(done);
+      if (waiters.size === 0 && onlineWaiters.get(device) === waiters) onlineWaiters.delete(device);
       resolve(online);
     };
     const timer = setTimeout(() => done(false), remaining);

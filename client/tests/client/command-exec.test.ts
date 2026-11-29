@@ -78,3 +78,17 @@ describe('killCommandTree', () => {
     assert.deepEqual(calls, [['taskkill', ['/PID', '654', '/T', '/F'], { stdio: 'ignore', windowsHide: true }]]);
   });
 });
+
+describe('execBash exit near the deadline', () => {
+  it('treats a shell that exited before the deadline as done, and spares its background job', { skip: process.platform === 'win32' }, async () => {
+    const result = await execBash('sleep 30 & echo $!', 450);
+    const pid = Number(result.stdout.trim());
+
+    try {
+      assert.equal(result.exitCode, 0);
+      assert.doesNotThrow(() => process.kill(pid, 0), 'the background job should survive the call');
+    } finally {
+      try { process.kill(pid, 'SIGKILL'); } catch {}
+    }
+  });
+});

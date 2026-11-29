@@ -10,10 +10,12 @@ const OPEN = 1;
 
 /**
  * Results sent on a socket that closes within this window go out again after the reconnect. When
- * the link drops on the server's side, this end can keep a socket that looks open for a few more
- * seconds, and whatever it sends then is lost. The server ignores a result it already has.
+ * the link drops on the server's side, this end can keep a socket that looks open for a while, and
+ * whatever it sends then is lost. The window outlasts the server's 60 s reconnect window, so a
+ * result the server may still be waiting for is never written off. The server ignores a result it
+ * already has.
  */
-export const RESEND_WINDOW_MS = 30_000;
+export const RESEND_WINDOW_MS = 90_000;
 
 /** Undelivered results older than this are dropped: the server has failed those commands by then. */
 export const UNDELIVERED_TTL_MS = 5 * 60_000;

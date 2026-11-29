@@ -555,13 +555,15 @@ The `cortex-client` process handles reconnection automatically:
 - A connection attempt whose WebSocket handshake gets no answer within 15
   seconds is abandoned and retried
 - Commands keep running through a disconnect. A result that finishes while
-  offline, or that was sent in the 30 seconds before the connection closed, is
+  offline, or that was sent in the 90 seconds before the connection closed, is
   kept and sent again after the next `hello`; that `hello` lists the commands
   still running or undelivered, so the server keeps exactly those pending and
   fails the rest
 - If the server rejects with code 4002 ("Device already connected"), the
   client exits. This prevents two clients from fighting over the same device
-  name
+  name. A reconnect from the same client process, identified by the PID in its
+  `hello`, is not a rival: it replaces a socket the server has not yet seen
+  close
 - If the server rejects with code 4005 ("Unknown device"), the client exits.
   Its `deviceName` must match an entry in `machines.json`, including for a
   local client whose entry has no `ssh` field

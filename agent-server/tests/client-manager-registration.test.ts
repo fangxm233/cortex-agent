@@ -36,11 +36,11 @@ async function startHub(host = '127.0.0.1'): Promise<number> {
   return getClientListenerAddress()!.port;
 }
 
-async function hello(port: number, device: string, host = '127.0.0.1'): Promise<WebSocket> {
+async function hello(port: number, device: string, host = '127.0.0.1', pid?: number): Promise<WebSocket> {
   const ws = new WebSocket(`ws://${host}:${port}`, { headers: { 'x-cortex-token': 'registration-test-token' } });
   sockets.push(ws);
   await new Promise<void>((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject); });
-  ws.send(JSON.stringify({ type: 'hello', device, platform: 'linux', gpuCount: 0 }));
+  ws.send(JSON.stringify({ type: 'hello', device, platform: 'linux', gpuCount: 0, ...(pid ? { pid } : {}) }));
   return ws;
 }
 
@@ -95,4 +95,20 @@ test('preserves missing-name and duplicate-device close codes', async () => {
   await vi.waitFor(() => expect(isDeviceOnline('local')).toBe(true));
   await expectClosed(await hello(port, 'local'), 4002, 'Device already connected');
   expect(isDeviceOnline('local')).toBe(true);
+});
+
+test('the same client process reconnecting before its old socket closed replaces that socket', async () => {
+  const port = await startHub();
+  const stale = await hello(port, 'remote', '127.0.0.1', 4242);
+  await vi.waitFor(() => expect(isDeviceOnline('remote')).toBe(true));
+  let staleClosed = false;
+  stale.once('close', () => { staleClosed = true; });
+
+  const fresh = await hello(port, 'remote', '127.0.0.1', 4242);
+  await vi.waitFor(() => expect(staleClosed).toBe(true));
+
+  expect(isDeviceOnline('remote')).toBe(true);
+  expect(fresh.readyState).toBe(WebSocket.OPEN);
+  await expectClosed(await hello(port, 'remote', '127.0.0.1', 5151), 4002, 'Device already connected');
+  expect(isDeviceOnline('remote')).toBe(true);
 });
