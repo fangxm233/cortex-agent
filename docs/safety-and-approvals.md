@@ -212,11 +212,9 @@ leaves the session marked as running.
 
 ### Team mode
 
-A [team worker](./team.md) that asks a question or submits a plan still shows
-its own card, and the request is also forwarded to its lead, which can answer
-with `worker_answer`. The first answer wins, whether it comes from the lead or
-from you on the worker's card. While the lead holds the request, the worker is
-shown as waiting on its lead rather than on you.
+A [team worker](./team.md) has no interaction tools, so it never raises a card
+or waits on you. It puts a question or a plan in a report to its lead, which
+answers with a message and asks you only when it is unsure what you would want.
 
 ### Timeouts
 

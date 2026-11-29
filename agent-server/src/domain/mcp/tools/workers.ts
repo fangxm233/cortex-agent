@@ -23,7 +23,7 @@ function textResult(text: string, isError = false) {
   return { content: [{ type: 'text' as const, text }], ...(isError ? { isError: true } : {}) };
 }
 
-const NON_BLOCKING = 'Returns immediately; reports and questions arrive as messages. '
+const NON_BLOCKING = 'Returns immediately; reports arrive as messages. '
   + 'After dispatch, end your turn; do not wait or poll.';
 
 const WORKER_MODEL_FIELD_BASES: ModelFieldBases = {
@@ -57,8 +57,8 @@ export function registerWorkerTools(server: McpServer, ctx: CortexToolContext): 
     + 'Use for multiple/splittable tasks or a new task; keep single tasks here. '
     + 'For bounded work whose result you need now, use agent. Provide a self-contained prompt; '
     + 'workers cannot see this conversation. The user can talk to them directly. '
-    + 'Final replies report back except routine updates; questions and approvals route to you '
-    + `(worker_answer). ${NON_BLOCKING}${workerCatalog(ctx)}`,
+    + 'Workers report with report_to_lead, including questions and plans for you to approve; '
+    + `answer with worker_send. ${NON_BLOCKING}${workerCatalog(ctx)}`,
     {
       name: z.string().describe('Unique slug: lowercase letters, digits, hyphens; max 32 characters.'),
       prompt: z.string().describe('Complete, self-contained task for the worker.'),
@@ -93,29 +93,17 @@ export function registerWorkerTools(server: McpServer, ctx: CortexToolContext): 
     { worker: z.string().describe('The worker name.') },
     handler(ctx, 'stop'),
   );
-
-  server.tool(
-    'worker_answer',
-    'Answer a worker question or approve/reject its plan. Ask cortex_ask_user '
-    + 'first if unsure of user intent. The user may also answer; first answer wins.',
-    {
-      request_id: z.string().describe('The request_id from the worker notice.'),
-      answers: z.record(z.string(), z.string()).optional().describe('Exact question text → answer, for a question.'),
-      approved: z.boolean().optional().describe('Approve or reject a plan.'),
-      feedback: z.string().optional().describe('Feedback for the worker, mainly when rejecting a plan.'),
-    },
-    handler(ctx, 'answer'),
-  );
 }
 
-/** The one tool a worker gets: mark its current turn routine so its reply does not wake the lead. */
+/** The one tool a worker gets: report to its lead, which wakes it. */
 export function registerWorkerReportTools(server: McpServer, ctx: CortexToolContext): void {
   server.tool(
-    'mark_routine',
-    'Before your final reply, mark a no-change or duplicate update so it does not wake the lead. '
-    + 'Never use for results, milestones, failures, blockers, or needed action. '
-    + 'Ask for decisions with cortex_ask_user.',
-    {},
-    handler(ctx, 'routine'),
+    'report_to_lead',
+    'Send your lead a report; this wakes it. Your final reply does not, unless the turn ends with '
+    + 'nothing left running or armed to wake you again. Report results, milestones, failures, '
+    + 'blockers, questions and plans needing approval, mid-turn if useful (then keep working). '
+    + 'Never report acknowledgements or "still running". Answers arrive as messages.',
+    { text: z.string().describe('The report: conclusions, output paths, open items or the decision you need. Concise.') },
+    handler(ctx, 'report'),
   );
 }

@@ -131,7 +131,7 @@ Cortex 可以编辑文件、启动进程、管理 GPU 训练，并与多台机�
 
 ### 团队模式 {#team-mode}
 
-[团队 worker](./team.md) 提问或提交计划时，仍会显示自己的卡片，同时请求也会转发给它的 lead，lead 可以用 `worker_answer` 作答。无论答案来自 lead，还是来自你在 worker 卡片上的回应，都以第一个为准。在 lead 持有该请求期间，worker 显示为在等待它的 lead，而不是在等你。
+[团队 worker](./team.md) 没有交互工具，因此不会弹出卡片，也不会等你。它把问题或计划写进给 lead 的汇报，lead 用消息答复，只在拿不准你的意思时才来问你。
 
 ### 超时 {#timeouts}
 

@@ -4,7 +4,7 @@ import type { AttachmentFailure } from './routing/file-handler.js';
 import { getDefaultAgent } from '@domain/agents/index.js';
 import { resolveRunSelection } from '@domain/runs/config-resolver.js';
 import { FALLBACK_ENVIRONMENT, resolveEnvironmentByName } from '@domain/agents/environments/index.js';
-import { composeUserPrompt, userProfileBlock } from '@domain/runs/prompt.js';
+import { composeUserPrompt, userProfileBlock, WORKER_BLOCK_VERSION } from '@domain/runs/prompt.js';
 import { resolveSystemVars } from '@core/prompt-template.js';
 import { shortSessionId } from '@core/short-session-id.js';
 import { sessionEvidenceContext } from '@domain/benchmark/session-evidence.js';
@@ -252,10 +252,12 @@ export async function resolveConversationAllowedPaths(
   }
 }
 
-type TeamSessionFields = Pick<Session, 'sessionId' | 'teamLeadId' | 'workerName'>;
+type TeamSessionFields = Pick<Session, 'sessionId' | 'teamLeadId' | 'workerName' | 'workerBlockFor'>;
 
 interface TeamBlockDeps {
   getSession?: (id: string) => Promise<Pick<Session, 'sessionId' | 'label'> | null>;
+  /** Record that this version of the [Worker] rules is now in the worker's history. */
+  markWorkerBlock?: (sessionId: string, version: string) => Promise<unknown>;
   describeTeam?: (leadSessionId: string) => Promise<WorkerView[]>;
   /** The lead's unread routine updates section, now marked read ('' when none). */
   takeUnread?: (leadSessionId: string) => Promise<string>;
@@ -279,8 +281,9 @@ async function leadTeam(leadId: string, deps: TeamBlockDeps): Promise<{ roster: 
  * The team-mode blocks for this turn. A lead with at least one active worker, or with unread routine
  * updates, gets the [Team] block on every turn (its state changes between turns, and a lead with no
  * workers sees nothing new); the unread updates it carries are read from then on. A worker gets the
- * [Worker] orientation on its first turn only; resume keeps it in history. Best-effort: a failure
- * injects nothing.
+ * [Worker] orientation on its first turn and whenever its history lacks the current rules (an
+ * upgrade changed them, or compaction dropped them); resume keeps it otherwise. Best-effort: a
+ * failure injects nothing.
  */
 export async function resolveConversationTeam(
   session: TeamSessionFields | null,
@@ -291,14 +294,24 @@ export async function resolveConversationTeam(
   try {
     if (!session) return none;
     if (args.teamLead) return { team: await leadTeam(session.sessionId, deps), worker: null };
-    if (!args.isFreshSession || !isTeamWorker(session)) return none;
-    const getSession = deps.getSession ?? ((id: string) => sessionStore.getById(id));
-    const lead = await getSession(session.teamLeadId!);
-    if (!lead) return none;
-    return { team: null, worker: { name: session.workerName ?? shortSessionId(session.sessionId), lead: lead.label ?? shortSessionId(lead.sessionId) } };
+    if (!isTeamWorker(session)) return none;
+    return { team: null, worker: await workerOrientation(session, args, deps) };
   } catch {
     return none;
   }
+}
+
+/** The [Worker] block's fields when this turn owes them, recording the delivery; else null. */
+async function workerOrientation(
+  session: TeamSessionFields, args: { isFreshSession?: boolean }, deps: TeamBlockDeps,
+): Promise<{ name: string; lead: string } | null> {
+  if (!args.isFreshSession && session.workerBlockFor === WORKER_BLOCK_VERSION) return null;
+  const getSession = deps.getSession ?? ((id: string) => sessionStore.getById(id));
+  const lead = await getSession(session.teamLeadId!);
+  if (!lead) return null;
+  const mark = deps.markWorkerBlock ?? ((id: string, version: string) => sessionStore.markWorkerBlockDelivered(id, version));
+  await mark(session.sessionId, WORKER_BLOCK_VERSION);
+  return { name: session.workerName ?? shortSessionId(session.sessionId), lead: lead.label ?? shortSessionId(lead.sessionId) };
 }
 
 /** The user prompt with the ambient blocks this turn owes the session. */
@@ -373,7 +386,7 @@ function conversationShape(opts: ConversationEngineOptions): ConversationShape {
   const { agentConfig } = resolveConversationAgent([session?.agentName ?? null, getDefaultAgent(channel)]);
   const workspace = cleanWorkspaceOf(session);
   const policy = conversationRunPolicy(agentConfig, { channel, clean: workspace !== null });
-  // Team mode: a lead's engine loads the worker tools, a worker's loads `mark_routine`.
+  // Team mode: a lead's engine loads the worker tools, a worker's loads `report_to_lead`.
   const teamLead = isTeamLead(session);
   const teamWorker = isTeamWorker(session);
   const request: RunRequest = {

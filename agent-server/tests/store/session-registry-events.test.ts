@@ -154,6 +154,18 @@ test('allowed paths and their delivery marker survive a replay', async () => {
   assert.equal((await new SessionRegistryRepo(filePath).getById('sess-ap'))?.allowedPathsBlockFor, null);
 });
 
+test('a worker\'s [Worker] rules marker survives a replay and is cleared like the others', async () => {
+  const filePath = nextPath();
+  const repo = new SessionRegistryRepo(filePath);
+  await repo.registerSession(registerOpts('sess-wb'));
+  await repo.markWorkerBlockDelivered('sess-wb', 'v1');
+  await repo.markWorkerBlockDelivered('sess-wb', 'v1');
+  assert.deepEqual(rawLines(filePath).map(line => JSON.parse(line).op), ['put', 'patch'], 'an unchanged marker writes nothing');
+  assert.equal((await new SessionRegistryRepo(filePath).getById('sess-wb'))?.workerBlockFor, 'v1');
+  await repo.clearWorkerBlockDelivery('sess-wb');
+  assert.equal((await new SessionRegistryRepo(filePath).getById('sess-wb'))?.workerBlockFor, null);
+});
+
 test('a session that is not clean is registered without allowed paths', async () => {
   const repo = new SessionRegistryRepo(nextPath());
   await repo.registerSession(registerOpts('sess-plain', { allowedPaths: [{ path: '/srv', write: true }] }));

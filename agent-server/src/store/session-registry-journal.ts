@@ -61,6 +61,9 @@ export interface SessionRecord {
   workerName?: string | null;
   /** What the lead spawned the worker to do: the first line of its spawn prompt, capped. */
   workerBrief?: string | null;
+  /** The version of the `[Worker]` rules already in this worker's backend history. A turn re-sends
+   *  the block when it differs from the current version; compaction clears it, like `boardBlockFor`. */
+  workerBlockFor?: string | null;
   /** Clean mode, fixed at creation: the session runs in its own workspace without Cortex context. */
   clean?: boolean;
   /** A clean session's workspace, the absolute directory its agent runs in. */
@@ -570,6 +573,7 @@ function assertSessionRecord(raw: unknown, expectedId: string): SessionRecord {
     teamLeadId: toOptionalNullableString(row?.teamLeadId),
     workerName: toOptionalNullableString(row?.workerName),
     workerBrief: toOptionalNullableString(row?.workerBrief),
+    workerBlockFor: toOptionalNullableString(row?.workerBlockFor),
     clean: toOptionalBoolean(row?.clean),
     workspaceDir: toOptionalNullableString(row?.workspaceDir),
     allowedPaths: toOptionalAllowedPaths(row?.allowedPaths),
@@ -699,6 +703,7 @@ const PATCH_FIELD_READERS: { [K in SessionPatchUnsetKey]: (value: unknown) => Se
   teamLeadId: toOptionalNullableString,
   workerName: toOptionalNullableString,
   workerBrief: toOptionalNullableString,
+  workerBlockFor: toOptionalNullableString,
   clean: toOptionalBoolean,
   workspaceDir: toOptionalNullableString,
   allowedPaths: toOptionalAllowedPaths,

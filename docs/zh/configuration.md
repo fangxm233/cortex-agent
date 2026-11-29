@@ -552,9 +552,9 @@ Web 工作台可写其中一部分：**设置 → 通知**（`turnNotify`、`aut
 
 ### 配额暂停与报告保留 {#quota-pauses-and-retained-reports}
 
-配置的阈值（例如 `0.8`）暂停对应账号、额度窗口上的**新自动回合**，包括 monitor/waitpoint 唤醒、worker 报告与提问、team 消息、agent 结果、scheduled 输入和自动续跑。
+配置的阈值（例如 `0.8`）暂停对应账号、额度窗口上的**新自动回合**，包括 monitor/waitpoint 唤醒、worker 报告、team 消息、agent 结果、scheduled 输入和自动续跑。
 
-发给运行中会话的消息优先尝试送入该会话自己的 live run，即使配额入口已暂停。人工输入、monitor/waitpoint 报告、team 消息、worker 报告与提问以及 agent 结果都可走此路径。Backend 接受后，消息由 pending/ack ledger 管理，不另开 Cortex 回合，也不为这次投递生成配额暂停提示。没有匹配的 live run 能接收时，才在排队前、队列实际执行时，以及每次 attempt 最终选定账号后检查新开轮资格。Scheduled 输入、quota resume 与冻结恢复批次保留独立开轮语义。
+发给运行中会话的消息优先尝试送入该会话自己的 live run，即使配额入口已暂停。人工输入、monitor/waitpoint 报告、team 消息、worker 报告以及 agent 结果都可走此路径。Backend 接受后，消息由 pending/ack ledger 管理，不另开 Cortex 回合，也不为这次投递生成配额暂停提示。没有匹配的 live run 能接收时，才在排队前、队列实际执行时，以及每次 attempt 最终选定账号后检查新开轮资格。Scheduled 输入、quota resume 与冻结恢复批次保留独立开轮语义。
 
 配额入口在 `$CORTEX_HOME/data/provider-state.json` 中按账号和窗口保留最后有效测量，与采集的新鲜度分开。Stale、刷新失败、缺失窗口或无效数值不会擦掉已知超阈值证据，重启也会保留。只有更新的 live 读数低于当前阈值、已知 reset 到期，或用户明确修改软策略，才能释放对应窗口。较旧或同时间戳冲突的读数不能证明恢复；未知 reset 不使用猜测的短超时。新的阻塞证据立即生效，恢复测量在入口证据持久化成功后才生效。用量页面仍如实显示采集 freshness；没有额度证据的账号不会仅因读取器不可用就被判为耗尽。自动 failover 对每个候选账号采用同一套保留证据。
 

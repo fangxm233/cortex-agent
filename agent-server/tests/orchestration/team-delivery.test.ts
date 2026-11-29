@@ -2,19 +2,12 @@ import { beforeEach, test } from 'vitest';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { EventBus } from '../../src/events/event-bus.js';
-import { MockAdapter } from '../../src/platform/testing.js';
-import { PlanApprovals } from '../../src/orchestration/interactions/plan-approvals.js';
-import { InteractionRecords } from '../../src/orchestration/interactions/interaction-records.js';
-import { registerHookBridgeSubscribers } from '../../src/orchestration/routing/hook-bridge-subscribers.js';
-import { initHookBridge, registerAskQuestion, registerPlanApproval } from '../../src/orchestration/routing/hook-bridge.js';
-import { answerQuestion } from '../../src/orchestration/interactions/answer-question.js';
-import { respondToPlan } from '../../src/orchestration/interactions/plan-response.js';
 import {
-  flushTeamOutbox, installTeamDelivery, notifyLeadOfWorkerRequest, onWorkerTurnCompleted, REPORT_MAX_CHARS,
+  deliverWorkerReport, flushTeamOutbox, installTeamDelivery, onWorkerTurnCompleted, REPORT_MAX_CHARS,
   type TeamDeliveryDeps,
 } from '../../src/orchestration/team-delivery.js';
 import {
-  _resetTeamState, describeTeam, markTurnRoutine, takeRoutineMark, type WorkerView,
+  _resetTeamState, describeTeam, noteTurnReported, takeTurnReported, type WorkerView,
 } from '../../src/orchestration/team-state.js';
 import { formatUnreadDigest, inboxLine, UNREAD_DIGEST_HEADER } from '../../src/orchestration/team-inbox.js';
 import { TeamOutboxRepo } from '../../src/store/team-outbox-repo.js';
@@ -40,8 +33,10 @@ function deps(opts: { enabled?: boolean; lead?: boolean; outbox?: TeamOutboxRepo
   /** When true, delivery is refused the way the runner refuses under a rebuild hold. */
   const hold = { on: false };
   const progress: Array<{ lead: string; text: string; worker: { name: string; sessionId: string }; ts: string }> = [];
-  /** Whether a backgrounded agent outlives the worker's turn; what the report's status line was given. */
+  /** Whether a backgrounded agent outlives the worker's turn; what each `describe` was given. */
   const background = { on: false, described: [] as Array<boolean | undefined> };
+  /** Whether an open waitpoint or monitor will wake the worker again. */
+  const external = { on: false };
   const inbox = new TeamInboxRepo(path.join(process.env.CORTEX_HOME!, 'data', `team-inbox-${++outboxSeq}.json`));
   let retries = 0;
   const d: TeamDeliveryDeps = {
@@ -56,7 +51,8 @@ function deps(opts: { enabled?: boolean; lead?: boolean; outbox?: TeamOutboxRepo
     },
     describe: async (_worker, running) => {
       background.described.push(running);
-      return view(running ? { status: 'running' } : {});
+      if (running) return view({ status: 'running' });
+      return view(external.on ? { status: 'external', waitpoints: 1 } : {});
     },
     now: () => 1_000,
     track: (delta) => {
@@ -65,13 +61,12 @@ function deps(opts: { enabled?: boolean; lead?: boolean; outbox?: TeamOutboxRepo
     },
     outbox: opts.outbox ?? new TeamOutboxRepo(path.join(process.env.CORTEX_HOME!, 'data', `team-outbox-${++outboxSeq}.json`)),
     scheduleRetry: () => { retries += 1; },
-    takeRoutineMark: (id, executionId) => takeRoutineMark(id, executionId),
+    takeTurnReported: (id, executionId) => takeTurnReported(id, executionId),
     backgroundWork: () => background.on,
     inbox,
-    rebuildHeld: () => hold.on,
     recordProgress: async (lead, row) => { progress.push({ lead: lead.sessionId, ...row }); },
   };
-  return { d, delivered, sessions, busy, hold, progress, background, inbox, retries: () => retries };
+  return { d, delivered, sessions, busy, hold, progress, background, external, inbox, retries: () => retries };
 }
 
 beforeEach(() => { _resetTeamState(); });
@@ -80,7 +75,7 @@ const completed = (extra: Record<string, unknown> = {}) => ({
   sessionId: 'worker', status: 'completed' as const, finalOutput: 'Done. Output in out/report.md', trigger: 'team-lead', ...extra,
 });
 
-test('a lead-started worker turn is reported to the lead with a status line and the final reply', async () => {
+test('a turn that leaves the worker settled reports its final reply, with a status line', async () => {
   const { d, delivered } = deps();
   await onWorkerTurnCompleted(completed(), d);
   assert.equal(delivered.length, 1);
@@ -89,7 +84,7 @@ test('a lead-started worker turn is reported to the lead with a status line and 
   assert.equal(delivered[0].text, '[Worker alpha · completed]\nstatus idle\n\nDone. Output in out/report.md');
 });
 
-test('turns started by anything but the human are reported, including failures and stops', async () => {
+test('settled turns started by anything but the human are reported, as are failures and stops', async () => {
   for (const [trigger, status] of [['agent-result', 'completed'], ['external-signal', 'failed'], ['ask-user-answer', 'stopped']] as const) {
     const { d, delivered } = deps();
     await onWorkerTurnCompleted(completed({ trigger, status, finalOutput: status === 'stopped' ? '' : 'x' }), d);
@@ -146,39 +141,40 @@ test('installTeamDelivery reports from the session.turn.completed event', async 
 
 // ── routine updates and the lead inbox ─────────────────────────────────────
 
-/** A worker turn of run `exec-1` that the worker marked routine. */
-const routineTurn = (extra: Record<string, unknown> = {}) => {
-  markTurnRoutine('worker', 'exec-1');
+/** A worker turn of run `exec-1` whose final reply is routine: something armed will wake it again. */
+function routineTurn(h: ReturnType<typeof deps>, extra: Record<string, unknown> = {}) {
+  h.external.on = true;
   return completed({ executionId: 'exec-1', ...extra });
-};
+}
 
-test('every unmarked reply is a report delivered at once, whatever the worker still has running', async () => {
-  const { d, delivered, progress, background } = deps();
-  background.on = true;
-  await onWorkerTurnCompleted(completed({ finalOutput: 'Step 1 done; the download keeps running.' }), d);
-  await onWorkerTurnCompleted(completed({ finalOutput: 'Step 2 done.', trigger: 'external-signal' }), d);
-  assert.equal(delivered.length, 2, 'no gating, no coalescing');
-  assert.match(delivered[0].text, /^\[Worker alpha · completed\]\nstatus running\n\nStep 1 done/);
-  assert.deepEqual(background.described, [true, true], 'a backgrounded agent keeps it running past the turn');
-  assert.deepEqual(progress, []);
+test('a final reply while something will wake the worker again is routine, not a wake', async () => {
+  const h = deps();
+  h.background.on = true;
+  await onWorkerTurnCompleted(completed({ finalOutput: 'Step 1 done; the download keeps running.' }), h.d);
+  h.background.on = false;
+  h.external.on = true;
+  await onWorkerTurnCompleted(completed({ finalOutput: 'Step 2 started.', trigger: 'external-signal' }), h.d);
+  assert.equal(h.delivered.length, 0);
+  assert.deepEqual(h.progress.map(p => p.text), ['Step 1 done; the download keeps running.', 'Step 2 started.']);
+  assert.deepEqual(h.background.described, [true, false], 'a backgrounded agent keeps it running past the turn');
 });
 
 test('the status line of a report does not count the ending turn itself as running', async () => {
   const { d, delivered, background } = deps();
   await onWorkerTurnCompleted(completed(), d);
-  assert.deepEqual(background.described, [false]);
+  assert.deepEqual(background.described, [false, false]);
   assert.match(delivered[0].text, /\nstatus idle\n/);
 });
 
 test('a routine turn is a progress row and an unread inbox item, and wakes nobody', async () => {
-  const { d, delivered, progress, inbox } = deps();
-  await onWorkerTurnCompleted(routineTurn({ finalOutput: '\nDownload at 40%, nothing new.\nDetails: 12 GB of 30.' }), d);
-  assert.equal(delivered.length, 0);
-  assert.deepEqual(progress, [{
+  const h = deps();
+  await onWorkerTurnCompleted(routineTurn(h, { finalOutput: '\nDownload at 40%, nothing new.\nDetails: 12 GB of 30.' }), h.d);
+  assert.equal(h.delivered.length, 0);
+  assert.deepEqual(h.progress, [{
     lead: 'lead', text: 'Download at 40%, nothing new.\nDetails: 12 GB of 30.', worker: { name: 'alpha', sessionId: 'worker' },
     ts: new Date(1_000).toISOString(),
   }]);
-  assert.deepEqual(await inbox.take('lead'), [{
+  assert.deepEqual(await h.inbox.take('lead'), [{
     workerId: 'worker', name: 'alpha', items: [{ at: 1_000, text: 'Download at 40%, nothing new.' }], dropped: 0,
   }]);
   const team = await describeTeam('lead', {
@@ -188,39 +184,47 @@ test('a routine turn is a progress row and an unread inbox item, and wakes nobod
   assert.match(team[0].lastReport!.text, /Download at 40%, nothing new\./, 'worker_list still shows the latest reply');
 });
 
-test('a routine mark covers only the run it was made in, and is consumed by its turn', async () => {
-  const { d, delivered } = deps();
-  markTurnRoutine('worker', 'exec-old');
-  await onWorkerTurnCompleted(completed({ executionId: 'exec-new' }), d);
-  assert.equal(delivered.length, 1, 'a mark left by another run does not hide this report');
-  await onWorkerTurnCompleted(completed({ executionId: 'exec-new' }), d);
-  assert.equal(delivered.length, 2, 'the stale mark was consumed');
-  markTurnRoutine('worker', null);
-  await onWorkerTurnCompleted(completed({ executionId: 'exec-x' }), d);
-  assert.equal(delivered.length, 2, 'a mark made with no registered run applies to the next turn');
+test('after a report the turn\'s final reply stays with the worker, even when it leaves it settled', async () => {
+  const { d, delivered, progress } = deps();
+  noteTurnReported('worker', 'exec-1');
+  await onWorkerTurnCompleted(completed({ executionId: 'exec-1', finalOutput: 'Reported above.' }), d);
+  assert.equal(delivered.length, 0);
+  assert.deepEqual(progress, []);
 });
 
-test('a failed or stopped turn reports even when marked routine', async () => {
+test('a report note covers only the run it was made in, and is consumed by its turn', async () => {
+  const { d, delivered } = deps();
+  noteTurnReported('worker', 'exec-old');
+  await onWorkerTurnCompleted(completed({ executionId: 'exec-new' }), d);
+  assert.equal(delivered.length, 1, 'a note left by another run does not hide this reply');
+  assert.equal(takeTurnReported('worker', 'exec-old'), false, 'the stale note was consumed');
+});
+
+test('a failed or stopped turn reports even after a report', async () => {
   for (const status of ['failed', 'stopped'] as const) {
     const { d, delivered, progress } = deps();
-    await onWorkerTurnCompleted(routineTurn({ status, finalOutput: 'x' }), d);
+    noteTurnReported('worker', 'exec-1');
+    await onWorkerTurnCompleted(completed({ executionId: 'exec-1', status, finalOutput: 'x' }), d);
     assert.equal(delivered.length, 1, status);
     assert.deepEqual(progress, []);
   }
 });
 
-test('a routine mark in a turn the user typed is consumed and nothing is reported', async () => {
+test('a report note in a turn the user typed is consumed and the reply is not passed on', async () => {
   const { d, delivered, progress } = deps();
-  await onWorkerTurnCompleted(routineTurn({ trigger: 'web-user' }), d);
+  noteTurnReported('worker', 'exec-1');
+  await onWorkerTurnCompleted(completed({ executionId: 'exec-1', trigger: 'web-user' }), d);
   assert.equal(delivered.length, 0);
   assert.deepEqual(progress, []);
-  assert.equal(takeRoutineMark('worker', 'exec-1'), false);
+  assert.equal(takeTurnReported('worker', 'exec-1'), false);
 });
 
 test('the next report carries the unread routine updates as its last section, then they are read', async () => {
-  const { d, delivered, inbox } = deps();
-  await onWorkerTurnCompleted(routineTurn({ finalOutput: 'Download at 40%' }), d);
-  await onWorkerTurnCompleted(routineTurn({ finalOutput: 'Download at 80%' }), d);
+  const h = deps();
+  const { d, delivered, inbox } = h;
+  await onWorkerTurnCompleted(routineTurn(h, { finalOutput: 'Download at 40%' }), d);
+  await onWorkerTurnCompleted(routineTurn(h, { finalOutput: 'Download at 80%' }), d);
+  h.external.on = false;
   await onWorkerTurnCompleted(completed({ finalOutput: 'Download finished: data/set.tar' }), d);
   assert.equal(delivered.length, 1);
   const [report, digest] = delivered[0].text.split(`\n\n${UNREAD_DIGEST_HEADER}\n`);
@@ -231,21 +235,40 @@ test('the next report carries the unread routine updates as its last section, th
   assert.ok(!delivered[1].text.includes(UNREAD_DIGEST_HEADER), 'nothing unread, no section');
 });
 
-test('a forwarded question carries the unread updates too', async () => {
-  const { d, delivered } = deps();
-  await onWorkerTurnCompleted(routineTurn({ finalOutput: 'Still training, epoch 3' }), d);
-  await notifyLeadOfWorkerRequest({ requestId: 'req-1', sessionId: 'worker', kind: 'ask-user', blocking: true, questions: [{ question: 'Which split?' }] }, d);
-  assert.equal(delivered[0].origin, 'worker-question');
-  assert.match(delivered[0].text, new RegExp(`Q1: Which split\\?[\\s\\S]*\\n\\n\\${UNREAD_DIGEST_HEADER}\\nalpha:\\n- .* Still training, epoch 3$`));
+test('a report_to_lead report is delivered at once with the unread updates', async () => {
+  const h = deps();
+  await onWorkerTurnCompleted(routineTurn(h, { finalOutput: 'Still training, epoch 3' }), h.d);
+  assert.equal(await deliverWorkerReport('worker', 'Epoch 5 eval: 0.81, checkpoint at ckpt/5', h.d), 'delivered');
+  assert.equal(h.delivered[0].origin, 'worker-result');
+  assert.match(h.delivered[0].deliveryId!, /^worker-result:worker:report:/);
+  assert.match(h.delivered[0].text, new RegExp(`^\\[Worker alpha · report\\]\\nstatus .*\\n\\nEpoch 5 eval: 0\\.81, checkpoint at ckpt/5\\n\\n\\${UNREAD_DIGEST_HEADER}\\nalpha:\\n- .* Still training, epoch 3$`));
+  assert.equal(await deliverWorkerReport('worker', 'second', h.d), 'delivered');
+  assert.notEqual(h.delivered[1].deliveryId, h.delivered[0].deliveryId, 'each report has its own identity');
+  const team = await describeTeam('lead', {
+    isRunning: () => false, isQueued: () => false, pendingInteractions: () => [], openWaitpoints: async () => 0, monitors: async () => 0,
+    history: async () => null, now: () => 0,
+  }, async () => [WORKER as any]);
+  assert.deepEqual(team[0].lastReport, { status: 'report', text: 'second', at: 1_000 });
+});
+
+test('a report_to_lead report goes nowhere without a lead or with team mode off', async () => {
+  for (const opts of [{ enabled: false }, { lead: false }]) {
+    const { d, delivered } = deps(opts);
+    assert.equal(await deliverWorkerReport('worker', 'x', d), 'no-lead');
+    assert.equal(delivered.length, 0);
+  }
 });
 
 test('updates taken for a report a restart refused are unread again', async () => {
-  const { d, delivered, hold, inbox } = deps();
-  await onWorkerTurnCompleted(routineTurn({ finalOutput: 'Routine check ok' }), d);
+  const h = deps();
+  const { d, delivered, hold, inbox } = h;
+  await onWorkerTurnCompleted(routineTurn(h, { finalOutput: 'Routine check ok' }), d);
+  h.external.on = false;
   hold.on = true;
   await onWorkerTurnCompleted(completed({ finalOutput: 'Report' }), d);
-  await notifyLeadOfWorkerRequest({ requestId: 'req-2', sessionId: 'worker', kind: 'ask-user', blocking: true, questions: [] }, d);
+  assert.equal(await deliverWorkerReport('worker', 'Tool report', d), 'kept');
   assert.equal(delivered.length, 0);
+  assert.equal((await d.outbox.list()).length, 2, 'both kept for after the restart');
   const unread = await inbox.take('lead');
   assert.deepEqual(unread.map(w => w.items.map(i => i.text)), [['Routine check ok']]);
 });
@@ -369,7 +392,7 @@ test('kept reports whose lead is gone, or that meet team mode off, are dropped',
   assert.deepEqual(await off.d.outbox.list(), []);
 });
 
-test('worker execution and request identities survive retry without timestamp-only keys', async () => {
+test('worker execution identities survive retry without timestamp-only keys', async () => {
   const file = path.join(process.env.CORTEX_HOME!, 'data', 'team-outbox-source-id.json');
   const before = deps({ outbox: new TeamOutboxRepo(file) });
   const attempts: Array<string | undefined> = [];
@@ -383,13 +406,13 @@ test('worker execution and request identities survive retry without timestamp-on
   assert.equal(await flushTeamOutbox(after.d), 1);
   assert.ok(attempts[0]?.includes('exec-durable'));
   assert.equal(after.delivered[0].deliveryId, attempts[0]);
-  await notifyLeadOfWorkerRequest({ requestId: 'req-durable', sessionId: 'worker', kind: 'ask-user', blocking: true }, after.d);
-  assert.ok(after.delivered[1].deliveryId?.includes('req-durable'));
 });
 
 test('a failing report handoff restores unread updates and retains its outbox until retry', async () => {
-  const { d, delivered, inbox, retries } = deps();
-  await onWorkerTurnCompleted(routineTurn({ finalOutput: 'Routine retained' }), d);
+  const h = deps();
+  const { d, delivered, inbox, retries } = h;
+  await onWorkerTurnCompleted(routineTurn(h, { finalOutput: 'Routine retained' }), d);
+  h.external.on = false;
   const deliver = d.deliver;
   d.deliver = async () => { throw new Error('no adapter'); };
   await assert.rejects(onWorkerTurnCompleted(completed({ executionId: 'exec-fail' }), d), /no adapter/);
@@ -417,103 +440,19 @@ test('a report remains in the outbox while gateway durable handoff awaits', asyn
   assert.deepEqual(await d.outbox.list(), []);
 });
 
-test('question refusal is not success and failed handoff restores its digest', async () => {
-  const { d, inbox, hold } = deps();
-  const request = { requestId: 'req-refused', sessionId: 'worker', kind: 'ask-user' as const, blocking: true };
-  hold.on = true;
-  assert.equal(await notifyLeadOfWorkerRequest(request, d), false);
-  hold.on = false;
-  await onWorkerTurnCompleted(routineTurn({ finalOutput: 'Unread on failure' }), d);
-  d.deliver = async () => { throw new Error('persist failed'); };
-  assert.equal(await notifyLeadOfWorkerRequest(request, d), false);
-  assert.equal((await inbox.take('lead'))[0].items[0].text, 'Unread on failure');
+test('a report_to_lead report whose handoff fails is kept for the retry and restores its digest', async () => {
+  const h = deps();
+  await onWorkerTurnCompleted(routineTurn(h, { finalOutput: 'Unread on failure' }), h.d);
+  h.d.deliver = async () => { throw new Error('persist failed'); };
+  assert.equal(await deliverWorkerReport('worker', 'Result', h.d), 'kept');
+  assert.equal((await h.d.outbox.list()).length, 1);
+  assert.equal(h.retries(), 1);
+  assert.equal((await h.inbox.take('lead'))[0].items[0].text, 'Unread on failure');
+  assert.equal(h.busy.count, 0);
 });
 
 test('with team mode off the subscriber takes no busy bracket', async () => {
   const { d, busy } = deps({ enabled: false });
   await onWorkerTurnCompleted(completed(), d);
   assert.deepEqual(busy, { count: 0, idleAt: [] });
-});
-
-// ── interaction routing ─────────────────────────────────────────────────────
-
-function routing(opts: { enabled?: boolean } = {}) {
-  const bus = new EventBus();
-  initHookBridge(bus);
-  const planApprovals = new PlanApprovals(bus);
-  const interactions = new InteractionRecords();
-  const resolvedVia: string[] = [];
-  interactions.init({
-    history: {
-      appendInteractionCreated: async () => {},
-      appendInteractionResolved: async (_s: string, a: any) => { resolvedVia.push(a.resolvedVia); },
-    } as any,
-    bus,
-  });
-  const { d, delivered } = deps(opts);
-  registerHookBridgeSubscribers(bus, new MockAdapter() as any, planApprovals, interactions, () => {},
-    (request) => notifyLeadOfWorkerRequest(request, d));
-  return { bus, planApprovals, interactions, delivered, resolvedVia };
-}
-
-const flush = () => new Promise((r) => setTimeout(r, 20));
-const QUESTIONS = [{ question: 'Which DB?', header: 'DB', options: [{ label: 'pg' }, { label: 'sqlite' }], multiSelect: false }];
-
-test('a worker question creates its own card and a lead notice; the lead answer resolves it', async () => {
-  const r = routing();
-  const answered = registerAskQuestion('req-q', 'web:worker', 'worker', QUESTIONS);
-  await flush();
-  assert.equal(r.interactions.isPending('req-q'), true, 'the worker card exists');
-  assert.equal(r.delivered.length, 1);
-  assert.equal(r.delivered[0].origin, 'worker-question');
-  assert.equal(r.delivered[0].channel, 'web:lead');
-  assert.match(r.delivered[0].text, /^\[Worker alpha · question · request_id=req-q · blocking\]/);
-  assert.match(r.delivered[0].text, /Q1: Which DB\?\n {3}Options: pg \| sqlite/);
-  assert.match(r.delivered[0].text, /worker_answer\(request_id="req-q"/);
-
-  const outcome = answerQuestion('req-q', { 'Which DB?': 'pg' }, 'agent', {
-    interactionRecords: r.interactions,
-    getGroup: (await import('../../src/orchestration/interactions/ask-user-question.js')).getGroupByHookRequestId,
-    tryResolveHook: (await import('../../src/orchestration/interactions/ask-user-question.js')).tryResolveHook,
-    resolveRequest: (await import('../../src/orchestration/routing/hook-bridge.js')).resolveRequest,
-  });
-  assert.equal(outcome, 'resolved');
-  assert.deepEqual((await answered).answers, { 'Which DB?': 'pg' });
-  await flush();
-  assert.deepEqual(r.resolvedVia, ['agent']);
-});
-
-test('when the human answers on the worker card first, the lead gets already-resolved', async () => {
-  const r = routing();
-  const ask = await import('../../src/orchestration/interactions/ask-user-question.js');
-  const hb = await import('../../src/orchestration/routing/hook-bridge.js');
-  const answerDeps = { interactionRecords: r.interactions, getGroup: ask.getGroupByHookRequestId, tryResolveHook: ask.tryResolveHook, resolveRequest: hb.resolveRequest };
-  void registerAskQuestion('req-race', 'web:worker', 'worker', QUESTIONS);
-  await flush();
-  assert.equal(answerQuestion('req-race', { 'Which DB?': 'sqlite' }, 'web', answerDeps), 'resolved');
-  await flush();
-  assert.equal(answerQuestion('req-race', { 'Which DB?': 'pg' }, 'agent', answerDeps), 'already-resolved');
-});
-
-test('a worker plan reaches the lead, which can approve or reject it', async () => {
-  const r = routing();
-  const approval = registerPlanApproval('req-plan', 'web:worker', 'worker', '# Plan\n1. step', { plan_file_path: '/p/plan.md' });
-  await flush();
-  assert.match(r.delivered[0].text, /^\[Worker alpha · plan approval · request_id=req-plan · blocking\]/);
-  assert.match(r.delivered[0].text, /Plan file: \/p\/plan\.md\n# Plan\n1\. step/);
-  assert.equal(respondToPlan({ planApprovals: r.planApprovals, interactionRecords: r.interactions }, 'req-plan', true, '', 'agent'), 'resolved');
-  assert.equal((await approval).approved, true, 'the blocked submit sees the approval');
-
-  const rejected = registerPlanApproval('req-plan-2', 'web:worker', 'worker', 'plan', {});
-  await flush();
-  assert.equal(respondToPlan({ planApprovals: r.planApprovals, interactionRecords: r.interactions }, 'req-plan-2', false, 'smaller', 'agent'), 'resolved');
-  assert.deepEqual(await rejected, { approved: false, reason: 'smaller' });
-});
-
-test('with team mode off a worker request stays on the worker card only', async () => {
-  const r = routing({ enabled: false });
-  void registerAskQuestion('req-off', 'web:worker', 'worker', QUESTIONS);
-  await flush();
-  assert.equal(r.interactions.isPending('req-off'), true);
-  assert.equal(r.delivered.length, 0);
 });

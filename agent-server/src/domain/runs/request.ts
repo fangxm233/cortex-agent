@@ -52,7 +52,7 @@ export interface RunRequest {
     quotaPurpose?: 'human' | 'automatic';
     /** The session may lead a team (team mode): its engine also loads the worker tools. */
     teamLead?: boolean;
-    /** The session is a team worker: its engine also loads `mark_routine`. */
+    /** The session is a team worker: its engine loads `report_to_lead` and not the interaction tools. */
     teamWorker?: boolean;
   };
   policy: {

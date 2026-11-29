@@ -127,22 +127,28 @@ export function buildTeamBlock(roster: readonly string[], unread?: string): stri
   const block = `[Team] You lead these workers (persistent sessions you manage with the worker_* tools):
 ${roster.length > 0 ? roster.join('\n') : '- (no active workers)'}
 Rules:
-1. After dispatching work, end your turn. Worker reports and questions wake you as they arrive. Updates a worker marks routine do not wake you; they appear under [Unread routine updates] on your next turn. Never poll or wait.
+1. After dispatching work, end your turn. Worker reports wake you as they arrive; a worker's other replies do not, and appear under [Unread routine updates] on your next turn. Never poll or wait.
 2. Continue a worker with worker_send when the topic and code area are the same and its context is still relevant; otherwise write a self-contained handoff and spawn a fresh one.
-3. Answer workers' questions and approve their plans yourself with worker_answer; ask the user with cortex_ask_user only when you are unsure what they would want.
+3. Workers bring questions and plans needing approval in their reports: answer or approve them yourself with worker_send; ask the user with cortex_ask_user only when you are unsure what they would want.
 4. Do not run repeated review loops on a worker's output.`;
   return unread ? `${block}\n\n${unread}` : block;
 }
 
-/** A worker's first-turn orientation. */
+/** Names the [Worker] rules below; a worker whose history holds another version is sent them again. */
+export const WORKER_BLOCK_VERSION = 'report-to-lead';
+
+/** A worker's orientation: its first turn, and again whenever its history lacks these rules. */
 export function buildWorkerBlock(worker: { name: string; lead: string }): string {
   return `[Worker] You are worker "${worker.name}" of the lead session "${worker.lead}". `
-    + 'Each final reply is delivered to the lead and wakes it. If a turn has nothing new for the lead '
-    + '(a stale or duplicate signal, a routine check, work still running with no change), call '
-    + 'mark_routine before your final reply: the reply is then recorded for the lead without waking '
-    + 'it. Ask for decisions with cortex_ask_user; they are handled by the lead, as are your plan '
-    + 'approvals. The user may also open this session and talk to you directly. Keep final replies '
-    + 'concise: conclusions, output paths, and open items. You cannot create workers yourself.';
+    + 'Reach the lead with report_to_lead: the report is delivered at once and wakes the lead, and you '
+    + 'may call it mid-turn and keep working. Your final reply stays in your own chat; the lead sees it '
+    + 'only as an unread routine update, or as a report when the turn ends with nothing running and no '
+    + 'waitpoint or monitor left to wake you. Report results, milestones, failures, blockers, questions '
+    + 'and plans needing approval; skip acknowledgements and "still running". You have no ask-user or '
+    + 'plan-approval tool: put the question or plan in a report and end your turn; the lead answers '
+    + 'with a message. The user may also open this session and talk to you directly; report anything '
+    + 'from that the lead needs to know. Keep reports concise: conclusions, output paths, open items. '
+    + 'You cannot create workers yourself.';
 }
 
 /** Names the board and the editing etiquette; the component classes live in the board skill. */

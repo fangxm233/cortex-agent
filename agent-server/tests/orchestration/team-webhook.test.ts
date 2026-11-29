@@ -6,7 +6,7 @@ import { modelsRepo } from '../../src/store/models-repo.js';
 import { resetSettingsForTests } from '../../src/core/settings.js';
 import { handleTeamWebhook, type TeamWebhookDeps } from '../../src/orchestration/team-webhook.js';
 import {
-  _resetTeamState, clearDispatch, describeTeam, noteWorkerRequest, workerNameForRequest, type WorkerViewDeps,
+  _resetTeamState, clearDispatch, describeTeam, type WorkerViewDeps,
 } from '../../src/orchestration/team-state.js';
 import { MAX_RUNNING_WORKERS } from '../../src/domain/sessions/team.js';
 import type {
@@ -46,13 +46,12 @@ interface World {
   pending: Map<string, { id: string }[]>;
   waitpoints: Map<string, number>;
   monitors: Map<string, number>;
-  routine: string[];
+  /** Reports workers sent with `report_to_lead`, as delivered to the report dep. */
+  reports: Array<{ id: string; text: string }>;
   /** boardJoined calls, as `<boardId>:<sessionId>`. */
   joined: string[];
   delivered: Array<{ channel: string; text: string; origin: string }>;
   cancelled: string[];
-  answered: any[];
-  records: Map<string, any>;
   /** What each channel runs; the lead's is seeded, a worker's is what spawn applied. */
   selections: Map<string, EngineSelection>;
   applied: ApplySelectionRequest[];
@@ -72,12 +71,10 @@ function world(): World {
     pending: new Map<string, { id: string }[]>(),
     waitpoints: new Map<string, number>(),
     monitors: new Map<string, number>(),
-    routine: [] as string[],
+    reports: [] as World['reports'],
     joined: [] as string[],
     delivered: [] as World['delivered'],
     cancelled: [] as string[],
-    answered: [] as any[],
-    records: new Map<string, any>(),
     selections: new Map<string, EngineSelection>([['web:lead', {
       backend: 'claude', model: 'claude-opus-5', provider: null,
       thinking: 'high', connection: 'subscription',
@@ -139,18 +136,14 @@ function world(): World {
       w.selections.set(request.channel, selection);
       return { ok: true, backendChanged: false, ...selection };
     },
-    interactions: { get: (id: string) => w.records.get(id) ?? null },
-    answerQuestion: (id, answers) => { w.answered.push({ id, answers }); return 'resolved'; },
-    questionTexts: (id) => (id === 'ask-2' ? ['Which?', 'Why?'] : null),
-    respondPlan: (id, approved, feedback) => { w.answered.push({ id, approved, feedback }); return 'already-resolved'; },
     // Dispatches mark a worker running for a while; the clock is pinned past that window here so the
     // tests below decide "running" explicitly.
     describeTeam: (id) => describeTeam(id, { ...viewDeps, now: () => Number.MAX_SAFE_INTEGER }, listWorkers),
     held: () => w.held,
-    markRoutine: (id: string) => {
-      if (!w.running.has(id)) return false;
-      w.routine.push(id);
-      return true;
+    report: async (id: string, text: string) => {
+      if (!w.running.has(id)) return 'no-turn';
+      w.reports.push({ id, text });
+      return w.held ? 'kept' : 'delivered';
     },
     now: () => 1000,
   };
@@ -340,40 +333,11 @@ test('a worker whose only wake source is a monitor is waiting on external, not i
   assert.match(((await call(w, { action: 'list', worker: 'alpha' })).data as any).text, /^Status: waiting on external \(2 waitpoints, 1 monitor\)$/m);
 });
 
-test('a forwarded request names its worker; an unknown one falls back to the interaction session', async () => {
+test('the retired answer action is unknown', async () => {
   const w = world();
-  await call(w, { action: 'spawn', name: 'alpha', prompt: 'p' });
-  await call(w, { action: 'list' });
-  noteWorkerRequest('req-a', 'beta');
-  assert.equal(workerNameForRequest('req-a', () => null), 'beta');
-  assert.equal(workerNameForRequest('req-b', (id) => (id === 'req-b' ? 'w1' : null)), 'alpha');
-  assert.equal(workerNameForRequest('req-c', () => null), null);
-});
-
-test('answer only resolves requests raised by this lead’s own workers, by kind', async () => {
-  const w = world();
-  await call(w, { action: 'spawn', name: 'alpha', prompt: 'p' });
-  w.records.set('ask-1', { id: 'ask-1', sessionId: 'w1', kind: 'ask-user', status: 'pending' });
-  w.records.set('plan-1', { id: 'plan-1', sessionId: 'w1', kind: 'plan-approval', status: 'pending' });
-  w.records.set('foreign', { id: 'foreign', sessionId: 'other', kind: 'ask-user', status: 'pending' });
-
-  const asked = await call(w, { action: 'answer', request_id: 'ask-1', answers: { 'Which?': 'A' } });
-  assert.equal((asked.data as any).outcome, 'resolved');
-  assert.deepEqual(w.answered[0], { id: 'ask-1', answers: { 'Which?': 'A' } });
-
-  const planned = await call(w, { action: 'answer', request_id: 'plan-1', approved: false, feedback: 'smaller' });
-  assert.equal((planned.data as any).outcome, 'already-resolved');
-  assert.deepEqual(w.answered[1], { id: 'plan-1', approved: false, feedback: 'smaller' });
-
-  assert.match((await call(w, { action: 'answer', request_id: 'foreign', answers: {} })).error!, /does not belong/);
-  assert.equal(((await call(w, { action: 'answer', request_id: 'gone' })).data as any).outcome, 'not-found');
-  assert.match((await call(w, { action: 'answer', request_id: 'plan-1' })).error!, /approved/);
-  assert.match((await call(w, { action: 'answer', request_id: 'ask-1' })).error!, /answers required/);
-
-  w.records.set('ask-2', { id: 'ask-2', sessionId: 'w1', kind: 'ask-user', status: 'pending' });
-  const partial = await call(w, { action: 'answer', request_id: 'ask-2', answers: { 'which?': 'A' } });
-  assert.match(partial.error!, /exact question text; unanswered: "Which\?", "Why\?"/);
-  assert.equal(w.answered.length, 2, 'an incomplete answer resolves nothing');
+  const reply = await call(w, { action: 'answer', request_id: 'ask-1', answers: { 'Which?': 'A' } });
+  assert.equal(reply.success, false);
+  assert.match(reply.error!, /unknown action: answer/);
 });
 
 test('spawn with a model on the lead backend replaces only the fields it names', async () => {
@@ -492,27 +456,32 @@ test('spawn and send say so while the server is about to restart, creating and d
   assert.equal(w.delivered.length, 1);
 });
 
-test('mark_routine outside a live turn marks nothing, so no later report is hidden', async () => {
+test('report_to_lead outside a live turn reports nothing, so no later reply is hidden', async () => {
   const w = world();
   await call(w, { action: 'spawn', name: 'alpha', prompt: 'p' });
-  const idle = await handleTeamWebhook({ action: 'routine', sessionId: 'w1' }, w.deps);
+  const idle = await handleTeamWebhook({ action: 'report', sessionId: 'w1', text: 'done' }, w.deps);
   assert.equal(idle.success, false);
   assert.match(idle.error!, /no turn in progress/);
-  assert.deepEqual(w.routine, []);
+  assert.deepEqual(w.reports, []);
 });
 
-test('mark_routine is the one action a worker may call, and only a worker', async () => {
+test('report_to_lead is the one action a worker may call, and only a worker, with text', async () => {
   const w = world();
   await call(w, { action: 'spawn', name: 'alpha', prompt: 'p' });
   w.running.add('w1');
-  const marked = await handleTeamWebhook({ action: 'routine', sessionId: 'w1' }, w.deps);
-  assert.equal(marked.success, true);
-  assert.match((marked.data as any).text, /does not wake it/);
-  assert.deepEqual(w.routine, ['w1']);
-  const byLead = await call(w, { action: 'routine' });
+  const sent = await handleTeamWebhook({ action: 'report', sessionId: 'w1', text: '  Result: 0.81  ' }, w.deps);
+  assert.equal(sent.success, true);
+  assert.equal((sent.data as any).outcome, 'delivered');
+  assert.match((sent.data as any).text, /^Delivered to the lead/);
+  assert.deepEqual(w.reports, [{ id: 'w1', text: 'Result: 0.81' }]);
+  w.held = true;
+  assert.match(((await handleTeamWebhook({ action: 'report', sessionId: 'w1', text: 'x' }, w.deps)).data as any).text,
+    /kept and reaches the lead/);
+  assert.match((await handleTeamWebhook({ action: 'report', sessionId: 'w1', text: ' ' }, w.deps)).error!, /text required/);
+  const byLead = await call(w, { action: 'report', text: 'x' });
   assert.equal(byLead.success, false);
   assert.match(byLead.error!, /only available to a team worker/);
   assert.equal((await handleTeamWebhook({ action: 'spawn', sessionId: 'w1', name: 'x', prompt: 'p' }, w.deps)).success, false,
     'a worker cannot use the lead tools');
-  assert.deepEqual(w.routine, ['w1']);
+  assert.equal(w.reports.length, 2);
 });

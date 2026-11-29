@@ -19,7 +19,6 @@ import {
 } from './session-events.js';
 import { subagentPayloadFields, subagentRowRef } from './subagent-rows.js';
 import { writeToolImages } from '@store/tool-image-files.js';
-import { workerNameForRequest } from './team-state.js';
 import { eagerSnapshotInlineMedia } from './inline-media-eager.js';
 
 const log = createLogger('transcript-sink');
@@ -94,8 +93,6 @@ export interface TranscriptSinkDeps extends ToolImageDeps {
   publishDebugUpdated: typeof publishSessionDebugUpdated;
   persistContextUsage: typeof persistSessionContextUsage;
   snapshotMedia: (message: { sessionId: string; ts: string; text: string }) => void;
-  /** The worker that raised a request a lead's `worker_answer` names, when known. */
-  workerForRequest: (requestId: string) => string | null;
 }
 
 const DEFAULT_DEPS: TranscriptSinkDeps = {
@@ -115,7 +112,6 @@ const DEFAULT_DEPS: TranscriptSinkDeps = {
   snapshotMedia: message => {
     void eagerSnapshotInlineMedia(message).catch(error => log.warn('Inline media snapshot failed:', String(error)));
   },
-  workerForRequest: (requestId) => workerNameForRequest(requestId),
 };
 
 export interface TranscriptSinkOptions {
@@ -203,7 +199,7 @@ export function createTranscriptSink(opts: TranscriptSinkOptions): RunObserver {
     const { rowRef, subagentSpawns } = toolRowOwnership(name, input, toolUseId, subagent);
     // A lead's worker call carries what it did to which worker, so the chat can show it as an
     // action instead of a tool chip. Not DEBUG-gated: it is the transcript's own content.
-    const teamAction = subagent ? null : teamActionFromToolCall(name, input, deps.workerForRequest);
+    const teamAction = subagent ? null : teamActionFromToolCall(name, input);
     const row = toolRowFields(name, input, teamAction, boardAction);
     const spawns = subagentSpawns.length ? { subagentSpawns } : {};
     recordHistory(

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, test } from 'vitest';
 import assert from 'node:assert/strict';
 import { resetSettingsForTests } from '../../src/core/settings.js';
-import { composeUserPrompt } from '../../src/domain/runs/prompt.js';
+import { composeUserPrompt, WORKER_BLOCK_VERSION } from '../../src/domain/runs/prompt.js';
 import { resolveConversationTeam } from '../../src/orchestration/conversation-request.js';
 import type { WorkerView } from '../../src/orchestration/team-state.js';
 
@@ -47,7 +47,9 @@ test('a lead gets the [Team] roster only while it has active workers', async () 
   assert.match(prompt, /^\[Team\] You lead these workers/);
   assert.match(prompt, /end your turn/);
   assert.match(prompt, /worker_send/);
+  assert.match(prompt, /questions and plans needing approval in their reports: answer or approve them yourself with worker_send/);
   assert.match(prompt, /cortex_ask_user only when you are unsure/);
+  assert.ok(!prompt.includes('worker_answer'));
   assert.match(prompt, /hello$/);
 });
 
@@ -59,7 +61,7 @@ test('unread routine updates close the [Team] block, and are taken once per turn
     describeTeam: async () => [view('alpha')], takeUnread, now: () => 0,
   });
   const prompt = composeUserPrompt({}, 'hello', first);
-  assert.match(prompt, /Updates a worker marks routine do not wake you; they appear under \[Unread routine updates\]/);
+  assert.match(prompt, /a worker's other replies do not, and appear under \[Unread routine updates\]/);
   assert.ok(prompt.includes(`Do not run repeated review loops on a worker's output.\n\n${digest}\n\nhello`));
   const second = await resolveConversationTeam(SESSIONS.lead, { teamLead: true }, {
     describeTeam: async () => [view('alpha')], takeUnread, now: () => 0,
@@ -78,22 +80,31 @@ test('unread routine updates close the [Team] block, and are taken once per turn
   assert.deepEqual(inactiveWithNews.team!.roster, ['- 1 inactive (idle over 3h): worker_list names them, worker_send still reaches them']);
 });
 
-test('a worker gets the [Worker] block on its first turn only', async () => {
-  const first = await resolveConversationTeam(SESSIONS.worker, { isFreshSession: true }, { getSession });
+test('a worker gets the [Worker] block on its first turn and whenever its history lacks the current rules', async () => {
+  const marked: Array<[string, string]> = [];
+  const markWorkerBlock = async (id: string, version: string) => { marked.push([id, version]); };
+  const first = await resolveConversationTeam(SESSIONS.worker, { isFreshSession: true }, { getSession, markWorkerBlock });
   assert.deepEqual(first, { team: null, worker: { name: 'alpha', lead: 'Release prep' } });
+  assert.deepEqual(marked, [['worker', WORKER_BLOCK_VERSION]]);
   const prompt = composeUserPrompt({}, 'task', first);
   assert.match(prompt, /^\[Worker\] You are worker "alpha" of the lead session "Release prep"/);
-  assert.match(prompt, /delivered to the lead and wakes it/);
-  assert.match(prompt, /call mark_routine before your final reply/);
+  assert.match(prompt, /Reach the lead with report_to_lead/);
+  assert.match(prompt, /Your final reply stays in your own chat/);
+  assert.match(prompt, /no ask-user or plan-approval tool/);
   assert.match(prompt, /cannot create workers/);
 
-  assert.deepEqual(await resolveConversationTeam(SESSIONS.worker, { isFreshSession: false }, { getSession }), { team: null, worker: null });
-  assert.deepEqual(await resolveConversationTeam(SESSIONS.plain, { isFreshSession: true }, { getSession }), { team: null, worker: null });
+  const current = { ...SESSIONS.worker, workerBlockFor: WORKER_BLOCK_VERSION };
+  assert.deepEqual(await resolveConversationTeam(current, { isFreshSession: false }, { getSession, markWorkerBlock }), { team: null, worker: null });
+  const older = { ...SESSIONS.worker, workerBlockFor: null };
+  assert.deepEqual((await resolveConversationTeam(older, { isFreshSession: false }, { getSession, markWorkerBlock })).worker,
+    { name: 'alpha', lead: 'Release prep' }, 'a worker from before these rules, or after compaction, gets them once');
+  assert.equal(marked.length, 2);
+  assert.deepEqual(await resolveConversationTeam(SESSIONS.plain, { isFreshSession: true }, { getSession, markWorkerBlock }), { team: null, worker: null });
 });
 
 test('with team mode off nothing is injected for a worker', async () => {
   process.env.CORTEX_TEAM_ENABLED = '0';
   resetSettingsForTests();
-  assert.deepEqual(await resolveConversationTeam(SESSIONS.worker, { isFreshSession: true }, { getSession }), { team: null, worker: null });
+  assert.deepEqual(await resolveConversationTeam(SESSIONS.worker, { isFreshSession: true }, { getSession, markWorkerBlock: async () => {} }), { team: null, worker: null });
   assert.equal(composeUserPrompt({}, 'plain', { team: null, worker: null }), 'plain');
 });

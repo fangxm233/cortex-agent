@@ -8,7 +8,7 @@ import { MCP_TOOLS_BY_SERVER } from '../../../src/core/mcp-tool-gate.js';
 import { createBundledServer } from '../../../src/domain/mcp/bundled-server.js';
 import { toolContextFromEnv } from '../../../src/domain/mcp/tools/context.js';
 
-test('cortex-workers registers the five worker tools, each proxied to /webhook/team for its session', async () => {
+test('cortex-workers registers the four worker tools, each proxied to /webhook/team for its session', async () => {
   const received: Array<{ url: string; body: any }> = [];
   const http = createServer((req, res) => {
     const chunks: Buffer[] = [];
@@ -38,6 +38,7 @@ test('cortex-workers registers the five worker tools, each proxied to /webhook/t
     assert.match(spawn.description!, /bounded work.*use agent/);
     assert.match(spawn.description!, /end your turn/);
     assert.match(spawn.description!, /self-contained prompt/);
+    assert.match(spawn.description!, /report with report_to_lead.*answer with worker_send/);
     const props = (spawn.inputSchema as any).properties;
     assert.deepEqual(Object.keys(props).sort(), ['backend', 'model', 'name', 'prompt']);
     assert.deepEqual(props.backend.enum, ['claude', 'pi']);
@@ -66,7 +67,7 @@ test('cortex-workers registers the five worker tools, each proxied to /webhook/t
   }
 });
 
-test('cortex-worker-report registers only mark_routine, proxied to /webhook/team for the worker session', async () => {
+test('cortex-worker-report registers only report_to_lead, proxied to /webhook/team for the worker session', async () => {
   const received: any[] = [];
   const http = createServer((req, res) => {
     const chunks: Buffer[] = [];
@@ -74,7 +75,7 @@ test('cortex-worker-report registers only mark_routine, proxied to /webhook/team
     req.on('end', () => {
       received.push(JSON.parse(Buffer.concat(chunks).toString('utf8')));
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: true, data: { text: 'Marked routine.' } }));
+      res.end(JSON.stringify({ success: true, data: { text: 'Delivered to the lead.' } }));
     });
   });
   await new Promise<void>(r => http.listen(0, '127.0.0.1', r));
@@ -88,12 +89,12 @@ test('cortex-worker-report registers only mark_routine, proxied to /webhook/team
   try {
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map(t => t.name), [...MCP_TOOLS_BY_SERVER['cortex-worker-report']]);
-    assert.deepEqual(tools.map(t => t.name), ['mark_routine']);
-    assert.match(tools[0].description!, /Before your final reply/);
-    assert.deepEqual(Object.keys((tools[0].inputSchema as any).properties ?? {}), [], 'no arguments');
-    const result = await client.callTool({ name: 'mark_routine', arguments: {} });
-    assert.equal((result.content as any)[0].text, 'Marked routine.');
-    assert.deepEqual(received.map(b => [b.action, b.sessionId]), [['routine', 'worker-1']]);
+    assert.deepEqual(tools.map(t => t.name), ['report_to_lead']);
+    assert.match(tools[0].description!, /this wakes it\. Your final reply does not/);
+    assert.deepEqual(Object.keys((tools[0].inputSchema as any).properties ?? {}), ['text']);
+    const result = await client.callTool({ name: 'report_to_lead', arguments: { text: 'Eval done: 0.81' } });
+    assert.equal((result.content as any)[0].text, 'Delivered to the lead.');
+    assert.deepEqual(received.map(b => [b.action, b.sessionId, b.text]), [['report', 'worker-1', 'Eval done: 0.81']]);
   } finally {
     await client.close();
     await server.close();

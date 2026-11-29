@@ -20,8 +20,8 @@ export const MCP_TOOLS_BY_SERVER: Readonly<Record<string, readonly string[]>> = 
   'cortex-slack': ['slack_send_file'],
   'cortex-feishu': ['feishu_send_file'],
   'cortex-web': ['send_file', 'send_view', 'send_decision', 'board_open'],
-  'cortex-workers': ['worker_spawn', 'worker_send', 'worker_list', 'worker_stop', 'worker_answer'],
-  'cortex-worker-report': ['mark_routine'],
+  'cortex-workers': ['worker_spawn', 'worker_send', 'worker_list', 'worker_stop'],
+  'cortex-worker-report': ['report_to_lead'],
 };
 
 const ALL_MCP_TOOLS = new Set(Object.values(MCP_TOOLS_BY_SERVER).flat());
@@ -35,6 +35,7 @@ export const RETIRED_MCP_TOOLS: ReadonlySet<string> = new Set([
   'thread_abort', 'thread_split', 'thread_wait', 'ask_manager', 'thread_run',
   'cortex_commission_start', 'cortex_commission_submit',
   'board_close',
+  'mark_routine', 'worker_answer',
 ]);
 
 /**

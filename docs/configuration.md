@@ -919,11 +919,10 @@ cards also show the account's banked resets and a confirmed **Reset** action; se
 ### Quota pauses and retained reports
 
 A configured threshold, such as `0.8`, pauses **new automatic turns** on the matching
-account and quota window. It applies to monitor and waitpoint wakes, worker reports
-and questions, team messages, agent results, scheduled input, and automatic resumes.
+account and quota window. It applies to monitor and waitpoint wakes, worker reports, team messages, agent results, scheduled input, and automatic resumes.
 Messages for an already-running session first try delivery into that session's live run,
 even while quota admission is paused. This includes human input, monitor and waitpoint
-reports, team messages, worker reports and questions, and agent results. An accepted
+reports, team messages, worker reports, and agent results. An accepted
 injection uses the pending/ack ledger without opening another Cortex turn or producing a
 quota-pause notice for that delivery. If no matching live run can accept it, opening-turn
 admission applies before queueing, again at queued execution, and on the actual account

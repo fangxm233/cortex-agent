@@ -73,7 +73,7 @@ export interface ClaudeSpawnCompatibility {
   /** The worker tools are in the bundle set, which is fixed at spawn: toggling team mode must
    *  force a fresh (resumed) process. */
   teamLead: boolean;
-  /** Same for a worker's `mark_routine`. */
+  /** Same for a worker's `report_to_lead`. */
   teamWorker: boolean;
   tools: string | null;
   pluginCapabilityFingerprint: string | null;
@@ -103,7 +103,7 @@ function compatibilityFromOptions(options: ClaudeSessionOptions): ClaudeSpawnCom
     cwd: resolveSpawnCwd(options.cwd),
     routeIdentity: claudeRouteIdentity(options),
     composition,
-    interactionBridge: composition === 'direct' && options.isUserInitiated === true,
+    interactionBridge: composition === 'direct' && options.isUserInitiated === true && options.teamWorker !== true,
     teamLead: composition === 'direct' && options.teamLead === true,
     teamWorker: composition === 'direct' && options.teamWorker === true,
     tools: options.tools ?? null,
