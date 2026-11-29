@@ -54,6 +54,8 @@ function useSelectionMutations() {
   const refreshConfig = () => { void client.invalidateQueries(trpc.config.get.queryFilter()); };
   const refreshSessions = () => {
     void client.invalidateQueries(trpc.sessions.list.queryFilter());
+    // Another model, login or agent may no longer read the session's prompt cache.
+    void client.invalidateQueries(trpc.sessions.cacheHeat.queryFilter());
     refreshConfig();
   };
   return {

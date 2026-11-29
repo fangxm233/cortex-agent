@@ -54,6 +54,7 @@ vi.mock('@/lib/trpc', () => {
     sessions: {
       setSelection: mutation('sessions.setSelection'), setAgent: mutation('sessions.setAgent'),
       list: { queryFilter: () => ({}) },
+      cacheHeat: { queryFilter: () => ({}) },
     },
   }) };
 });
