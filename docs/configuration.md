@@ -829,7 +829,7 @@ Unknown keys are ignored.
 | `statusNewqButton` | boolean | `false` | Show the "New (quiet)" button on status messages (`=!newq`, which skips the pre-close hook) | `CORTEX_STATUS_NEWQ_BUTTON` |
 | `autoResume` | boolean | `true` | When a usage-limit window resets, automatically continue the conversations the limit interrupted, injecting a note to pick up where they left off. A conversation that has since completed another turn is not resumed. Set to `false` to leave interrupted work paused for manual continuation | `CORTEX_AUTO_RESUME` |
 | `accountFailover` | boolean | `false` | While the login a conversation runs on is rate-limited, runs it on another signed-in login of the same provider: the provider's default login or one of its accounts, billed the same way (a subscription never moves to an API key), able to run the model, and not rate-limited itself. Key connections are never used. A run that ends on a rate limit continues at once on such a login, or, when every login is limited, as soon as any of them frees; the web chat says which login it moved to the first time it moves. The session keeps its own selection and goes back to its login once that login recovers. The first reply after a switch is sent without the prompt cache, so it costs more. `autoResume` is separate: it waits for the same login's limit to reset. Also on **Settings → Advanced** | — |
-| `providerRateLimits` | object | `{}` | Per-provider, per-account, per-quota-window throttle policy. Provider entries contain a `windows` array of `{ type, label?, enabled, threshold? }` and an `accounts` object of per-account `{ windows }`; `threshold` is a ratio greater than `0` and at most `1` | — |
+| `providerRateLimits` | object | `{}` | Per-provider, per-account, per-quota-window throttle policy. Provider entries contain a `windows` array of `{ type, label?, enabled, threshold?, stopThreshold? }` and an `accounts` object of per-account `{ windows }`; `threshold` and `stopThreshold` are ratios greater than `0` and at most `1`, and `stopThreshold` is accepted only on `five_hour` windows | — |
 | `showThinking` | boolean | `true` | Capture model-provided thinking for Web and mobile chat. Disable to stop capturing new thinking; saved rows remain visible. Claude requests a thinking summary; PI displays the text the provider returns | `CORTEX_SHOW_THINKING` |
 | `streamDeltas` | boolean | `true` | Stream assistant text and captured thinking token by token. Disable to deliver only complete blocks | `CORTEX_STREAM_DELTAS` |
 | `bgContinuation` | boolean | `true` | Forward the output of background tasks back into the conversation when they finish | `CORTEX_BG_CONTINUATION` |
@@ -875,7 +875,7 @@ screens (`providerRateLimits`). Every other key is edited by hand in the file.
 
 `providerRateLimits` is a `settings.json` object keyed by provider id. Each
 provider entry can contain a `windows` array whose entries are
-`{ type, label?, enabled, threshold? }`. The identity of an ordinary quota row
+`{ type, label?, enabled, threshold?, stopThreshold? }`. The identity of an ordinary quota row
 is its provider-reported `type`; a model-scoped row uses both `type` and its
 exact provider-reported `label`. A provider's `windows` apply to every account
 of that provider. Its `accounts` object holds one account's own
@@ -916,6 +916,62 @@ clearing it does not clear a confirmed hard quota rejection. The Codex and Anthr
 cards also show the account's banked resets and a confirmed **Reset** action; see
 [Account usage and banked resets](./backends.md#account-usage-and-banked-resets).
 
+### Five-hour stop threshold
+
+A `five_hour` window entry can carry `stopThreshold`. While the account's five-hour
+utilization is at or above it, an automatic Claude turn on that account stops as soon as
+its current tool call finishes. The tool is neither interrupted nor undone, and the process
+receives no signal. Weekly and model-scoped windows have no stop threshold.
+
+```json
+{
+  "providerRateLimits": {
+    "anthropic": {
+      "accounts": {
+        "subscription": { "windows": [{ "type": "five_hour", "enabled": true, "threshold": 0.8, "stopThreshold": 0.97 }] },
+        "school": { "windows": [{ "type": "five_hour", "enabled": true, "threshold": 0.8, "stopThreshold": 0.92 }] }
+      }
+    }
+  }
+}
+```
+
+The stop keeps quota in reserve. An account at 100% refuses every request until the window
+resets, cache refreshes included, so its large sessions lose their prompt cache and pay a
+full cache write in the next window. Stopping a few percent short leaves enough quota for
+cache refreshes to keep those sessions warm until the reset.
+
+Cortex reads utilization from two sources, the reading the Claude CLI reports with each
+model request and the periodic usage collection, and uses the newer one. When an account
+reaches its stop threshold, Cortex activates that account's throttle with the window's reset
+time and then writes `$CORTEX_HOME/data/quota-stop.json`, which lists the stopped accounts
+and the sessions exempt from the stop. The file exists only while some account is stopped:
+Cortex removes it at the reset and on server start.
+
+Every Claude process Cortex starts, except pinned compatibility trials, carries a
+`PostToolUse` hook that reads this file. The hook is not part of the hook registry, so a
+subagent that runs without ambient hooks has it as well. The process names its account in
+`CORTEX_QUOTA_ROUTE`. The hook command first tests whether the state file exists and exits
+without starting Node when it does not, which keeps an ordinary tool call cheap. While the
+account is stopped, the hook returns `{"continue": false}` unless the session is exempt or
+the reset is less than a minute away.
+
+A stopped turn is treated like a turn the provider refused at its limit. A direct turn is
+queued for automatic resume and continues its original conversation once the window resets,
+subject to `autoResume`; the resume adds a short note and does not repeat the original
+input. A turn opened by deferred reports keeps its batch for continuation, without
+re-sending reports it already consumed. In the meantime the pause holds new automatic
+turns: a window with a `stopThreshold` pauses automatic work from the lower of its two
+thresholds, even when its soft pause is disabled. Cache refreshes keep running, since they
+make no tool calls and bypass five-hour pauses.
+
+Turns a person opened are exempt, together with the subagents running under such a turn.
+An automatic turn becomes a person's turn when a person's message is injected into it. A
+turn opened by a monitor, waitpoint, schedule, report or resume stops, whatever the earlier
+history of its session. Clicking **Resume now** on the account's throttle notice releases
+the stop until that window resets. Usage screen edits change `enabled` and `threshold` and
+keep `stopThreshold`, which is set in `settings.json`.
+
 ### Quota pauses and retained reports
 
 A configured threshold, such as `0.8`, pauses **new automatic turns** on the matching
@@ -942,9 +998,11 @@ quota evidence is not assumed exhausted solely because its reader is unavailable
 Automatic failover evaluates the same retained evidence for every candidate.
 
 Human opening input and window-start maintenance bypass soft thresholds. Cache refreshes
-bypass five-hour soft thresholds but respect weekly pauses. Running tools, accepted backend
-loops, and external GPU/CPU jobs are not suspended or cancelled; delivery to a live run does
-not regulate that backend's internal model/tool cycle.
+bypass five-hour soft thresholds but respect weekly pauses. A soft threshold does not touch
+work already under way: running tools, accepted backend loops, and external GPU/CPU jobs are
+not suspended or cancelled, and delivery to a live run does not regulate that backend's
+internal model/tool cycle. Ending a running automatic turn is the job of the five-hour stop
+threshold, described above.
 
 A confirmed quota rejection is a separate hard block for that account and window,
 including maintenance. It takes effect immediately, while its persistent write is
