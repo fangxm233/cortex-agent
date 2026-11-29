@@ -7,8 +7,8 @@
 // A read restarts the hour, so the cache survives until the wake, up to a cap counted from the
 // session's last model call. The cap follows how likely a wake is: `cacheKeepWarmHours` for a session
 // with a pending wake (an open waitpoint, a running monitor, a busy worker, a background `agent`
-// run), at most 12 hours for an idle team worker its lead may message, and at most 4 hours for an
-// ordinary session the user may return to. A cache presumed expired is left alone: refreshing it
+// run), at most 12 hours for an idle team worker its lead may message or an idle lead, and at most 4
+// hours for an ordinary session the user may return to. A cache presumed expired is left alone: refreshing it
 // would write the whole uncleared context, while the wake's cold resume clears old tool output first.
 
 import { randomUUID } from 'node:crypto';
@@ -57,16 +57,16 @@ const HOUR_MS = 60 * 60_000;
 /** Caps for wakes less certain than a pending one; `cacheKeepWarmHours` still bounds both. Measured
  *  2026-11: an idle worker's chance of a message falls below a refresh's worth after about 12 hours,
  *  a user's chance of returning after about 4. */
-export const IDLE_WORKER_KEEP_WARM_HOURS = 12;
+export const IDLE_TEAM_KEEP_WARM_HOURS = 12;
 export const IDLE_SESSION_KEEP_WARM_HOURS = 4;
 
-/** Why an idle session may be woken: an event it already waits on, a lead that may message it as a
- *  team worker, or the user coming back. */
-export type WakeExpectation = 'pending' | 'worker' | 'user';
+/** Why an idle session may be woken: an event it already waits on, team work (a lead that may
+ *  message a worker, or a lead the user is likely to return to), or the user coming back. */
+export type WakeExpectation = 'pending' | 'team' | 'user';
 
 const EXPECTATION_CAP: Record<WakeExpectation, number> = {
   pending: Number.POSITIVE_INFINITY,
-  worker: IDLE_WORKER_KEEP_WARM_HOURS,
+  team: IDLE_TEAM_KEEP_WARM_HOURS,
   user: IDLE_SESSION_KEEP_WARM_HOURS,
 };
 
@@ -319,13 +319,13 @@ async function hasPendingWake(session: Session, deps: WakeSourceDeps): Promise<b
   return false;
 }
 
-/** What may still wake the session: a pending event; else, for a team worker, its lead; else the
- *  user. A scheduled run has no user to come back to. */
+/** What may still wake the session: a pending event; else, for a team worker or lead, team work;
+ *  else the user. A scheduled run has no user to come back to. */
 export async function wakeExpectation(
   session: Session, deps: WakeSourceDeps = productionWakeSourceDeps,
 ): Promise<WakeExpectation | null> {
   if (await hasPendingWake(session, deps)) return 'pending';
-  if (deps.isWorker(session)) return 'worker';
+  if (deps.isWorker(session) || deps.isLead(session)) return 'team';
   return session.kind === 'scheduled' ? null : 'user';
 }
 
