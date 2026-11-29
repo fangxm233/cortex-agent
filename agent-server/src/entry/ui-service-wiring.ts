@@ -97,9 +97,11 @@ async function cacheHeatDep(session: Session): Promise<SessionCacheHeat | null> 
   const heat = await cacheHeat(session);
   if (!heat) return null;
   const iso = (ms: number) => new Date(ms).toISOString();
+  const isoOrNull = (ms: number | null) => (ms === null ? null : iso(ms));
   return {
     touchedAt: iso(heat.touchedAt), expiresAt: iso(heat.expiresAt),
-    keepWarmUntil: heat.keepWarmUntil === null ? null : iso(heat.keepWarmUntil),
+    keepWarmUntil: isoOrNull(heat.keepWarmUntil), nextRefreshAt: isoOrNull(heat.nextRefreshAt),
+    lastRequest: heat.lastRequest ? { ...heat.lastRequest, at: iso(heat.lastRequest.at) } : null,
   };
 }
 

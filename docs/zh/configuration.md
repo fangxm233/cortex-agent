@@ -562,7 +562,7 @@ Web 工作台可写其中一部分：**设置 → 通知**（`turnNotify`、`aut
 
 确认的 quota rejection 是独立的账号/窗口硬阻塞，也拦 maintenance。硬阻塞立即生效，不等待写盘完成；写盘失败时，新 attempt 仍保持 fail-closed。需要在硬阻塞账号上新开轮的人工输入在 Web 对话中显示为**未发送**，不会自动重试。既有 live run 接受的消息仍走注入路径。关闭软策略或点击 **立即恢复** 不能擦掉硬阻塞。已知 reset 只释放自己的窗口；未知 reset 持续阻塞，直到更晚、live、匹配的用量读数确认恢复。普通 RPM/429、outage、认证或网络故障不是额度耗尽证据。恢复依靠正常用量读取器，不发生成请求探针。`accountFailover` 保留独立的同计费授权，候选账号也必须通过入口检查。
 
-Cache refresh 使用最近一次成功模型活动的实际账号和模型（包括已授权的 account failover），不修改会话配置的 selection。Cortex 可识别的 system prompt、tools、plugins 与路由配置必须一致，排队后还会重查会话。重启后身份未知、配置变化或模型 fallback 时，等新的适用模型活动建立身份后才保温。Weekly 软阈值与已激活的 weekly throttle（含匹配的模型限额）会阻止保温，任何已确认的额度硬阻塞也会阻止保温；5h reset 不解除仍在持续的 weekly 暂停。
+Cache refresh 使用最近一次成功模型活动的实际账号和模型（包括已授权的 account failover），不修改会话配置的 selection。Cortex 可识别的 system prompt、tools、plugins 与路由配置必须一致，排队后还会重查会话。身份和最近一次刷新记录保存在 `$CORTEX_HOME/data/cache-identities.json`，server 重启后照常保温。配置变化或模型 fallback 时，等新的适用模型活动重新建立身份后才保温。等待额度重置的会话（排队中的 resume，或因额度暂缓投递的报告）算作有待触发的唤醒。Weekly 软阈值与已激活的 weekly throttle（含匹配的模型限额）会阻止保温，任何已确认的额度硬阻塞也会阻止保温；5h reset 不解除仍在持续的 weekly 暂停。
 
 刷新只有在预期模型上实际读到缓存才推进 cache-touch 时间。零读取或模型不符仍记录花费，但会使该保温身份失效，等新的模型活动恢复，不反复冷写补温。刷新日志包含实际模型和上报的 5m/1h 写入分类，不把 fork 新写默认当成 1h。CLI 自行加载的上下文仍可能发生变化，因此配置一致不保证命中；API 估价也不能用来推算订阅额度节省。
 

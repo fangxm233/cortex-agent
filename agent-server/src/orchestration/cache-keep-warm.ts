@@ -17,8 +17,10 @@ import { sessionSpawnCwd } from '@core/paths.js';
 import { runRegistry } from '@core/run-registry.js';
 import { getSettings } from '@core/settings.js';
 import { shortSessionId } from '@core/short-session-id.js';
+import { deferredDeliveryRepo } from '@store/deferred-delivery-repo.js';
 import { effectiveBackendSessionId, sessionStore, type Session } from '@store/session-registry-repo.js';
 import { hasRunningBackgroundRuns } from '@domain/agents/subagent/registry.js';
+import { pendingResumes } from '@domain/costs/resume-registry.js';
 import type { EngineSelection } from '@domain/agents/engine-selection.js';
 import { recordCost } from '@domain/costs/cost-tracker.js';
 import { quotaPauseFor } from '@domain/costs/quota-admission.js';
@@ -119,7 +121,7 @@ export interface KeepWarmDeps {
   busy(channel: string): boolean;
   runQueued<T>(channel: string, fn: () => Promise<T>): Promise<T>;
   refresh(target: KeepWarmTarget): Promise<CacheRefreshResult>;
-  noteRefresh(backendSessionId: string, at: number, prefix: string): void;
+  noteRefresh(backendSessionId: string, at: number, prefix: string, usage: { readTokens: number; writeTokens: number }): void;
   recordCost(entry: KeepWarmCostEntry): Promise<void>;
   now(): number;
 }
@@ -225,7 +227,7 @@ async function recordRefresh(target: KeepWarmTarget, result: CacheRefreshResult,
     deps.invalidate(target);
     return false;
   }
-  deps.noteRefresh(target.backendSessionId, deps.now(), target.cacheIdentity);
+  deps.noteRefresh(target.backendSessionId, deps.now(), target.cacheIdentity, { readTokens: cacheReadTokens, writeTokens: cacheWriteTokens });
   return true;
 }
 
@@ -268,6 +270,14 @@ export interface WakeSourceDeps {
   isLead(session: Session): boolean;
   isWorker(session: Session): boolean;
   team(leadSessionId: string): Promise<WorkerView[]>;
+  /** Waiting for a quota reset: a queued resume or reports held back for it. */
+  quotaWait(session: Session): Promise<boolean>;
+}
+
+async function waitsForQuota(session: Session): Promise<boolean> {
+  if (pendingResumes().some((entry) => entry.channel === session.channel)) return true;
+  const held = await deferredDeliveryRepo.pendingTargets();
+  return held.some((target) => target.sessionId === session.sessionId);
 }
 
 const productionWakeSourceDeps: WakeSourceDeps = {
@@ -277,6 +287,7 @@ const productionWakeSourceDeps: WakeSourceDeps = {
   isLead: (session) => isTeamLead(session),
   isWorker: (session) => isTeamWorker(session),
   team: (leadSessionId) => describeTeam(leadSessionId),
+  quotaWait: waitsForQuota,
 };
 
 /** A lead's workers that still owe it a report: running, waiting on a question, or on a waitpoint
@@ -287,13 +298,24 @@ async function hasPendingWorker(session: Session, deps: WakeSourceDeps): Promise
   return team.some((view) => isWorkerBusy(view) || view.status === 'external');
 }
 
-/** An event the session already waits on: a background `agent` run of its own, an open waitpoint or
- *  running monitor it owns, or (as a lead) a worker that has not reported back. */
+type PendingCheck = (session: Session, deps: WakeSourceDeps) => boolean | Promise<boolean>;
+
+/** Events a session may already wait on, cheapest first: a background `agent` run of its own, an
+ *  open waitpoint or running monitor it owns, a quota reset it will resume on, or (as a lead) a
+ *  worker that has not reported back. */
+const PENDING_CHECKS: PendingCheck[] = [
+  (session, deps) => deps.backgroundRuns(session.sessionId),
+  async (session, deps) => await deps.openWaitpoints(session.sessionId, session.channel) > 0,
+  async (session, deps) => await deps.monitors(session.sessionId, session.channel) > 0,
+  (session, deps) => deps.quotaWait(session),
+  hasPendingWorker,
+];
+
 async function hasPendingWake(session: Session, deps: WakeSourceDeps): Promise<boolean> {
-  if (deps.backgroundRuns(session.sessionId)) return true;
-  if (await deps.openWaitpoints(session.sessionId, session.channel) > 0) return true;
-  if (await deps.monitors(session.sessionId, session.channel) > 0) return true;
-  return hasPendingWorker(session, deps);
+  for (const check of PENDING_CHECKS) {
+    if (await check(session, deps)) return true;
+  }
+  return false;
 }
 
 /** What may still wake the session: a pending event; else, for a team worker, its lead; else the

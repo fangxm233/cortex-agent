@@ -961,9 +961,11 @@ same-billing authorization, and every candidate account must pass admission too.
 Cache refreshes use the account and model observed on the session's last successful
 model activity, including an authorized account failover, without changing its configured
 selection. They require the same Cortex-controlled system prompt, tool, plugin and route
-configuration and recheck the session after queueing. An unknown identity after restart,
-a changed configuration, or a model fallback prevents warming until suitable model
-activity establishes the identity. Weekly soft thresholds and active weekly throttles,
+configuration and recheck the session after queueing. The identity and the last refresh
+are kept in `$CORTEX_HOME/data/cache-identities.json`, so warming carries on across a server
+restart. A changed configuration or a model fallback prevents warming until suitable model
+activity establishes the identity again. A session waiting for a quota reset, through a
+queued resume or reports held back for it, counts as having a pending wake. Weekly soft thresholds and active weekly throttles,
 including matching model-specific limits, stop cache refreshes; any confirmed hard
 quota block stops them too. Five-hour reset does not release an ongoing weekly pause.
 
