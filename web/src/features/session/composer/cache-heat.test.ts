@@ -33,6 +33,14 @@ describe('cacheHeatState', () => {
     expect(cacheHeatState(old as never, NOW, false)?.keptUntil).toBe(NOW + 60 * MIN);
   });
 
+  it('is cold while live when a message sent now would not read it', () => {
+    expect(cacheHeatState({ ...heat(37 * MIN, { until: 3 * 60 * MIN, next: 30 * MIN }), miss: 'account' }, NOW, false))
+      .toMatchObject({ level: 'cold', miss: 'account', minutesLeft: null, keptUntil: null });
+    expect(cacheHeatState({ ...heat(37 * MIN), miss: null }, NOW, false)?.level).toBe('warm');
+    // A running turn has already chosen its account and prefix.
+    expect(cacheHeatState({ ...heat(37 * MIN), miss: 'prefix' }, NOW, true)).toMatchObject({ level: 'warm', inUse: true });
+  });
+
   it('a running turn is using it; no clock means no indicator', () => {
     expect(cacheHeatState(heat(-MIN), NOW, true)).toMatchObject({ level: 'warm', inUse: true });
     expect(cacheHeatState(null, NOW, false)).toBeNull();
@@ -45,6 +53,10 @@ describe('labels', () => {
     expect(cacheHeatLabel(cacheHeatState(heat(37 * MIN), NOW, false)!, L, 'en', NOW)).toBe('Warm · 37 min left');
     expect(cacheHeatLabel(cacheHeatState(heat(4 * MIN), NOW, false)!, L, 'en', NOW)).toBe('Cooling · 4 min left');
     expect(cacheHeatLabel(cacheHeatState(heat(-MIN), NOW, false)!, L, 'en', NOW)).toBe('Cold');
+    expect(cacheHeatLabel(cacheHeatState({ ...heat(37 * MIN), miss: 'account' }, NOW, false)!, L, 'en', NOW))
+      .toBe('Cold · the next message runs on another account');
+    expect(cacheHeatLabel(cacheHeatState({ ...heat(37 * MIN), miss: 'quota' }, NOW, false)!, pickVocab('zh'), 'zh', NOW))
+      .toBe('已冷 · 额度等待超过缓存有效期');
     const kept = NOW + 3 * 60 * MIN;
     expect(cacheHeatLabel(cacheHeatState(heat(5 * MIN, { until: 3 * 60 * MIN, next: MIN }), NOW, false)!, L, 'en', NOW))
       .toBe(`Warm · kept to ~${clockOrDate(kept, NOW, 'en')}`);

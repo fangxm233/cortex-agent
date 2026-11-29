@@ -4,7 +4,7 @@ import type { SessionContextUsage } from '@cortex-agent/ui-contract';
 import { Button } from '@/design/Button';
 import { Modal } from '@/design/Modal';
 import { useLangOptional, useVocabOptional, type Vocab } from '@/i18n';
-import { cacheHeatLabel, cacheRequestLabel, type CacheHeatLevel, type CacheHeatState } from './cache-heat';
+import { cacheHeatLabel, type CacheHeatLevel, type CacheHeatState } from './cache-heat';
 import { contextUsageViewModel } from './context-usage';
 
 type ContextSurface = 'desktop' | 'mobile';
@@ -182,13 +182,11 @@ export function ContextUsageDetails({ usage, cacheHeat }: {
   const lang = useLangOptional();
   const vm = contextUsageViewModel(usage);
   const now = Date.now();
-  const request = cacheHeat ? cacheRequestLabel(cacheHeat.lastRequest, L, lang, now) : null;
   const rows = [
     [L.chatCtxCurrent, vm.current === '—' ? vm.current : `${vm.current} ${L.chatCtxTokens}`],
     [L.chatCtxLimit, vm.maximum === '—' ? vm.maximum : `${vm.maximum} ${L.chatCtxTokens}`],
     [L.chatCtxUsage, vm.percentLabel],
     ...(cacheHeat ? [[L.chatCacheTitle, cacheHeatLabel(cacheHeat, L, lang, now)]] : []),
-    ...(request ? [[L.chatCacheRequestTitle, request]] : []),
   ];
   const note = detailNote(usage, cacheHeat, L);
   return (

@@ -224,6 +224,7 @@ export const enBase = {
   wbStatSpan: 'Open since first message',
   wbStatCost: 'Total cost',
   wbStatSubagent: 'Of which subagents',
+  wbStatCache: 'Last request cache',
   wbCopy: 'Copy',
   wbCopied: 'Copied',
 

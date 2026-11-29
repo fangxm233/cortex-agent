@@ -22,10 +22,12 @@ export interface SessionStatsCopy {
   spanLabel: string;
   costLabel: string;
   subagentLabel: string;
+  /** Label of the cache row, shown with a request on record. */
+  cacheLabel?: string;
 }
 
 export interface SessionStatsRow {
-  key: 'runs' | 'turns' | 'active' | 'span' | 'cost' | 'subagent';
+  key: 'runs' | 'turns' | 'active' | 'span' | 'cost' | 'subagent' | 'cache';
   label: string;
   value: string;
 }
@@ -54,12 +56,14 @@ export function sessionSpanMs(
 /**
  * Build both renderings. Returns null when the session has no totals at all (never ran, or an older
  * server that does not send the field) — callers then render nothing rather than a row of dashes.
+ * `cacheRequest` is the latest request's cache use, already worded (see cacheRequestLabel).
  */
 export function sessionStatsView(
   totals: SessionTotals | null | undefined,
   spanMs: number | null,
   copy: SessionStatsCopy,
   lang: TimeLang,
+  cacheRequest: string | null = null,
 ): SessionStatsView | null {
   if (!totals) return null;
   const activeText = formatSpanOrDash(totals.activeMs, lang);
@@ -77,6 +81,7 @@ export function sessionStatsView(
   if (totals.subagentCostUsd != null) {
     rows.push({ key: 'subagent', label: copy.subagentLabel, value: formatUsd(totals.subagentCostUsd) });
   }
+  if (cacheRequest && copy.cacheLabel) rows.push({ key: 'cache', label: copy.cacheLabel, value: cacheRequest });
   return {
     summary: [`${copy.scope} ${activeText}`, turnsText, costText].join(' · '),
     rows,

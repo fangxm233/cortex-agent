@@ -1,6 +1,6 @@
 import { mobileHeaderBack } from '@/mobile/mobile-navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { SessionInfo } from '@cortex-agent/ui-contract';
+import type { SessionCacheRequest, SessionInfo } from '@cortex-agent/ui-contract';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { fmt, useLang, useVocab } from '@/i18n';
 import { useCurrentProject } from '@/features/projects/CurrentProjectProvider';
@@ -15,6 +15,7 @@ import {
   type DraftSelection, type PendingCreatedSession, type SelectionChange,
 } from '@/features/session/state/selected-session';
 import { sessionSpanMs, sessionStatsView, type SessionStatsRow } from '@/features/session/list/session-stats';
+import { cacheRequestLabel } from '@/features/session/composer/cache-heat';
 import { sessionDisplayTitle } from '@/features/session/metadata/session-display-title';
 import { useTeamContext } from '@/features/team/useTeamContext';
 import { teamRoster } from '@/features/team/worker-roster';
@@ -91,7 +92,7 @@ function cleanViewProps(input: {
 
 /** Whole-session totals — the ⋯ menu's「会话统计」sheet. Same vm as desktop; only `summary` goes
  *  unused here, because the mobile header line has no room for a second segment. */
-function useSessionStatsRows(active: SessionInfo | null): SessionStatsRow[] | null {
+function useSessionStatsRows(active: SessionInfo | null, cacheRequest: SessionCacheRequest | null): SessionStatsRow[] | null {
   const vocab = useVocab();
   const lang = useLang();
   return useMemo(
@@ -99,8 +100,9 @@ function useSessionStatsRows(active: SessionInfo | null): SessionStatsRow[] | nu
       scope: vocab.wbSessionScope, turnsUnit: vocab.wbTurnsUnit, runsUnit: vocab.wbRunsUnit,
       runsLabel: vocab.wbStatRuns, turnsLabel: vocab.wbStatTurns, activeLabel: vocab.wbStatActive,
       spanLabel: vocab.wbStatSpan, costLabel: vocab.wbStatCost, subagentLabel: vocab.wbStatSubagent,
-    }, lang)?.rows ?? null,
-    [active?.totals, active?.createdAt, active?.lastUsedAt, vocab, lang],
+      cacheLabel: vocab.wbStatCache,
+    }, lang, cacheRequestLabel(cacheRequest, vocab, lang, Date.now()))?.rows ?? null,
+    [active?.totals, active?.createdAt, active?.lastUsedAt, cacheRequest, vocab, lang],
   );
 }
 
@@ -228,7 +230,7 @@ export function MChatScreen(): JSX.Element {
     edit, routing, composer, text, uploadsBusy: uploads.hasNonDone,
     rewindPending: chat.rewind.pending, interactionsBusy: !!chat.interactionActions.busy,
   });
-  const sessionStatsRows = useSessionStatsRows(active);
+  const sessionStatsRows = useSessionStatsRows(active, chat.cacheHeat?.lastRequest ?? null);
   // A pending interaction outranks everything; then the phone's plain-words run line.
   const runLine = mobileRunStatus({
     isDraft, running: chat.running, backgroundRunning: chat.backgroundRunning,
