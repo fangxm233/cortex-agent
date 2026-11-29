@@ -27,6 +27,32 @@ describe('execBash timeout', () => {
   });
 });
 
+describe('execBash shell exit', () => {
+  it('returns once the shell exits even while a background job holds its output pipe', { skip: process.platform === 'win32' }, async () => {
+    const startedAt = Date.now();
+    const result = await execBash('sleep 30 & echo $!', 10_000);
+    const elapsedMs = Date.now() - startedAt;
+    const pid = Number(result.stdout.trim());
+
+    try {
+      assert.equal(result.exitCode, 0);
+      assert.ok(elapsedMs < 3_000, `returned after ${elapsedMs}ms`);
+      assert.ok(Number.isInteger(pid) && pid > 0, `background pid: ${result.stdout}`);
+      assert.doesNotThrow(() => process.kill(pid, 0), 'the background job should survive the call');
+    } finally {
+      try { process.kill(pid, 'SIGKILL'); } catch {}
+    }
+  });
+
+  it('keeps output written just before the shell exits', { skip: process.platform === 'win32' }, async () => {
+    const result = await execBash('printf "%s" "$(seq 1 20000)"; echo tail-marker >&2; exit 3', 10_000);
+
+    assert.equal(result.exitCode, 3);
+    assert.ok(result.stdout.endsWith('20000'));
+    assert.match(result.stderr, /tail-marker/);
+  });
+});
+
 describe('killCommandTree', () => {
   it('kills a POSIX process group with SIGKILL', () => {
     const calls: unknown[][] = [];

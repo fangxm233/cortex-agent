@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 
 let socket: FakeSocket;
+const realSetTimeout = globalThis.setTimeout;
 const exits: number[] = [];
 const delays: number[] = [];
 const exited = new Error('process exited');
@@ -70,3 +71,39 @@ for (const code of [1001, 1006, 4003]) {
     assert.deepEqual(delays, [1000]);
   });
 }
+
+it('carries a command across a reconnect: hello lists it and its result goes out on the new socket', async () => {
+  const delayMock = (globalThis.setTimeout as unknown as { mock: { mockImplementation: (fn: unknown) => void } }).mock;
+  let reconnect: (() => void) | null = null as (() => void) | null;
+  delayMock.mockImplementation((callback: () => void, delay: number, ...args: unknown[]) => {
+    if (delay === 1000) { reconnect = callback; return 0; }
+    return realSetTimeout(callback, delay, ...args);
+  });
+  // Earlier cases closed the import-time socket; start from a fresh connection.
+  socket.emit('close', 1006, Buffer.from(''));
+  reconnect!();
+  const first = socket;
+  reconnect = null;
+  first.emit('open');
+  assert.deepEqual(first.sent.find(f => f.type === 'hello')?.inflight, []);
+
+  first.emit('message', Buffer.from(JSON.stringify({
+    type: 'command', commandId: 'carry-1', action: 'bash', params: { command: 'sleep 0.3; echo carried', timeout: 10_000 },
+  })));
+  first.emit('close', 1006, Buffer.from(''));
+  assert.ok(reconnect, 'expected a reconnect to be scheduled');
+  reconnect!();
+  const second = socket;
+  assert.notEqual(second, first);
+  second.emit('open');
+  assert.deepEqual(second.sent.find(f => f.type === 'hello')?.inflight, ['carry-1']);
+
+  const deadline = Date.now() + 5_000;
+  while (!second.sent.some(f => f.type === 'result') && Date.now() < deadline) {
+    await new Promise(resolve => realSetTimeout(resolve, 20));
+  }
+  const result = second.sent.find(f => f.type === 'result');
+  assert.equal(result?.commandId, 'carry-1');
+  assert.match(result?.data?.stdout ?? '', /carried/);
+  assert.equal(first.sent.some(f => f.type === 'result'), false);
+});

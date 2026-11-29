@@ -318,7 +318,7 @@ agent-server `domain/remote/` 下的两个模块共同负责远程客户端的�
 
 4. **PID 跟踪** — 服务器把每个已启动客户端的 PID（无论本地还是远程）记录在 `~/.cortex/data/client-pids.json` 中，以便在尝试重启前检查进程是否仍然存活。
 
-5. **命令路由** — 当智能体调用 `remote_bash({ device: "trainer", ... })` 时，MCP 服务器向 `client-manager` 发送 HTTP 请求，后者在设备映射中查找 `trainer` 的 WebSocket 连接并下发命令。只有在线设备才会收到命令——目标设备离线时，工具调用返回错误。
+5. **命令路由** — 当智能体调用 `remote_bash({ device: "trainer", ... })` 时，MCP 服务器向 `client-manager` 发送 HTTP 请求，后者在设备映射中查找 `trainer` 的 WebSocket 连接并下发命令。断线的设备有 60 秒重连窗口，从断线时刻算起（服务器启动后还没连上过的设备从启动时刻算起）：窗口内发起的调用会等设备回来，窗口过后的调用立即返回错误。设备断线时已在执行的命令会在设备上继续运行；客户端在窗口内重连时结果照常返回，否则调用以断线失败。
 
 ## 客户端更新 {#client-updates}
 
@@ -354,6 +354,8 @@ Windows（PowerShell）：
 
 - 断开后，等待 1 秒再进行首次重连
 - 采用指数退避：1s、2s、4s、8s、16s，上限 30 秒
+- 一次连接尝试如果 15 秒内没有收到 WebSocket 握手响应，就放弃并重试
+- 命令在断线期间继续运行。离线时完成的结果，以及连接关闭前 30 秒内发出的结果，会保留下来，在下一次 `hello` 之后重新发送；这次 `hello` 会列出仍在运行或尚未送达的命令，服务器只保留这些命令，其余的判为失败
 - 如果服务器以代码 4002（"Device already connected"）拒绝，客户端退出。这可以防止两个客户端争抢同一个设备名
 - 如果服务器以代码 4005（"Unknown device"）拒绝，客户端退出。它的 `deviceName` 必须与 `machines.json` 中的某个条目一致，条目中没有 `ssh` 字段的本机客户端也不例外
 - 对于其他所有断开情况（网络错误、服务器重启、心跳超时），客户端会无限重试
@@ -364,7 +366,7 @@ Windows（PowerShell）：
 
 ### bash {#bash}
 
-在登录 shell 中执行：`/bin/bash -l -c "<command>"`。在 Windows 上，命令通过 Git Bash 运行：设置了 `CORTEX_GIT_BASH_PATH` 时使用该路径，否则依次查找 Program Files 下的标准位置和 `PATH`。`timeout` 参数取 1 到 600 的整数秒，默认 120。前台命令超时会返回退出码 124，并在 POSIX 上终止命令所在的进程组、在 Windows 上终止其进程树。stdout 超过 200 KB 或 stderr 超过 50 KB 时，输出只保留首尾部分。`run_in_background: true` 会立即返回 detached shell 的 PID，并忽略 `timeout`。Cortex 不监督长时间运行的任务：请自己启动它，并让它通过 [waitpoint](./waitpoints.md) 回报。这些远程执行工具通过 `cortex-core` MCP 服务器暴露给智能体——参见 [mcp.md](./mcp.md)。
+在登录 shell 中执行：`/bin/bash -l -c "<command>"`。在 Windows 上，命令通过 Git Bash 运行：设置了 `CORTEX_GIT_BASH_PATH` 时使用该路径，否则依次查找 Program Files 下的标准位置和 `PATH`。`timeout` 参数取 1 到 1800 的整数秒，默认 120。shell 退出后调用即返回；命令启动的后台任务即使还占着 shell 的输出也会继续运行，客户端会持续读取这些输出。前台命令超时会返回退出码 124，并在 POSIX 上终止命令所在的进程组、在 Windows 上终止其进程树。stdout 超过 200 KB 或 stderr 超过 50 KB 时，输出只保留首尾部分。`run_in_background: true` 会立即返回 detached shell 的 PID，并忽略 `timeout`。Cortex 不监督长时间运行的任务：请自己启动它，并让它通过 [waitpoint](./waitpoints.md) 回报。这些远程执行工具通过 `cortex-core` MCP 服务器暴露给智能体——参见 [mcp.md](./mcp.md)。
 
 ### read {#read}
 

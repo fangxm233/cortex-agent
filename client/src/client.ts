@@ -14,6 +14,7 @@ import { resolveServerUrl } from './server-url.js';
 import { detectGpuCount } from './gpu-detect.js';
 import { listDirectory } from './dir-list.js';
 import { computeSelfBundleHash, handleUpdateMessage, defaultRespawn } from './self-update.js';
+import { ResultOutbox } from './result-outbox.js';
 import type { ClientAction, ClientCapability, ClientFrame, CommandFrame, ServerFrame, UpdateFrame } from './protocol.js';
 
 const log = createLogger('cortex-client');
@@ -549,6 +550,9 @@ function settle(result: { error?: string }): CommandOutcome {
   return result.error ? { success: false, error: result.error } : { success: true, data: result };
 }
 
+/** Matches the server's `remote_bash` cap. */
+const MAX_BASH_TIMEOUT_MS = 30 * 60_000;
+
 async function handleBashCommand(params: any): Promise<CommandOutcome> {
   if (params.run_in_background) {
     const { pid } = execBashBackground(params.command);
@@ -557,7 +561,7 @@ async function handleBashCommand(params: any): Promise<CommandOutcome> {
       data: { stdout: `Background process started with PID ${pid}`, stderr: '', exitCode: 0 },
     };
   }
-  const timeout = Math.min(params.timeout || 120000, 600000);
+  const timeout = Math.min(params.timeout || 120000, MAX_BASH_TIMEOUT_MS);
   return { success: true, data: await execBash(params.command, timeout) };
 }
 
@@ -583,21 +587,28 @@ let ws: WebSocket | null = null;
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 let reconnectDelay = 1000;
 const MAX_RECONNECT_DELAY = 30000;
+/**
+ * A connect whose upgrade never answers is abandoned after this long. Without it, a connect into a
+ * stale tunnel listener can hang for the whole TCP retransmission timeout, about 15 minutes.
+ */
+const HANDSHAKE_TIMEOUT_MS = 15_000;
+const outbox = new ResultOutbox();
 
 function sendFrame(socket: WebSocket | null, frame: ClientFrame): void {
   if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(frame));
 }
 
 async function runCommand(frame: CommandFrame): Promise<void> {
-  const currentWs = ws;
   log.info(`Executing ${frame.action}: ${JSON.stringify(frame.params).substring(0, 100)}`);
+  outbox.begin(frame.commandId);
   let outcome: CommandOutcome;
   try {
     outcome = await handleCommand(frame.action, frame.params || {});
   } catch (err) {
     outcome = { success: false, error: (err as Error).message };
   }
-  sendFrame(currentWs, { type: 'result', commandId: frame.commandId, ...outcome });
+  // Whatever socket is open now: the one the command came in on may have dropped meanwhile.
+  outbox.deliver({ type: 'result', commandId: frame.commandId, ...outcome }, ws);
 }
 
 function applyUpdate(frame: UpdateFrame): void {
@@ -622,7 +633,8 @@ function connect() {
   const headers = buildClientHeaders(CLIENT_TOKEN);
   log.info(`Connecting to ${url} as "${DEVICE_NAME}" (${PLATFORM})${headers ? ' [token]' : ' [no-token]'}...`);
 
-  ws = headers ? new WebSocket(url, { headers }) : new WebSocket(url);
+  const socket = new WebSocket(url, { ...(headers ? { headers } : {}), handshakeTimeout: HANDSHAKE_TIMEOUT_MS });
+  ws = socket;
 
   ws.on('open', () => {
     log.info(`Connected to server`);
@@ -639,7 +651,9 @@ function connect() {
       gpuCount,
       bundleHash: BUNDLE_HASH,
       pid: process.pid,
+      inflight: outbox.pendingIds(),
     });
+    outbox.flush(socket);
 
     if (heartbeatTimer) clearInterval(heartbeatTimer);
     heartbeatTimer = setInterval(() => {
@@ -685,6 +699,7 @@ function connect() {
 
   ws.on('close', (code, reason) => {
     log.info(`Disconnected (code=${code}, reason=${reason?.toString() || 'none'})`);
+    outbox.socketClosed(socket);
     cleanup();
     if (code === 4002 || code === 4005) {
       const rejection = code === 4005 ? 'unknown device' : 'device already connected';

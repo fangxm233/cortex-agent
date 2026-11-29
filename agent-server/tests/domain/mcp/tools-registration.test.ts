@@ -35,10 +35,10 @@ test('remote_bash accepts integer seconds and converts them only at the internal
   const handler = registration.at(-1);
 
   assert.equal(schema.safeParse(1).success, true);
-  assert.equal(schema.safeParse(600).success, true);
+  assert.equal(schema.safeParse(1800).success, true);
   assert.equal(schema.safeParse(0).success, false);
   assert.equal(schema.safeParse(1.5).success, false);
-  assert.equal(schema.safeParse(601).success, false);
+  assert.equal(schema.safeParse(1801).success, false);
 
   await handler({ device: 'lab', command: 'true' }, {});
   await handler({ device: 'lab', command: 'true', timeout: 2 }, {});

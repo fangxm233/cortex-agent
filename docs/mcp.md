@@ -55,7 +55,7 @@ subagents included.
 
 | Tool | Parameters | Description |
 |---|---|---|
-| `remote_bash` | `device`, `command`, `timeout?` (seconds, 1–600, default 120), `description?`, `run_in_background?` | Execute a shell command on a remote device via cortex-client |
+| `remote_bash` | `device`, `command`, `timeout?` (seconds, 1–1800, default 120), `description?`, `run_in_background?` | Execute a shell command on a remote device via cortex-client |
 | `remote_read` | `device`, `file_path` (absolute), `offset?`, `limit?` | Read a file from a remote device (supports images and PDFs) |
 | `remote_write` | `device`, `file_path`, `content` | Write content to a file on a remote device |
 | `remote_edit` | `device`, `file_path`, `old_string`, `new_string`, `replace_all?` | Edit a file on a remote device by string replacement |

@@ -123,27 +123,42 @@ export function execBashBackground(command: string): { pid: number | undefined }
   return { pid: proc.pid };
 }
 
+/**
+ * After the command's process exits, how long its pipes get to drain. A background job it started
+ * inherits them and can hold them open for as long as it runs; the call returns without waiting for
+ * it, so the job neither stalls the call until its timeout nor gets killed by that timeout. The
+ * pipes stay read after that, so the job never blocks on a full one or dies of SIGPIPE.
+ */
+const EXIT_DRAIN_MS = 500;
+
 function monitorCommand(
   proc: ReturnType<typeof spawn>,
   stdout: OutputAccumulator,
   stderr: OutputAccumulator,
   timeoutMs: number,
 ): Promise<CommandResult> {
+  const snapshot = (exitCode: number, note?: string): CommandResult => ({
+    stdout: stdout.toString(),
+    stderr: note ? joinStderr(stderr.toString(), note) : stderr.toString(),
+    exitCode,
+  });
   return new Promise((resolve) => {
     let settled = false;
+    let drainTimer: ReturnType<typeof setTimeout> | undefined;
     const finish = (result: CommandResult): void => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      clearTimeout(drainTimer);
       resolve(result);
     };
     const timer = setTimeout(() => {
       if (proc.pid) killCommandTree(proc.pid);
-      const message = `Command timed out after ${timeoutMs / 1000}s`;
-      finish({ stdout: stdout.toString(), stderr: joinStderr(stderr.toString(), message), exitCode: 124 });
+      finish(snapshot(124, `Command timed out after ${timeoutMs / 1000}s`));
     }, timeoutMs);
-    proc.on('close', (code) => finish({ stdout: stdout.toString(), stderr: stderr.toString(), exitCode: code ?? 1 }));
-    proc.on('error', (error) => finish({ stdout: stdout.toString(), stderr: joinStderr(stderr.toString(), error.message), exitCode: 127 }));
+    proc.on('exit', (code) => { drainTimer = setTimeout(() => finish(snapshot(code ?? 1)), EXIT_DRAIN_MS); });
+    proc.on('close', (code) => finish(snapshot(code ?? 1)));
+    proc.on('error', (error) => finish(snapshot(127, error.message)));
   });
 }
 

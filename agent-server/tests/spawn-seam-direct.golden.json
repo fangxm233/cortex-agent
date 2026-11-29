@@ -31,7 +31,7 @@
     "CLAUDE_CODE_DISABLE_POLICY_SKILLS": "1",
     "CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1",
     "CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL": "1",
-    "CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT": "1830000",
+    "CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT": "1920000",
     "CLAUDE_CONFIG_DIR": "<CORTEX_HOME>/data/claude",
     "CORTEX_BACKEND": "claude",
     "CORTEX_CONNECTION": "subscription",
@@ -44,7 +44,7 @@
     "FEISHU_CHANNEL": "general",
     "HOME": "/fixture/home",
     "LANG": "C",
-    "MCP_TOOL_TIMEOUT": "1830000",
+    "MCP_TOOL_TIMEOUT": "1920000",
     "PATH": "/usr/bin:/bin",
     "SLACK_CHANNEL": "general"
   }
