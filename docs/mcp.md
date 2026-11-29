@@ -110,8 +110,8 @@ do.
 
 The lead's side of [team mode](./team.md). A session selects this bundle when `teamEnabled` is
 on and it is a web direct session that is not itself a worker, on Claude and PI alike. Workers and
-subagents never load it. Every tool returns at once; worker reports and questions reach the lead
-as new messages.
+subagents never load it. Every tool returns at once; worker reports, which carry workers' questions
+and plans, reach the lead as new messages.
 
 | Tool | Parameters | Description |
 |---|---|---|
@@ -119,7 +119,6 @@ as new messages.
 | `worker_send` | `worker`, `message` | Deliver a message to a worker, folded into its running turn or opening a new one |
 | `worker_list` | `worker?` | The lead's roster, or one worker with its full last report |
 | `worker_stop` | `worker` | Stop a worker's current turn |
-| `worker_answer` | `request_id`, `answers?`, `approved?`, `feedback?` | Resolve a worker's pending question or plan approval |
 
 The bundle is loaded by `agent-server/src/domain/mcp/bundled-server.ts`; the tools are in
 `agent-server/src/domain/mcp/tools/workers.ts` and are served by the `/webhook/team` route.
@@ -131,10 +130,12 @@ leads, ordinary sessions and subagents never do.
 
 | Tool | Parameters | Description |
 |---|---|---|
-| `mark_routine` | none | Mark the current turn as routine: its final reply is recorded for the lead as an unread update and does not wake it. A failed or stopped turn reports anyway |
+| `report_to_lead` | `text` | Deliver a report to the lead at once and wake it; callable at any point of a turn. The worker's final reply wakes the lead only when the turn failed or was stopped, or ended without a report and left the worker settled |
 
 The tool is in `agent-server/src/domain/mcp/tools/workers.ts` and is served by the
-`/webhook/team` route, which refuses it for a session that is not a worker.
+`/webhook/team` route, which refuses it for a session that is not a worker and outside a running
+turn. A worker loads this bundle in place of `cortex-interaction-bridge`: its questions and plans go
+to the lead in reports.
 
 ### cortex-ext
 
@@ -284,7 +285,7 @@ The tools are in `agent-server/src/domain/mcp/tools/ui-file.ts`,
 
 Direct Claude TUI sessions, user-initiated direct Claude print sessions, and
 user-initiated direct PI sessions select this interaction bundle in their
-single Cortex MCP server. Where it is loaded, Claude's native
+single Cortex MCP server, except team workers. Where it is loaded, Claude's native
 `AskUserQuestion`, `EnterPlanMode` and `ExitPlanMode` are removed, so every
 question and plan goes through these tools.
 
@@ -439,8 +440,8 @@ controls:
    only the logical surfaces selected for that session, and an optional
    canonical tool allowlist filters them further. Top-level sessions receive
    core and ext tools, user-initiated sessions add the interaction tools, a
-   team lead adds the worker tools, a worker adds `mark_routine`, and the
-   session's platform adds its delivery tools. Subagents receive no delegation
+   team lead adds the worker tools, a worker gets `report_to_lead` in place of
+   the interaction tools, and the session's platform adds its delivery tools. Subagents receive no delegation
    tools.
 
 2. **A separate Claude configuration** — every Claude process Cortex starts

@@ -86,7 +86,8 @@ export interface EngineSpec {
            streamDeltas?: boolean; captureTranscripts?: boolean; isUserInitiated: boolean;
            /** Team lead: a direct session that also gets the `cortex-workers` tools. */
            teamLead?: boolean;
-           /** Team worker: a direct session that also gets the `cortex-worker-report` tool. */
+           /** Team worker: a direct session that gets the `cortex-worker-report` tool and not the
+            *  interaction tools. */
            teamWorker?: boolean;
            /** Clean mode: `cwd` is the run's workspace, and the backend loads no context files
             *  (AGENTS.md and the like) from it or its ancestors. */

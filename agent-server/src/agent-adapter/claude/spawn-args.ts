@@ -69,11 +69,13 @@ export interface ClaudeSpawnOptions {
   /** True for conversation turns (not subagents or the onNew pre-close turn). Such
    *  sessions additionally get the cortex-interaction-bridge MCP tools
    *  (cortex_plan_enter/exit, cortex_ask_user) because the native EnterPlanMode/ExitPlanMode/
-   *  AskUserQuestion are filtered out by headless `-p`. Non-direct compositions never get them. */
+   *  AskUserQuestion are filtered out by headless `-p`. Non-direct compositions and team workers
+   *  never get them. */
   isUserInitiated?: boolean;
   /** Team lead (team mode): a direct session additionally gets the cortex-workers tools. */
   teamLead?: boolean;
-  /** Team worker (team mode): a direct session additionally gets `mark_routine`. */
+  /** Team worker (team mode): a direct session gets `report_to_lead` instead of the interaction
+   *  tools; its questions and plans go to the lead in reports. */
   teamWorker?: boolean;
 }
 
@@ -125,7 +127,7 @@ export function resolveClaudeMcpBundles(options: ClaudeSpawnOptions): McpBundleN
   const composition = options.mcpComposition ?? 'direct';
   if (composition === 'none') return [];
   const bundles: McpBundleName[] = ['cortex-core', 'cortex-ext'];
-  if (options.isUserInitiated) {
+  if (options.isUserInitiated && !options.teamWorker) {
     bundles.push('cortex-interaction-bridge');
   }
   if (options.teamLead) bundles.push('cortex-workers');

@@ -49,7 +49,7 @@ PI 会话永远拿不到 MCP 版的 `agent` 和 `agent_stop`：PI 注册了自�
 
 ### cortex-workers {#cortex-workers}
 
-[团队模式](./team.md)中主会话一侧的工具。当 `teamEnabled` 开启、且会话是本身不是 worker 的 Web 直接会话时，会选入这个能力组，Claude 和 PI 都一样。worker 和子智能体永远不加载它。所有工具都立即返回；worker 的汇报和提问以新消息的形式到达主会话。
+[团队模式](./team.md)中主会话一侧的工具。当 `teamEnabled` 开启、且会话是本身不是 worker 的 Web 直接会话时，会选入这个能力组，Claude 和 PI 都一样。worker 和子智能体永远不加载它。所有工具都立即返回；worker 的汇报（其中也包括它的提问和计划）以新消息的形式到达主会话。
 
 | 工具 | 参数 | 描述 |
 |---|---|---|
@@ -57,7 +57,6 @@ PI 会话永远拿不到 MCP 版的 `agent` 和 `agent_stop`：PI 注册了自�
 | `worker_send` | `worker`, `message` | 给 worker 发送消息：并入它正在运行的一轮，或开启新的一轮 |
 | `worker_list` | `worker?` | 主会话的 worker 名单，或某个 worker 及其完整的上一份汇报 |
 | `worker_stop` | `worker` | 停止 worker 当前这一轮 |
-| `worker_answer` | `request_id`, `answers?`, `approved?`, `feedback?` | 处理 worker 挂起的提问或计划审批 |
 
 该能力组由 `agent-server/src/domain/mcp/bundled-server.ts` 加载；工具位于 `agent-server/src/domain/mcp/tools/workers.ts`，由 `/webhook/team` 路由提供服务。
 
@@ -67,9 +66,9 @@ PI 会话永远拿不到 MCP 版的 `agent` 和 `agent_stop`：PI 注册了自�
 
 | 工具 | 参数 | 描述 |
 |---|---|---|
-| `mark_routine` | none | 把当前这一轮标记为例行：它的最终回复作为一条未读动态记给主会话，不会唤醒主会话。失败或被停止的一轮仍会照常汇报 |
+| `report_to_lead` | `text` | 立即把汇报送达主会话并唤醒它；一轮中任何时候都可调用。worker 的最终回复只在这一轮失败、被停止，或没有汇报就结束且 worker 已停稳时才唤醒主会话 |
 
-该工具位于 `agent-server/src/domain/mcp/tools/workers.ts`，由 `/webhook/team` 路由提供服务；非 worker 会话调用时会被该路由拒绝。
+该工具位于 `agent-server/src/domain/mcp/tools/workers.ts`，由 `/webhook/team` 路由提供服务；非 worker 会话调用、或不在运行中的一轮里调用时会被该路由拒绝。worker 加载这个能力组来代替 `cortex-interaction-bridge`：它的提问和计划通过汇报交给主会话。
 
 ### cortex-ext {#cortex-ext}
 
@@ -143,7 +142,7 @@ Web 工作台专属的 MCP 服务器。仅当会话源自 Web UI（其频道带 
 
 ### cortex-interaction-bridge {#cortex-interaction-bridge}
 
-直接 Claude TUI 会话、用户发起的直接 Claude print 会话，以及用户发起的直接 PI 会话，都会在各自唯一的 Cortex MCP 服务器中选入这个交互能力组。在加载了它的会话里，Claude 原生的 `AskUserQuestion`、`EnterPlanMode` 和 `ExitPlanMode` 会被移除，因此所有提问和计划都经由这些工具。
+直接 Claude TUI 会话、用户发起的直接 Claude print 会话，以及用户发起的直接 PI 会话（团队 worker 除外），都会在各自唯一的 Cortex MCP 服务器中选入这个交互能力组。在加载了它的会话里，Claude 原生的 `AskUserQuestion`、`EnterPlanMode` 和 `ExitPlanMode` 会被移除，因此所有提问和计划都经由这些工具。
 
 | 工具 | 参数 | 描述 |
 |---|---|---|
@@ -228,7 +227,7 @@ plugin 目录和 Settings API 只公开经过脱敏的摘要。stdio 摘要包�
 
 MCP 工具跨越了从智能体进程到 agent-server 内部和远程机器的信任边界。已安装的 plugin 属于由管理员信任的代码。对于 portable 的根目录 `mcp.json`，分配时的确认会明确展示新增的能力，但它既不是沙箱，也不是独立的授权边界。legacy 的 Claude-native MCP 配置不经过这一确认。Cortex 施加以下控制：
 
-1. **注册级可用性** — Cortex 内置服务器只注册为该会话选中的逻辑工具面，可选的规范化工具 allowlist 会进一步过滤。顶层会话获得 core 和 ext 工具，用户发起的会话再加交互工具，团队主会话加 worker 工具，worker 加 `mark_routine`，会话所属平台再加上它的投递工具。子智能体拿不到任何委派工具。
+1. **注册级可用性** — Cortex 内置服务器只注册为该会话选中的逻辑工具面，可选的规范化工具 allowlist 会进一步过滤。顶层会话获得 core 和 ext 工具，用户发起的会话再加交互工具，团队主会话加 worker 工具，worker 以 `report_to_lead` 代替交互工具，会话所属平台再加上它的投递工具。子智能体拿不到任何委派工具。
 
 2. **独立的 Claude 配置** — Cortex 启动的每个 Claude 进程都以 `CLAUDE_CONFIG_DIR=$CORTEX_HOME/data/claude` 运行，因此为你终端里的 Claude Code（`~/.claude`）配置的 MCP 服务器和 plugin 不属于 Cortex 会话。执行环境的 `settingSources` 可以进一步限定 Claude 读取哪些设置文件。显式分配的 legacy plugin 目录中的 Claude-native `.mcp.json` 仍会被 Claude 加载。
 

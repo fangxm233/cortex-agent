@@ -29,6 +29,8 @@ export interface CompactSessionDeps {
     clearBoardBlockDelivery(sessionId: string): Promise<unknown>;
     /** The same for the delivered [Authorized Paths] list of a clean session. */
     clearAllowedPathsBlockDelivery(sessionId: string): Promise<unknown>;
+    /** The same for a team worker's [Worker] rules. */
+    clearWorkerBlockDelivery(sessionId: string): Promise<unknown>;
   };
   /** The registry's one answer to "may a command touch this session's pooled engine": see
    *  `core/session-state.ts`'s `channelEngineBusy`. */
@@ -99,6 +101,7 @@ async function applyCompactResult(
   await deps.sessions.updateContextUsage(session.sessionId, contextUsage);
   await deps.sessions.clearBoardBlockDelivery(session.sessionId);
   await deps.sessions.clearAllowedPathsBlockDelivery(session.sessionId);
+  await deps.sessions.clearWorkerBlockDelivery(session.sessionId);
   deps.publish({
     sessionId: session.sessionId,
     channel: session.channel,

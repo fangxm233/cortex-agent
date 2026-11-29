@@ -333,6 +333,20 @@ export class SessionRegistryRepo {
     ));
   }
 
+  /** Record which version of the `[Worker]` rules this worker's backend history now holds. */
+  async markWorkerBlockDelivered(sessionId: string, version: string): Promise<Session | null> {
+    return this.updateById(sessionId, (record) => (
+      record.workerBlockFor === version ? record : { ...record, workerBlockFor: version }
+    ));
+  }
+
+  /** Forget the delivered rules so the next turn re-sends them; compaction drops the delivered copy. */
+  async clearWorkerBlockDelivery(sessionId: string): Promise<Session | null> {
+    return this.updateById(sessionId, (record) => (
+      record.workerBlockFor == null ? record : { ...record, workerBlockFor: null }
+    ));
+  }
+
   /** Replace a session's authorized paths. `allowedPathsBlockFor` is left alone: a list that no
    *  longer matches it is what delivers the `[Authorized Paths]` block on the next turn. */
   async setAllowedPaths(sessionId: string, allowedPaths: AllowedPath[]): Promise<Session | null> {

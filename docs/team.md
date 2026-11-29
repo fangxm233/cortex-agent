@@ -40,10 +40,9 @@ workers or across many hours, the lead also opens a [board](#boards) so you can 
 ## How work flows
 
 ```
-you ⇄ lead ── worker_spawn / worker_send ──────────▶ worker
-        ▲  ◀── report at the end of each worker turn ──┤
-        │  ◀── question / plan approval notice ────────┤
-        └──── worker_answer ──────────────────────────▶ (pending request resolved)
+you ⇄ lead ── worker_spawn / worker_send ─────────────▶ worker
+        ◀── report_to_lead, at any point of a turn ──────┤
+        ◀── final reply, only when nothing else will ────┤
 you ─────────── open the worker and talk to it directly ──▶ worker
 ```
 
@@ -52,44 +51,51 @@ turn, and the worker's report wakes it later. A message sent to a running worker
 its current turn; to an idle worker it starts a new one. While the server is about to restart,
 both tools return an error instead of dispatching, and the lead tries again after the restart.
 
-**Reports.** Each worker turn ends in a report unless the worker marks it routine (below): its
-final reply reaches the lead as a message headed `[Worker <name> · completed|failed|stopped]` with
-a one-line status, and wakes it. A report that arrives while the lead is mid-turn is folded into
-that turn. Turns you start yourself by typing in a worker are not reported; the lead's roster
-marks that worker as one you have talked to. A server restart does not lose a report: one that
-ends while a restart is pending reaches the lead once the server is back. A worker's finished
-turn raises no notification on the web page, the desktop app or Android; you hear about it when
-the lead's own turn ends.
+**Reports.** A worker reaches its lead with `report_to_lead`. The report is delivered at once as a
+message headed `[Worker <name> · report]` with a one-line status, and wakes the lead; one that
+arrives while the lead is mid-turn is folded into that turn. A worker can report in the middle of a
+turn and keep working. It reports results, milestones, failures, blockers, and questions and plans
+it needs settled, and leaves out acknowledgements and work that is still running. Turns you start
+yourself by typing in a worker are not reported on their own, though the worker can still send a
+report from them; the lead's roster marks that worker as one you have talked to. A server restart
+does not lose a report: one sent while a restart is pending reaches the lead once the server is
+back. A worker's report raises no notification on the web page, the desktop app or Android; you
+hear about it when the lead's own turn ends.
 
-**Routine updates.** A turn with nothing new for the lead, such as a stale or duplicate signal, a
-routine check that found everything as expected, or work still running with no change, should not
-wake it. The worker marks such a turn by calling `mark_routine` before its final reply. The reply
-then shows in the lead's chat as a routine update and in `worker_list`, and goes into the lead's
-inbox of unread updates instead of waking it. A failed or stopped turn always reports, marked or
-not. The lead reads its unread updates the next time it hears anything: they are appended as the
-last section, headed `[Unread routine updates]`, to the next report or question notice it
-receives, or added to the `[Team]` block of its next turn, whichever comes first. Each update is
-one line, the first line of the reply with its time, grouped by worker. The lead's chat does not
-display that section, since each of those updates already has its own row. Once given to the
-lead, an update counts as read and is not repeated. The inbox survives a restart and keeps the last
-five updates per worker, noting how many older ones it left out.
+**Final replies.** A worker's final reply stays in its own chat and does not wake the lead, except
+where the lead would otherwise wait on a worker that has stopped. A turn that fails or is stopped
+delivers its final reply as a report headed `[Worker <name> · failed]` or `[Worker <name> · stopped]`. So does a
+turn that ends without a report and leaves the worker settled, with nothing running and no open
+waitpoint or running [monitor](./monitors.md) to wake it again (`[Worker <name> · completed]`).
 
-**Questions and plans.** When a worker calls `cortex_ask_user` or submits a plan with
-`cortex_plan_exit`, the request shows up as a card in the worker's session and as a notice in the
-lead's conversation. The lead answers with
-`worker_answer`. It may answer questions and approve plans on its own judgement, and asks you
-with `cortex_ask_user` when it is unsure what you would want. You can answer on the worker's card
-yourself; whichever answer arrives first is the one the worker gets.
+**Routine updates.** The final reply of any other turn that sent no report, typically an
+acknowledgement or a check on work still running, becomes a routine update. It shows in the lead's
+chat as a routine update and in `worker_list`, and goes into the lead's inbox of unread updates
+instead of waking it. A turn that did report keeps its final reply in the worker's chat only. The
+lead reads its unread updates the next time it hears anything: they are appended as the last
+section, headed `[Unread routine updates]`, to the next report it receives, or added to the
+`[Team]` block of its next turn, whichever comes first. Each update is one line, the first line of
+the reply with its time, grouped by worker. The lead's chat does not display that section, since
+each of those updates already has its own row. Once given to the lead, an update counts as read and
+is not repeated. The inbox survives a restart and keeps the last five updates per worker, noting how
+many older ones it left out.
+
+**Questions and plans.** Workers have no `cortex_ask_user` or plan-mode tools. A worker that needs a
+decision or an approval puts the question or plan in a report and ends its turn, and the lead
+answers with `worker_send`. The lead decides on its own judgement and asks you with
+`cortex_ask_user` when it is unsure what you would want. When you talk to a worker directly, it asks
+you in its replies.
 
 **Roster.** While a lead has active workers or unread updates, each of its turns opens with a
 short `[Team]` block: a few working rules, one line per active worker (status, brief, last report,
 and whether you have talked to it), one line counting the inactive ones, and any unread updates. A
 worker with no turn running that still holds an open waitpoint or a running
-[monitor](./monitors.md) is listed as waiting on external, not idle. A worker's first turn opens with a `[Worker]` block telling it who its lead is and how its
-replies are used.
+[monitor](./monitors.md) is listed as waiting on external, not idle. A worker's first turn opens with
+a `[Worker]` block telling it who its lead is and how to report to it. The block comes back on the
+next turn after context compaction, and after an update that changes these rules.
 
-**Inactive workers.** A worker counts as inactive once it has nothing running, no question or plan
-waiting, no open waitpoint or running monitor, and no activity for three hours. Inactivity never deletes a worker; an inactive
+**Inactive workers.** A worker counts as inactive once it has nothing running, no open waitpoint or
+running monitor, and no activity for three hours. Inactivity never deletes a worker; an inactive
 one simply folds out of view. The `[Team]` block counts it instead of listing it, `worker_list` names
 it on a single *Inactive* line, and the workbench lists it last. `worker_send` reaches an inactive
 worker like any other, and the new turn makes it active again. Deleting a lead from its session menu
@@ -109,10 +115,10 @@ The lead's tools come from the `cortex-workers` MCP bundle (see [MCP](./mcp.md))
 | `worker_send` | `worker`, `message` | Continues, redirects or briefs a worker, inactive ones included |
 | `worker_list` | `worker?` | The roster, or one worker in detail with its model and full last report |
 | `worker_stop` | `worker` | Stops the worker's current turn |
-| `worker_answer` | `request_id`, `answers?` or `approved?` + `feedback?` | Answers a worker's question, or approves or rejects its plan |
 
-Workers get one tool of their own from the `cortex-worker-report` bundle: `mark_routine`, which
-takes no parameters and marks the current turn as a routine update (see above).
+Workers get one tool of their own from the `cortex-worker-report` bundle: `report_to_lead`, whose
+single `text` parameter is the report (see above). They do not get the interaction tools
+(`cortex_ask_user`, `cortex_plan_enter`, `cortex_plan_exit`).
 
 ## In the workbench
 
@@ -133,25 +139,22 @@ takes no parameters and marks the current turn as a routine update (see above).
   are folded at the bottom of the list.
 - A worker's header starts with its lead's title, which takes you back to the lead. The composer
   works as in any session, so you can talk to a worker directly.
-- A worker never waits on you: its questions and plans go to its lead, and while it waits for the
-  answer it shows as running, like any worker mid-turn. The amber dot is reserved for requests only
-  you can answer, so it never appears on a worker.
+- A worker never waits on you: it has no tools that ask, and its questions and plans reach its lead
+  in reports. The amber dot is reserved for requests only you can answer, so it never appears on a
+  worker.
 - In a worker's transcript, messages from the lead appear as your own messages labelled *From
   lead session*.
 - In the lead's chat, what the lead does to its workers shows as quiet rows of its own rather than
   tool calls. A spawn is one line with the worker and its model, with the first two lines of its
-  brief under it; on a phone the model moves to the line's tooltip and the opened brief. A message or an answer is one line naming the worker; click it for the full text.
-  A stop is one line too. An answer that directly follows its request folds into that request's
-  line.
-- Worker traffic in between the lead's replies (reports, routine updates and requests) gathers
-  into one line per worker per run: the worker's status dot, its name, its latest report or request
-  (or the latest routine update in muted text when the run holds nothing else) and when it
-  happened. Where a request stands, such as *Question answered*, and the worker's live status, such
-  as *running 3m*, are in the line's tooltip and accessible name. Click it to open a timeline where
-  routine updates read quieter than reports and each entry expands to the full text, with a link
-  to the worker's session. Several workers in one run get a line each. A worker whose question or
-  plan is still unanswered keeps its request's tag on the line. Live status appears only on a
-  worker's latest line; older lines show when they happened.
+  brief under it; on a phone the model moves to the line's tooltip and the opened brief. A message
+  is one line naming the worker; click it for the full text. A stop is one line too.
+- Worker traffic in between the lead's replies (reports and routine updates) gathers into one line
+  per worker per run: the worker's status dot, its name, its latest report (or the latest routine
+  update in muted text when the run holds nothing else) and when it happened. The worker's live
+  status, such as *running 3m*, is in the line's tooltip and accessible name. Click it to open a
+  timeline where routine updates read quieter than reports and each entry expands to the full text,
+  with a link to the worker's session. Several workers in one run get a line each. Live status
+  appears only on a worker's latest line; older lines show when they happened.
 - When the lead is idle while workers are still running or waiting on something, the chat ends
   with a line naming who it is waiting on, such as *Lead is waiting for docs to report*.
 
@@ -262,12 +265,10 @@ a board follows light and dark mode, the palette and the accent. To restyle ever
 
 - A lead runs at most eight workers at once.
 - Only web sessions lead. Slack, Feishu and scheduled sessions do not get worker tools.
-- A blocking question or plan waits at most 30 minutes, the same limit as any interaction, and
-  pending requests do not survive a server restart.
 - Files, views and decisions a worker sends appear in the worker's own session. The worker names
   the paths in its report so the lead can pass them on. Decisions from a session bound to a board
   also gather on the board.
 - Workers live as long as their lead. Session retention removes a lead and its workers together.
 - With team mode off, leads lose the worker tools and the roster from their next turn, reports
-  and request routing stop, and existing workers behave as ordinary sessions whose questions come
-  to you. Their finished turns still raise no notification.
+  stop, and existing workers behave as ordinary sessions: they get the interaction tools back and
+  their questions come to you. Their finished turns still raise no notification.

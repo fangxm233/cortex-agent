@@ -7,8 +7,9 @@ export interface TeamOutboxEntry {
   id: string;
   leadId: string;
   workerId: string;
-  status: 'completed' | 'failed' | 'stopped';
-  /** The worker's full final reply for that turn. */
+  /** `report`: sent with `report_to_lead`; otherwise the status of the turn whose final reply it is. */
+  status: 'completed' | 'failed' | 'stopped' | 'report';
+  /** The full report text, or the turn's full final reply. */
   text: string;
   at: number;
 }

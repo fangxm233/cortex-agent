@@ -21,13 +21,9 @@ import { isRebuildHeld } from '@domain/system/rebuild-hold.js';
 import { deliverToSession, type DeliverToSessionOptions } from './session-gateway.js';
 import { orchestrationBus } from './runtime.js';
 import { cancelChannelRuns } from './routing/commands/cancel.js';
-import { interactionRecords, type InteractionRecords } from './interactions/interaction-records.js';
-import { planApprovals } from './interactions/plan-approvals.js';
-import { answerQuestion } from './interactions/answer-question.js';
-import { getGroupByHookRequestId } from './interactions/ask-user-question.js';
-import { respondToPlan } from './interactions/plan-response.js';
+import { deliverWorkerReport, type WorkerReportOutcome } from './team-delivery.js';
 import {
-  briefOf, clearDispatch, describeTeam, formatAge, inactiveLine, isWorkerBusy, markTurnRoutine, noteDispatch,
+  briefOf, clearDispatch, describeTeam, formatAge, inactiveLine, isWorkerBusy, noteDispatch, noteTurnReported,
   rosterLine, statusLabel, type WorkerView,
 } from './team-state.js';
 
@@ -38,8 +34,6 @@ export interface TeamWebhookReply {
   data?: unknown;
   error?: string;
 }
-
-type Outcome = 'resolved' | 'already-resolved' | 'not-found';
 
 export interface TeamWebhookDeps {
   sessions: Pick<typeof sessionStore, 'getById' | 'listWorkers' | 'rename' | 'bindBoard'>;
@@ -59,17 +53,12 @@ export interface TeamWebhookDeps {
   applySelection: typeof applyChannelSelection;
   /** Refuses a model the delegation policy does not admit. Absent: any model may be named. */
   checkModel?: CheckDelegatedModel;
-  interactions: Pick<InteractionRecords, 'get'>;
-  answerQuestion: (requestId: string, answers: Record<string, string>) => Outcome;
-  /** The question texts of a pending ask, or null when it has no live group. */
-  questionTexts: (requestId: string) => string[] | null;
-  respondPlan: (requestId: string, approved: boolean, feedback: string) => Outcome;
   describeTeam: (leadSessionId: string) => Promise<WorkerView[]>;
   /** True while the server refuses new turns ahead of a restart. */
   held: () => boolean;
-  /** Mark the worker's current turn routine. False when it has no live turn: a mark made then
-   *  would attach to whichever turn ends next (a keep-warm fork once did this). */
-  markRoutine: (workerId: string) => boolean;
+  /** Deliver a worker's report and note that its current turn reported. `no-turn` when it has no
+   *  live turn: a note made then would attach to whichever turn ends next. */
+  report: (workerId: string, text: string) => Promise<WorkerReportOutcome | 'no-turn'>;
   now: () => number;
 }
 
@@ -94,22 +83,13 @@ const defaultDeps: TeamWebhookDeps = {
   resolveSelection: (layers, partial) => resolveDaemonSelection(layers, partial),
   applySelection: (request) => applyChannelSelection(request),
   checkModel: (check) => checkDelegatedModel(check),
-  interactions: interactionRecords,
-  answerQuestion: (requestId, answers) => answerQuestion(requestId, answers, 'agent'),
-  questionTexts: (requestId) => {
-    const group = getGroupByHookRequestId(requestId) as { questions?: Array<{ question: string }> } | null;
-    return group?.questions ? group.questions.map(q => q.question) : null;
-  },
-  respondPlan: (requestId, approved, feedback) => respondToPlan(
-    { planApprovals, interactionRecords }, requestId, approved, feedback, 'agent',
-  ),
   describeTeam: (leadSessionId) => describeTeam(leadSessionId),
   held: () => isRebuildHeld(),
-  markRoutine: (workerId) => {
+  report: async (workerId, text) => {
     const { executionId } = sessionState(workerId);
-    if (!executionId) return false;
-    markTurnRoutine(workerId, executionId);
-    return true;
+    if (!executionId) return 'no-turn';
+    noteTurnReported(workerId, executionId);
+    return deliverWorkerReport(workerId, text);
   },
   now: () => Date.now(),
 };
@@ -312,52 +292,32 @@ async function stop(lead: Session, data: Record<string, any>, deps: TeamWebhookD
   return ok(stopped > 0 ? 'Stopped its running turn.' : 'It had nothing running.');
 }
 
-async function answer(lead: Session, data: Record<string, any>, deps: TeamWebhookDeps): Promise<TeamWebhookReply> {
-  const requestId = str(data.request_id);
-  if (!requestId) throw new TeamError('request_id required');
-  const record = deps.interactions.get(requestId);
-  if (!record) return ok('not-found: no pending request with that id.', { outcome: 'not-found' });
-  const workers = await deps.sessions.listWorkers(lead.sessionId);
-  if (!workers.some(w => w.sessionId === record.sessionId)) {
-    throw new TeamError('that request does not belong to one of your workers');
-  }
-  let outcome: Outcome;
-  if (record.kind === 'ask-user') {
-    const answers = data.answers;
-    if (!answers || typeof answers !== 'object' || Array.isArray(answers)) {
-      throw new TeamError('answers required for a question: an object keyed by the question text');
-    }
-    const normalized = Object.fromEntries(Object.entries(answers).map(([q, a]) => [q, String(a)]));
-    const missing = (deps.questionTexts(requestId) ?? []).filter(q => !(q in normalized));
-    if (missing.length > 0) {
-      throw new TeamError(`answers must be keyed by the exact question text; unanswered: ${missing.map(q => JSON.stringify(q)).join(', ')}`);
-    }
-    outcome = deps.answerQuestion(requestId, normalized);
-  } else {
-    if (typeof data.approved !== 'boolean') throw new TeamError('approved (true/false) required for a plan');
-    outcome = deps.respondPlan(requestId, data.approved, str(data.feedback));
-  }
-  const text = outcome === 'resolved' ? 'resolved: the worker has your answer.'
-    : outcome === 'already-resolved' ? 'already-resolved: the request was answered already (possibly by the user).'
-      : 'not-found: the request is no longer pending.';
-  return ok(text, { outcome });
-}
-
 const ACTIONS: Record<string, (lead: Session, data: Record<string, any>, deps: TeamWebhookDeps) => Promise<TeamWebhookReply>> = {
-  spawn, send, list, stop, answer,
+  spawn, send, list, stop,
 };
 
-/** `mark_routine`, the one action a worker calls: its current turn's reply will not wake the lead. */
-async function routine(data: Record<string, any>, deps: TeamWebhookDeps): Promise<TeamWebhookReply> {
+/** What `report_to_lead` says back for each outcome; `delivered` and `kept` are successes. */
+const REPORT_OUTCOMES: Record<WorkerReportOutcome | 'no-turn', { done: boolean; text: string }> = {
+  delivered: { done: true, text: 'Delivered to the lead. Continue if there is more to do; your final reply this turn stays in your own chat.' },
+  kept: { done: true, text: 'The server is about to restart: your report is kept and reaches the lead once it is back.' },
+  'no-lead': { done: false, text: 'your lead is gone or team mode is off: nothing was reported' },
+  'no-turn': { done: false, text: 'no turn in progress: nothing was reported' },
+};
+
+/** `report_to_lead`, the one action a worker calls: deliver a report that wakes its lead. */
+async function report(data: Record<string, any>, deps: TeamWebhookDeps): Promise<TeamWebhookReply> {
   const sessionId = str(data.sessionId);
   const worker = sessionId ? await deps.sessions.getById(sessionId) : null;
-  if (!isTeamWorker(worker)) throw new TeamError('mark_routine is only available to a team worker');
-  if (!deps.markRoutine(worker!.sessionId)) throw new TeamError('no turn in progress: nothing was marked');
-  return ok('Marked routine: your final reply this turn is recorded for the lead as a routine update '
-    + 'and does not wake it. Keep that reply to one or two lines.');
+  if (!isTeamWorker(worker)) throw new TeamError('report_to_lead is only available to a team worker');
+  const text = str(data.text);
+  if (!text) throw new TeamError('text required');
+  const outcome = await deps.report(worker!.sessionId, text);
+  const reply = REPORT_OUTCOMES[outcome];
+  if (!reply.done) throw new TeamError(reply.text);
+  return ok(reply.text, { outcome });
 }
 
-/** `/webhook/team`: the daemon side of the `cortex-workers` tools and of a worker's `mark_routine`.
+/** `/webhook/team`: the daemon side of the `cortex-workers` tools and of a worker's `report_to_lead`.
  *  Every action re-checks the caller's role under the current setting, and every action returns
  *  without waiting on a worker. */
 export async function handleTeamWebhook(
@@ -365,7 +325,7 @@ export async function handleTeamWebhook(
   deps: TeamWebhookDeps = defaultDeps,
 ): Promise<TeamWebhookReply> {
   try {
-    if (str(data?.action) === 'routine') return await routine(data, deps);
+    if (str(data?.action) === 'report') return await report(data, deps);
     const action = ACTIONS[str(data?.action)];
     if (!action) return { success: false, error: `unknown action: ${String(data?.action)}` };
     const lead = await requireLead(data, deps);

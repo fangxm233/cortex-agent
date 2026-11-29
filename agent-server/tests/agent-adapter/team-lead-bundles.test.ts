@@ -83,23 +83,25 @@ function workerSpec(composition: McpComposition = 'direct') {
   return s;
 }
 
-test('Claude: a worker gets mark_routine and no worker tools; the flag is part of the pool identity', () => {
+test('Claude: a worker gets report_to_lead, no worker or interaction tools; the flag is part of the pool identity', () => {
   const worker = resolveClaudeMcpBundles({ ...WEB, teamWorker: true });
   assert.ok(worker.includes('cortex-worker-report'));
   assert.ok(!worker.includes('cortex-workers'));
+  assert.ok(!worker.includes('cortex-interaction-bridge'), 'its questions and plans go to the lead in reports');
   assert.ok(!resolveClaudeMcpBundles({ ...WEB, teamLead: true }).includes('cortex-worker-report'));
   assert.ok(!resolveClaudeMcpBundles({ ...WEB, teamWorker: true, mcpComposition: 'none' }).includes('cortex-worker-report'));
   assert.notEqual(claudeSpecIdentity(workerSpec()), claudeSpecIdentity(spec(false)));
   assert.notEqual(claudeSpecIdentity(workerSpec()), claudeSpecIdentity(spec(true)));
 });
 
-test('Pi: the worker env flag selects mark_routine; it is reset when inherited and never reaches children', () => {
+test('Pi: the worker env flag selects report_to_lead without the interaction tools; it is reset when inherited and never reaches children', () => {
   const request = buildSessionRequest(workerSpec(), {
     agentDir: '/tmp/pi-agent', sessionDir: '/tmp/pi-sessions', sessionPath: null, cwd: '/tmp', streamDeltas: true,
   });
   assert.equal(request.env[PI_TEAM_WORKER_ENV], '1');
   assert.ok(bundlesOf(request.env).includes('cortex-worker-report'));
   assert.ok(!bundlesOf(request.env).includes('cortex-workers'));
+  assert.ok(!bundlesOf(request.env).includes('cortex-interaction-bridge'));
   assert.equal(piRequest(false).env[PI_TEAM_WORKER_ENV], undefined);
   assert.notEqual(sessionIdentity(request), sessionIdentity(piRequest(false)));
   const child = buildChildEnv({ [PI_TEAM_WORKER_ENV]: '1', [PI_MCP_COMPOSITION_ENV]: 'direct' }, '/tmp/a');

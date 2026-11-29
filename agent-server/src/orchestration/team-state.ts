@@ -19,9 +19,12 @@ import { interactionRecords, type InteractionIndexEntry } from './interactions/i
 
 export type WorkerTurnStatus = 'completed' | 'failed' | 'stopped';
 
+/** `report`: sent with `report_to_lead`. The others: a turn's final reply delivered by its ending. */
+export type WorkerReportKind = WorkerTurnStatus | 'report';
+
 export interface WorkerReport {
-  status: WorkerTurnStatus;
-  /** The worker's full final reply for that turn. */
+  status: WorkerReportKind;
+  /** The full report text, or the turn's full final reply. */
   text: string;
   at: number;
 }
@@ -59,9 +62,6 @@ const dispatchedAt = new Map<string, number>();
 const historyLoaded = new Set<string>();
 /** sessionId → worker name, learned whenever a worker is described. */
 const workerNames = new Map<string, string>();
-/** Request id of a forwarded question or plan → the worker that raised it. */
-const requestWorkers = new Map<string, string>();
-const REQUEST_WORKERS_MAX = 500;
 
 export function briefOf(prompt: string): string {
   const line = prompt.split('\n').map(l => l.trim()).find(Boolean) ?? '';
@@ -83,7 +83,7 @@ export function clearDispatch(workerId: string): void {
 /** Drop what is kept in memory about deleted sessions. */
 export function forgetTeamSessions(sessionIds: Iterable<string>): void {
   for (const id of sessionIds) {
-    for (const map of [reports, briefs, dispatchedAt, workerNames, routineMarks]) map.delete(id);
+    for (const map of [reports, briefs, dispatchedAt, workerNames, reportedTurns]) map.delete(id);
     userTouched.delete(id);
     historyLoaded.delete(id);
   }
@@ -100,45 +100,25 @@ export function recordWorkerReport(workerId: string, report: WorkerReport): void
   reports.set(workerId, report);
 }
 
-/** workerId → the run whose turn the worker marked routine (null when no run was registered). */
-const routineMarks = new Map<string, string | null>();
+/** workerId → the run in which the worker called `report_to_lead`. */
+const reportedTurns = new Map<string, string>();
 
-/** The worker called `mark_routine`: its current turn's final reply is a routine update. */
-export function markTurnRoutine(workerId: string, executionId: string | null): void {
-  routineMarks.set(workerId, executionId);
+/** The worker reported to its lead during the turn of this run. */
+export function noteTurnReported(workerId: string, executionId: string): void {
+  reportedTurns.set(workerId, executionId);
 }
 
-/** Whether the turn of this run was marked routine. Consumes the mark either way, so a mark left by a
- *  turn that never reported (an auto-resumed rate limit) cannot leak into a later run. */
-export function takeRoutineMark(workerId: string, executionId: string | null): boolean {
-  if (!routineMarks.has(workerId)) return false;
-  const marked = routineMarks.get(workerId)!;
-  routineMarks.delete(workerId);
-  return marked === null || executionId === null || marked === executionId;
-}
-
-/** A worker's question or plan was forwarded to its lead under this request id. */
-export function noteWorkerRequest(requestId: string, workerName: string): void {
-  requestWorkers.delete(requestId);
-  requestWorkers.set(requestId, workerName);
-  if (requestWorkers.size > REQUEST_WORKERS_MAX) requestWorkers.delete(requestWorkers.keys().next().value!);
-}
-
-/** The worker behind a request id the lead answers, or null when it is not known. Falls back to
- *  the interaction's session for a request forwarded before a restart. */
-export function workerNameForRequest(
-  requestId: string,
-  sessionOfRequest: (id: string) => string | null = (id) => interactionRecords.get(id)?.sessionId ?? null,
-): string | null {
-  const known = requestWorkers.get(requestId);
-  if (known) return known;
-  const sessionId = sessionOfRequest(requestId);
-  return sessionId ? workerNames.get(sessionId) ?? null : null;
+/** Whether the worker reported during the turn of this run. Consumes the note either way, so a note
+ *  left by a turn that never ended normally (an auto-resumed rate limit) cannot leak into a later run. */
+export function takeTurnReported(workerId: string, executionId: string | null): boolean {
+  const reported = reportedTurns.get(workerId);
+  reportedTurns.delete(workerId);
+  return reported !== undefined && (executionId === null || reported === executionId);
 }
 
 export function _resetTeamState(): void {
   reports.clear(); briefs.clear(); userTouched.clear(); dispatchedAt.clear(); historyLoaded.clear();
-  workerNames.clear(); requestWorkers.clear(); routineMarks.clear();
+  workerNames.clear(); reportedTurns.clear();
 }
 
 /** A waitpoint that will still wake its owner: armed, or fired with the wake not yet delivered. */

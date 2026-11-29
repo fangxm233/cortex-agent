@@ -36,7 +36,7 @@ export interface PIEnvOptions {
   enableInteractionBridge?: boolean;
   /** Trusted marker loading the team-lead worker tools. */
   enableTeamLead?: boolean;
-  /** Trusted marker loading the team worker's `mark_routine`. */
+  /** Trusted marker loading the team worker's `report_to_lead`. */
   enableTeamWorker?: boolean;
   /** Explicit marker for the restricted PI subagent surface. */
   subagentMarker?: string | null;
@@ -207,6 +207,7 @@ export function buildSessionRequest(
     mcpToolAllowlist: spec.mcp.allowlist,
     enableInteractionBridge: composition === 'direct'
       && spec.flags.isUserInitiated === true
+      && spec.flags.teamWorker !== true
       && marker === undefined,
     enableTeamLead: composition === 'direct'
       && spec.flags.teamLead === true
