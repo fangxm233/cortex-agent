@@ -643,6 +643,27 @@ test('each account follows its own window policy, else the provider-wide one', a
   assert.equal(mod.isProviderModeRateLimited('anthropic', 'subscription'), true);
 });
 
+test('the throttle holds from the lower of the soft and stop thresholds and releases below it', async (t) => {
+  await updateSettings({ providerRateLimits: { anthropic: { accounts: {
+    work: { windows: [{ type: 'five_hour', enabled: false, stopThreshold: 0.97 }] },
+    school: { windows: [{ type: 'five_hour', enabled: true, threshold: 0.8, stopThreshold: 0.92 }] },
+  } } } });
+  const mod = await freshModuleWithCleanup(t);
+  await mod.initRateLimitThrottle(makeAdapterStub(), makePersistenceStub() as any);
+  const resetsAt = Math.floor(Date.now() / 1000) + 300;
+  const source = (mode: string) => ({ provider: 'anthropic', displayName: 'Anthropic', mode });
+
+  await mod.handleRateLimitEvent({ rateLimitType: 'five_hour', utilization: 0.9, resetsAt }, source('work'));
+  assert.equal(mod.isProviderModeRateLimited('anthropic', 'work'), false);
+  await mod.handleRateLimitEvent({ rateLimitType: 'five_hour', utilization: 0.97, resetsAt }, source('work'));
+  assert.equal(mod.isProviderModeRateLimited('anthropic', 'work'), true);
+  await mod.handleRateLimitEvent({ rateLimitType: 'five_hour', utilization: 0.81, resetsAt }, source('school'));
+  assert.equal(mod.isProviderModeRateLimited('anthropic', 'school'), true);
+
+  await mod.releaseRecoveredQuota('anthropic', [{ type: 'five_hour', utilization: 0.96 }], 'work');
+  assert.equal(mod.isProviderModeRateLimited('anthropic', 'work'), false);
+});
+
 test('disabled quota policy ignores new usage windows while outage windows still activate', async (t) => {
   await updateSettings({ providerRateLimits: { 'provider-a': { enabled: false } } });
   const mod = await freshModuleWithCleanup(t);

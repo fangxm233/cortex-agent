@@ -17,19 +17,34 @@ export function sameWindowIdentity(
   return candidate.type === type && (type !== 'model_scoped' || candidate.label === label);
 }
 
+export interface WindowPolicy {
+  enabled: boolean;
+  threshold: number | null;
+  /** Set only on a five_hour window: where a running automatic turn stops. */
+  stopThreshold: number | null;
+}
+
 /** Account window policy, provider window policy, legacy provider switch, then defaults. */
 export function resolveProviderPolicy(
   provider: string, route: string | null | undefined, type: string, label?: string,
-): { enabled: boolean; threshold: number | null } {
+): WindowPolicy {
   const override = getSettings().providerRateLimits[provider];
   const matches = (candidate: { type: string; label?: string }) => sameWindowIdentity(type, label, candidate);
   const window = override?.accounts?.[rateLimitPolicyAccount(provider, route)]?.windows.find(matches)
     ?? override?.windows?.find(matches);
-  if (window) return { enabled: window.enabled, threshold: window.threshold ?? null };
+  if (window) return { enabled: window.enabled, threshold: window.threshold ?? null, stopThreshold: window.stopThreshold ?? null };
   if (typeof override?.enabled === 'boolean') {
-    return { enabled: override.enabled, threshold: override.threshold ?? null };
+    return { enabled: override.enabled, threshold: override.threshold ?? null, stopThreshold: null };
   }
-  return { enabled: true, threshold: null };
+  return { enabled: true, threshold: null, stopThreshold: null };
+}
+
+/** Where new automatic work stops being admitted: the enabled soft threshold or the stop threshold,
+ *  whichever is lower. A stopped turn has to find its window paused, or it could not resume. */
+export function pauseThreshold(type: string, policy: WindowPolicy): number | null {
+  const soft = policy.enabled ? thresholdFor(type, policy.threshold) : null;
+  if (soft === null || policy.stopThreshold === null) return soft ?? policy.stopThreshold;
+  return Math.min(soft, policy.stopThreshold);
 }
 
 export function isWeeklyQuotaWindow(window: { type: string }): boolean {

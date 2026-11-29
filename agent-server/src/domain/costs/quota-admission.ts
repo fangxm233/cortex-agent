@@ -9,7 +9,7 @@ import {
   blockingQuotaEvidence, defaultQuotaRoute, epochMs, mergeQuotaEvidence, quotaObservations,
   QUOTA_TYPES, type QuotaWindowEvidence,
 } from './quota-window-evidence.js';
-import { isWeeklyQuotaWindow, modelMatches, resolveProviderPolicy, sameWindowIdentity, thresholdFor } from './quota-policy.js';
+import { isWeeklyQuotaWindow, modelMatches, pauseThreshold, resolveProviderPolicy, sameWindowIdentity } from './quota-policy.js';
 
 export interface QuotaPause {
   kind: 'soft' | 'hard';
@@ -318,8 +318,8 @@ function softWindow(state: AdmissionState, window: QuotaWindowEvidence, model: s
   if (!modelMatches(window, model)) return false;
   const reset = epochMs(window.resetsAt);
   if (reset !== null && reset <= state.now()) return false;
-  const policy = resolveProviderPolicy(window.provider, window.route, window.type, window.label);
-  return policy.enabled && window.utilization >= thresholdFor(window.type, policy.threshold);
+  const threshold = pauseThreshold(window.type, resolveProviderPolicy(window.provider, window.route, window.type, window.label));
+  return threshold !== null && window.utilization >= threshold;
 }
 
 /** Human/maintenance bypass soft policy; cache refresh bypasses only non-weekly soft windows. */
