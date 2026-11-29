@@ -65,6 +65,7 @@ export function makeUiDeps(overrides: UiDepsOverrides = {}): UiServiceDeps {
     adapter: { getProjectConduits: async () => ({}) } as any,
     getPendingAskUser: () => null,
     getPendingPlan: () => null,
+    getCacheHeat: async () => null,
     answerQuestion: async () => 'not-found',
     respondPlan: () => 'not-found',
     isInteractionPending: () => false,

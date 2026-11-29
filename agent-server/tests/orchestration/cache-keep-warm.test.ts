@@ -6,7 +6,7 @@ afterEach(() => quota.pause.mockReset());
 import assert from 'node:assert/strict';
 
 import {
-  cacheRefreshBlocked, hasWakeSource, keepWarmLaunch, productionKeepWarmDeps, sweepCacheKeepWarm,
+  cacheRefreshBlocked, keepWarmLaunch, wakeExpectation, productionKeepWarmDeps, sweepCacheKeepWarm,
   type KeepWarmCostEntry, type KeepWarmDeps, type KeepWarmTarget, type WakeSourceDeps,
 } from '../../src/orchestration/cache-keep-warm.js';
 import type { CacheRefreshResult } from '../../src/agent-adapter/claude/cache-refresh.js';
@@ -73,7 +73,7 @@ function makeDeps(sessions: Session[], clock: Clock, overrides: Partial<KeepWarm
     transcriptPath: (id) => `/transcripts/${id}.jsonl`,
     lastActivity: (p) => clock.active[idOf(p)] ?? null,
     lastTouch: (p) => clock.touched?.[idOf(p)] ?? clock.active[idOf(p)] ?? null,
-    hasWakeSource: async () => true,
+    wakeExpectation: async () => 'pending',
     busy: () => false,
     runQueued: async (channel, fn) => { log.queued.push(channel); return fn(); },
     refresh: async (target: KeepWarmTarget) => { log.refreshed.push(target.session.sessionId); return RESULT; },
@@ -187,7 +187,7 @@ describe('sweepCacheKeepWarm', () => {
 
   test('skips a session nothing will wake', async () => {
     const { deps, log } = makeDeps([session()], { active: { 'backend-1': NOW - 55 * MIN } }, {
-      hasWakeSource: async () => false,
+      wakeExpectation: async () => null,
     });
     assert.equal(await sweepCacheKeepWarm(deps), 0);
     assert.deepEqual(log.refreshed, []);
@@ -235,6 +235,24 @@ describe('sweepCacheKeepWarm', () => {
     assert.equal(await sweepCacheKeepWarm(shorterCap.deps), 0);
   });
 
+  test('caps an idle worker at 12 hours and an ordinary session at 4, both under the setting', async () => {
+    const touched = { 'backend-1': NOW - 55 * MIN };
+    const sweep = async (expectation: 'pending' | 'worker' | 'user', activeHoursAgo: number, hours = 16) => {
+      const { deps } = makeDeps([session()], { active: { 'backend-1': NOW - activeHoursAgo * 60 * MIN }, touched }, {
+        wakeExpectation: async () => expectation,
+        settings: () => ({ hours, subscriptionConnections: ['subscription'] }),
+      });
+      return sweepCacheKeepWarm(deps);
+    };
+    assert.equal(await sweep('pending', 16), 1);
+    assert.equal(await sweep('pending', 16.1), 0);
+    assert.equal(await sweep('worker', 12), 1);
+    assert.equal(await sweep('worker', 12.1), 0);
+    assert.equal(await sweep('user', 4), 1);
+    assert.equal(await sweep('user', 4.1), 0);
+    assert.equal(await sweep('user', 3, 2), 0);
+  });
+
   test('skips a busy channel', async () => {
     const { deps, log } = makeDeps([session()], { active: { 'backend-1': NOW - 55 * MIN } }, {
       busy: (channel) => channel === 'web:track-1',
@@ -277,7 +295,7 @@ describe('sweepCacheKeepWarm', () => {
   });
 });
 
-describe('hasWakeSource', () => {
+describe('wakeExpectation', () => {
   function worker(status: WorkerView['status']): WorkerView {
     return {
       name: 'w', sessionId: 'w1', channel: 'web:w1', status, waitingOn: [], waitpoints: 0, monitors: 0,
@@ -297,43 +315,46 @@ describe('hasWakeSource', () => {
     };
   }
 
-  test('nothing pending: no wake', async () => {
-    assert.equal(await hasWakeSource(session(), wakeDeps()), false);
+  test('nothing pending: the user may come back, but not to a scheduled run', async () => {
+    assert.equal(await wakeExpectation(session(), wakeDeps()), 'user');
+    assert.equal(await wakeExpectation(session({ kind: 'scheduled' }), wakeDeps()), null);
   });
 
   test('a background run of its own', async () => {
     const deps = wakeDeps({ backgroundRuns: (id) => id === 'track-1' });
-    assert.equal(await hasWakeSource(session(), deps), true);
+    assert.equal(await wakeExpectation(session(), deps), 'pending');
   });
 
   test('an open waitpoint it owns', async () => {
     const deps = wakeDeps({ openWaitpoints: async (id, channel) => (id === 'track-1' && channel === 'web:track-1' ? 1 : 0) });
-    assert.equal(await hasWakeSource(session(), deps), true);
+    assert.equal(await wakeExpectation(session(), deps), 'pending');
   });
 
   test('a running monitor it owns', async () => {
     const deps = wakeDeps({ monitors: async (id, channel) => (id === 'track-1' && channel === 'web:track-1' ? 1 : 0) });
-    assert.equal(await hasWakeSource(session(), deps), true);
+    assert.equal(await wakeExpectation(session(), deps), 'pending');
   });
 
   test('a lead with a running, waiting or externally waiting worker; not with idle ones', async () => {
     for (const status of ['running', 'waiting', 'external'] as const) {
       const deps = wakeDeps({ isLead: () => true, team: async () => [worker('idle'), worker(status)] });
-      assert.equal(await hasWakeSource(session(), deps), true, status);
+      assert.equal(await wakeExpectation(session(), deps), 'pending', status);
     }
     const idle = wakeDeps({ isLead: () => true, team: async () => [worker('idle'), worker('error')] });
-    assert.equal(await hasWakeSource(session(), idle), false);
+    assert.equal(await wakeExpectation(session(), idle), 'user');
   });
 
   test('a team worker, even idle with nothing pending: its lead may send it more work', async () => {
     const deps = wakeDeps({ isWorker: (s) => s.sessionId === 'track-1' });
-    assert.equal(await hasWakeSource(session(), deps), true);
+    assert.equal(await wakeExpectation(session(), deps), 'worker');
+    const waiting = wakeDeps({ isWorker: () => true, openWaitpoints: async () => 1 });
+    assert.equal(await wakeExpectation(session(), waiting), 'pending');
   });
 
   test('a busy worker does not count for a session that is not a lead', async () => {
     let asked = false;
     const deps = wakeDeps({ team: async () => { asked = true; return [worker('running')]; } });
-    assert.equal(await hasWakeSource(session(), deps), false);
+    assert.equal(await wakeExpectation(session(), deps), 'user');
     assert.equal(asked, false);
   });
 });
@@ -428,7 +449,7 @@ test('fork launch pins the actual selection and refuses a changed prefix', () =>
     assert.deepEqual(selection, actual);
     return spec;
   });
-  const target = { session: current, backendSessionId: 'backend-1', selection: actual, cacheIdentity: cachePrefixIdentity(spec) };
+  const target = { session: current, backendSessionId: 'backend-1', selection: actual, cacheIdentity: cachePrefixIdentity(spec), hours: 16 };
   const launch = keepWarmLaunch(target);
   assert.equal(launch.env.CORTEX_CONNECTION, 'work');
   assert.equal(launch.args[launch.args.indexOf('--model') + 1], actual.model);
