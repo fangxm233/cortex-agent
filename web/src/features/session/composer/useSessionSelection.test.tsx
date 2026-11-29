@@ -28,7 +28,10 @@ vi.mock('@/lib/trpc', () => ({ useTRPC: () => {
       catalog: { queryOptions: () => ({ kind: 'catalog' }) },
       favorites: { add: mutation('add'), remove: mutation('remove') },
     },
-    sessions: { setSelection: mutation('selection'), setAgent: mutation('agent'), list: { queryFilter: () => ({ kind: 'sessions' }) } },
+    sessions: {
+      setSelection: mutation('selection'), setAgent: mutation('agent'),
+      list: { queryFilter: () => ({ kind: 'sessions' }) }, cacheHeat: { queryFilter: () => ({ kind: 'cacheHeat' }) },
+    },
   };
 } }));
 
@@ -74,6 +77,8 @@ describe('shared selection controller', () => {
     await act(async () => value.pickFavorite(value.favoriteOptions[1]!));
     expect(harness.fetch).toHaveBeenCalledOnce();
     expect(harness.writes).toHaveBeenCalledWith('selection', { sessionId: 's1', selection: { ...sonnet, thinking: null, connection: 'subscription' } });
+    // Another model may not read the session's prompt cache: the indicator asks again at once.
+    expect(harness.invalidate).toHaveBeenCalledWith({ kind: 'cacheHeat' });
     act(() => tree.unmount());
   });
   it('names the default login by its email, else by the generic name, and keeps the Default row apart', () => {
