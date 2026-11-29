@@ -201,6 +201,7 @@ vi.mock('@/features/session/live/useSessionMessageLiveSync', () => ({
 vi.mock('@/features/session/live/useSessionCompact', () => ({ useSessionCompact: () => ({ compact: vi.fn() }) }));
 vi.mock('@/features/session/interaction/useInteractionActions', () => ({ useInteractionActions: () => ({}) }));
 vi.mock('@/features/session/live/useMarkSessionRead', () => ({ useMarkSessionRead: () => {} }));
+vi.mock('@/features/session/composer/useCacheHeat', () => ({ useCacheHeat: () => null }));
 vi.mock('@/features/media/MediaViewer', () => ({ useMediaViewer: () => ({ openMedia: vi.fn() }) }));
 vi.mock('@/features/media/DocViewer', () => ({ useDocViewer: () => ({ openDoc: vi.fn() }) }));
 vi.mock('./ChatHeader', () => ({ ChatHeader: (props: any) => <div data-chat-header data-title={props.title} data-metadata-session={props.metadataSession} data-parent={props.parent?.title ?? null}>{props.team}{props.board}</div> }));

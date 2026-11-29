@@ -14,6 +14,8 @@ import { useMarkSessionRead } from '@/features/session/live/useMarkSessionRead';
 import { useSessionCompact } from '@/features/session/live/useSessionCompact';
 import { useInteractionActions, type InteractionActions } from '@/features/session/interaction/useInteractionActions';
 import { useTranscriptQuery } from '@/features/session/transcript/useTranscriptQuery';
+import type { CacheHeatState } from '@/features/session/composer/cache-heat';
+import { useCacheHeat } from '@/features/session/composer/useCacheHeat';
 import {
   useOptimisticUserMessages, type OptimisticUserMessages,
 } from '@/features/session/transcript/useOptimisticUserMessages';
@@ -48,6 +50,8 @@ export interface ChatSession extends Omit<SessionLiveState, 'getMessageSnapshot'
   optimistic: OptimisticUserMessages;
   /** Present only where the backend can compact. */
   compactAction: ContextCompactAction | undefined;
+  /** The prompt cache's heat; null where the session has no cache clock. */
+  cacheHeat: CacheHeatState | null;
   interactionActions: InteractionActions;
   waitpoints: SessionWaitpoints;
   rewind: SessionRewind;
@@ -126,6 +130,7 @@ export function useChatSession(sessionId: string, active: SessionInfo | null, op
     getMessageSnapshot,
   });
   const compact = useSessionCompact(sessionId, { running: live.running, hasBackendHistory: !!active?.backendSessionId });
+  const cacheHeat = useCacheHeat(options.isDraft ? null : sessionId, live.running);
   const interactionActions = useInteractionActions(sessionId);
   // The open session is being read: stamp it on open and again on live activity while viewed.
   useMarkSessionRead(sessionId, `${live.liveTail.length}:${live.running}`);
@@ -147,6 +152,7 @@ export function useChatSession(sessionId: string, active: SessionInfo | null, op
     pendingUser: optimistic.pendingUser,
     optimistic,
     compactAction: active?.contextCompactionSupported ? compact : undefined,
+    cacheHeat,
     interactionActions,
     waitpoints,
     rewind,

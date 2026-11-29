@@ -171,6 +171,7 @@ vi.mock('@/features/session/live/useSessionCompact', () => ({
 }));
 vi.mock('@/features/session/interaction/useInteractionActions', () => ({ useInteractionActions: () => ({}) }));
 vi.mock('@/features/session/live/useMarkSessionRead', () => ({ useMarkSessionRead: () => {} }));
+vi.mock('@/features/session/composer/useCacheHeat', () => ({ useCacheHeat: () => null }));
 vi.mock('@/features/attachments/useAttachmentUploads', () => ({
   useAttachmentUploads: () => ({
     items: harness.attachmentItems,

@@ -715,6 +715,7 @@ function headerContextControl(props: MChatViewProps, onOpen: () => void): ReactN
   return (
     <ContextUsageRing
       usage={props.contextUsage ?? null}
+      cacheHeat={props.cacheHeat}
       variant="mobile"
       onClick={onOpen}
       data-context-usage-position="chat-header"

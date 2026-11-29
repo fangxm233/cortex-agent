@@ -304,7 +304,7 @@ export function CenterChat({ grow = 1, onOpenSettings, onOpenUsage }: {
           quote={turnQuote.quote}
           onClearQuote={turnQuote.clear}
           contextControl={(chat.compactAction || chat.contextUsage !== null) ? (
-            <ContextUsageControl usage={chat.contextUsage} compactAction={chat.compactAction} />
+            <ContextUsageControl usage={chat.contextUsage} compactAction={chat.compactAction} cacheHeat={chat.cacheHeat} />
           ) : undefined}
         />
         <div aria-hidden="true" style={{ minHeight: 0 }} />
