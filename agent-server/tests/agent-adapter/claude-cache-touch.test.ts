@@ -5,9 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 
 import {
-  lastCacheTouch, lastModelActivity, noteCacheRefresh, resetCacheTouches,
-  cachePrefixIdentity, cacheSession, noteCacheSession, forgetCacheSession,
+  lastCacheTouch, lastModelActivity, noteCacheRefresh, resetCacheTouches, reloadCacheTouches,
+  cachePrefixIdentity, cacheSession, noteCacheSession, forgetCacheSession, lastCacheRefresh, lastCacheUsage,
 } from '../../src/agent-adapter/claude/cache-touch.js';
+import { flushCacheSessions } from '../../src/agent-adapter/claude/cache-identity-store.js';
 
 import { engineSpecFixture } from '../engine-spec-fixture.js';
 
@@ -123,4 +124,42 @@ test('refresh touch is isolated to its stable cache identity', () => {
   noteCacheRefresh('s', T + 50 * 60_000, 'prefix-1');
   assert.equal(lastCacheTouch(file, 's', 'prefix-1'), T + 50 * 60_000);
   assert.equal(lastCacheTouch(file, 's', 'prefix-2'), T);
+});
+
+test('identity and the last refresh survive a restart', async () => {
+  const spec = cacheSpec();
+  noteCacheSession('s', spec, 'claude-x');
+  const now = Date.now();
+  noteCacheRefresh('s', now, cacheSession('s')!.prefix, { readTokens: 200_000, writeTokens: 12 });
+  await flushCacheSessions();
+  reloadCacheTouches();
+  assert.deepEqual(cacheSession('s')?.selection, actualSelection);
+  assert.deepEqual(lastCacheRefresh('s'), { at: now, prefix: cachePrefixIdentity(spec), readTokens: 200_000, writeTokens: 12 });
+  forgetCacheSession('s', cachePrefixIdentity(spec));
+  await flushCacheSessions();
+  reloadCacheTouches();
+  assert.equal(cacheSession('s'), null);
+});
+
+test('stored entries too old to matter are dropped on load', async () => {
+  noteCacheRefresh('old', Date.now() - 30 * 60 * 60_000, 'p', { readTokens: 1, writeTokens: 0 });
+  noteCacheRefresh('new', Date.now(), 'p', { readTokens: 1, writeTokens: 0 });
+  await flushCacheSessions();
+  reloadCacheTouches();
+  assert.equal(lastCacheRefresh('old'), null);
+  assert.ok(lastCacheRefresh('new'));
+});
+
+describe('lastCacheUsage', () => {
+  test('the last real request, skipping synthetic records and non-usage lines', () => {
+    const usage = (read: number, write: number) => ({ input_tokens: 3, cache_read_input_tokens: read, cache_creation_input_tokens: write });
+    const file = transcript([
+      { type: 'assistant', timestamp: iso(T), message: { model: 'claude-x', usage: usage(100, 5) } },
+      { type: 'assistant', timestamp: iso(T + 60_000), message: { model: 'claude-x', usage: usage(180_000, 900) } },
+      { type: 'assistant', timestamp: iso(T + 90_000), message: { model: '<synthetic>', usage: usage(0, 0) } },
+      { type: 'last-prompt' },
+    ]);
+    assert.deepEqual(lastCacheUsage(file), { at: T + 60_000, readTokens: 180_000, writeTokens: 900, inputTokens: 3 });
+    assert.equal(lastCacheUsage(path.join(os.tmpdir(), 'no-such-transcript.jsonl')), null);
+  });
 });

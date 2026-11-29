@@ -311,6 +311,7 @@ describe('wakeExpectation', () => {
       isLead: () => false,
       isWorker: () => false,
       team: async () => [],
+      quotaWait: async () => false,
       ...overrides,
     };
   }
@@ -342,6 +343,11 @@ describe('wakeExpectation', () => {
     }
     const idle = wakeDeps({ isLead: () => true, team: async () => [worker('idle'), worker('error')] });
     assert.equal(await wakeExpectation(session(), idle), 'user');
+  });
+
+  test('a session waiting for a quota reset to resume', async () => {
+    const deps = wakeDeps({ quotaWait: async (s) => s.sessionId === 'track-1' });
+    assert.equal(await wakeExpectation(session(), deps), 'pending');
   });
 
   test('a team worker, even idle with nothing pending: its lead may send it more work', async () => {

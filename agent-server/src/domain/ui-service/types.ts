@@ -177,8 +177,22 @@ export interface SessionCacheHeat {
   touchedAt: string;
   /** When it expires unless read again. */
   expiresAt: string;
-  /** Until when keep-warm keeps refreshing it; null when it will not. */
+  /** When it expires if nothing wakes the session, counting the refreshes keep-warm will still
+   *  make; null when keep-warm will not refresh it again. */
   keepWarmUntil: string | null;
+  /** When keep-warm reads it next; null when it will not. Absent from older servers. */
+  nextRefreshAt?: string | null;
+  /** What the latest request to touch the cache read and wrote. Absent from older servers. */
+  lastRequest?: SessionCacheRequest | null;
+}
+
+export interface SessionCacheRequest {
+  at: string;
+  /** A model call of the session, or a keep-warm read of its cache. */
+  source: 'turn' | 'refresh';
+  readTokens: number;
+  writeTokens: number;
+  inputTokens: number;
 }
 
 export interface SessionsPendingInteraction {
