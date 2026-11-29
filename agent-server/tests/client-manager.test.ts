@@ -18,7 +18,9 @@ import {
   sendControlMessage,
   startClientManager,
   stopClientManager,
+  waitForDevice,
 } from '../src/domain/remote/client-manager.js';
+import { _setReconnectWindowForTesting, RECONNECT_WINDOW_MS } from '../src/domain/remote/pending-commands.js';
 import {
   buildRemoteSpawnCommand,
   startRemoteClient,
@@ -69,13 +71,13 @@ async function waitFor(pred: () => boolean, timeoutMs = 2000): Promise<void> {
   throw new Error('waitFor timed out');
 }
 
-async function connectDevice(port: number, device: string): Promise<WebSocket> {
+async function connectDevice(port: number, device: string, inflight?: string[]): Promise<WebSocket> {
   const ws = new WebSocket(`ws://127.0.0.1:${port}`, { headers: authHeaders });
   await new Promise<void>((resolve, reject) => {
     ws.once('open', () => resolve());
     ws.once('error', reject);
   });
-  ws.send(JSON.stringify({ type: 'hello', device, platform: 'linux', capabilities: [] }));
+  ws.send(JSON.stringify({ type: 'hello', device, platform: 'linux', capabilities: [], ...(inflight ? { inflight } : {}) }));
   await waitFor(() => isDeviceOnline(device));
   return ws;
 }
@@ -628,8 +630,9 @@ test('sendCommand rejects pending commands when stopClientManager is called mid-
   try { ws.close(); } catch {}
 });
 
-// --- Every path that notices a device is gone takes it offline the same way: in-flight commands
-//     and reverse streams fail now rather than at their timeouts, and recovery is armed.
+// --- Every path that notices a device is gone takes it offline the same way: reverse streams fail
+//     now, in-flight commands once the reconnect window passes (cut to zero here), and recovery is
+//     armed.
 const SEND_PATHS: Array<[string, (device: string) => Promise<unknown>]> = [
   ['sendCommand', (device) => sendCommand(device, { action: 'bash', params: { cmd: 'true' } })],
   ['sendControlMessage', async (device) => sendControlMessage(device, { type: 'open-stream', streamId: 's', host: '127.0.0.1', port: 8080 })],
@@ -639,9 +642,15 @@ for (const [label, send] of SEND_PATHS) {
   test(`${label} that finds the socket no longer open takes the device offline like a disconnect`, async (t) => {
     const port = await findEphemeralPort();
     _setMachineRegistryProviderForTesting(() => ({ flaky: { cortexPath: '/home/x', gpuCount: 0, ssh: 'user@flaky' } }));
+    _setReconnectWindowForTesting(0);
     startClientManager(port);
     const ws = await connectDevice(port, 'flaky');
-    t.onTestFinished(async () => { try { ws.close(); } catch {} await stopClientManager(); _testReset(); });
+    t.onTestFinished(async () => {
+      try { ws.close(); } catch {}
+      await stopClientManager();
+      _testReset();
+      _setReconnectWindowForTesting(null);
+    });
 
     const inFlight = sendCommand('flaky', { action: 'bash', params: { cmd: 'sleep 9999' }, timeout: 60_000 })
       .then(() => null, (err: Error) => err);
@@ -668,6 +677,7 @@ test('a heartbeat timeout also cancels the device\'s pending reverse streams', a
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
   const port = await findEphemeralPort();
   _setMachineRegistryProviderForTesting(() => ({ silent: { cortexPath: '/home/x', gpuCount: 0, ssh: 'user@silent' } }));
+  _setReconnectWindowForTesting(0);
   startClientManager(port);
   const ws = await connectDevice(port, 'silent');
   t.onTestFinished(async () => {
@@ -675,6 +685,7 @@ test('a heartbeat timeout also cancels the device\'s pending reverse streams', a
     await stopClientManager();
     _testReset();
     vi.useRealTimers();
+    _setReconnectWindowForTesting(null);
   });
 
   const inFlight = sendCommand('silent', { action: 'bash', params: { cmd: 'sleep 9999' }, timeout: 60_000 })
@@ -686,6 +697,84 @@ test('a heartbeat timeout also cancels the device\'s pending reverse streams', a
   assert.match((await inFlight)?.message ?? '', /disconnected/);
   assert.match((await stream)?.message ?? '', /disconnected/);
   assert.equal(_getRestartTimerCount(), 1, 'expected recovery to be armed');
+});
+
+// --- A dropped device gets a reconnect window: commands it still runs settle after it returns,
+//     and a new command waits for it instead of failing at once.
+
+async function startWithFlakyDevice(t: { onTestFinished: (fn: () => unknown) => void }): Promise<{ port: number; ws: WebSocket }> {
+  const port = await findEphemeralPort();
+  _setMachineRegistryProviderForTesting(() => ({ flaky: { cortexPath: '/home/x', gpuCount: 0, ssh: 'user@flaky' } }));
+  startClientManager(port);
+  const ws = await connectDevice(port, 'flaky');
+  t.onTestFinished(async () => { await stopClientManager(); _testReset(); _setReconnectWindowForTesting(null); });
+  return { port, ws };
+}
+
+function nextCommandId(ws: WebSocket): Promise<string> {
+  return new Promise((resolve) => ws.on('message', (raw) => {
+    const frame = JSON.parse(raw.toString());
+    if (frame.type === 'command') resolve(frame.commandId);
+  }));
+}
+
+async function dropAndCommand(ws: WebSocket): Promise<{ id: string; outcome: Promise<unknown> }> {
+  const id = nextCommandId(ws);
+  const outcome = sendCommand('flaky', { action: 'bash', params: { command: 'true' }, timeout: 60_000 });
+  const commandId = await id;
+  ws.close();
+  await waitFor(() => !isDeviceOnline('flaky'));
+  return { id: commandId, outcome };
+}
+
+test('an in-flight command settles after a reconnect when the client still holds it', async (t) => {
+  const { port, ws } = await startWithFlakyDevice(t);
+  const { id, outcome } = await dropAndCommand(ws);
+
+  const back = await connectDevice(port, 'flaky', [id]);
+  back.send(JSON.stringify({ type: 'result', commandId: id, success: true, data: { stdout: 'carried' } }));
+
+  assert.deepEqual(await outcome, { stdout: 'carried' });
+  back.close();
+});
+
+test('a reconnecting client that no longer holds the command fails it at once', async (t) => {
+  const { port, ws } = await startWithFlakyDevice(t);
+  const { outcome } = await dropAndCommand(ws);
+  const failure = outcome.then(() => null, (err: Error) => err);
+
+  const back = await connectDevice(port, 'flaky', []);
+
+  assert.match((await failure)?.message ?? '', /disconnected and the command's result was lost/);
+  back.close();
+});
+
+test('an in-flight command fails once the reconnect window passes without the device', async (t) => {
+  _setReconnectWindowForTesting(50);
+  const { port, ws } = await startWithFlakyDevice(t);
+  const { outcome } = await dropAndCommand(ws);
+
+  await assert.rejects(outcome, /disconnected/);
+});
+
+test('waitForDevice holds a call until a dropped device returns, and fails fast once its window is over', async (t) => {
+  const { port, ws } = await startWithFlakyDevice(t);
+  ws.close();
+  await waitFor(() => !isDeviceOnline('flaky'));
+
+  const waiting = waitForDevice('flaky');
+  const back = await connectDevice(port, 'flaky');
+  assert.equal(await waiting, true);
+  assert.equal(await waitForDevice('not-registered'), false);
+
+  _setReconnectWindowForTesting(30);
+  back.close();
+  await waitFor(() => !isDeviceOnline('flaky'));
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  const startedAt = Date.now();
+  assert.equal(await waitForDevice('flaky'), false);
+  assert.ok(Date.now() - startedAt < 20, 'a device past its window should fail without waiting');
+  assert.equal(RECONNECT_WINDOW_MS, 60_000);
 });
 
 test('a hello frame reconciles the reported GPU count into the machine registry', async (t) => {

@@ -549,8 +549,8 @@ test('bridged MCP calls use the shared 30m30s infrastructure deadline', async ()
   await harness.tools.get('core_tool')!.execute('call-1', {}, controller.signal, undefined, {} as any);
 
   assert.equal(calls[0][2].signal, controller.signal);
-  assert.equal(calls[0][2].timeout, 1_830_000);
-  assert.equal(calls[0][2].maxTotalTimeout, 1_830_000);
+  assert.equal(calls[0][2].timeout, 1_920_000);
+  assert.equal(calls[0][2].maxTotalTimeout, 1_920_000);
 });
 
 test('a bridged tool result carries its image through to PI', async () => {

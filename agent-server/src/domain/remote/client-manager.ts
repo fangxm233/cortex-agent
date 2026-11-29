@@ -10,7 +10,16 @@ import { createLogger } from '@core/log.js';
 import { claimStream, parseStreamId, cancelStreamsFor } from './reverse-stream.js';
 import { emitCortexEvent } from '@core/hook-bus.js';
 import { recordRemoteClientConnected, recordRemoteClientDisconnected } from '../telemetry/usage.js';
-import type { ClientAction, ClientFrame, HelloFrame, ResultFrame, ServerFrame, UpdateResultFrame } from './client-protocol.js';
+import type { ClientAction, ClientFrame, HelloFrame, ServerFrame, UpdateResultFrame } from './client-protocol.js';
+import {
+  getReconnectWindowMs,
+  holdDeviceCommands,
+  rejectAllCommands,
+  resumeDeviceCommands,
+  settleCommand,
+  trackCommand,
+  untrackCommand,
+} from './pending-commands.js';
 
 const log = createLogger('client-manager');
 
@@ -24,6 +33,8 @@ interface DeviceInfo {
   lastHeartbeat: Date;
   /** Client-reported bundle identity (hello). Null for clients outside the managed layout. */
   bundleHash: string | null;
+  /** The client process's PID from hello; null for older clients. */
+  pid: number | null;
   ws: WebSocket;
 }
 
@@ -51,13 +62,6 @@ interface HubLifecycleHooks {
 let lifecycleHooks: HubLifecycleHooks | null = null;
 function setHubLifecycleHooks(hooks: HubLifecycleHooks): void { lifecycleHooks = hooks; }
 
-interface PendingCommand {
-  resolve: (result: any) => void;
-  reject: (error: Error) => void;
-  timer: ReturnType<typeof setTimeout>;
-  device: string;
-}
-
 interface CommandParams {
   action: ClientAction;
   params: Record<string, any>;
@@ -67,7 +71,10 @@ interface CommandParams {
 // --- State ---
 
 const devices = new Map<string, DeviceInfo>();
-const pendingCommands = new Map<string, PendingCommand>();
+/** When each registered device was last seen dropping; absent ones count from the hub's start. */
+const offlineSince = new Map<string, number>();
+const onlineWaiters = new Map<string, Set<(online: boolean) => void>>();
+let hubStartedAt = 0;
 let wss: WebSocketServer | null = null;
 let heartbeatCheckInterval: ReturnType<typeof setInterval> | null = null;
 let clientManagerPort: number | null = null;
@@ -84,28 +91,30 @@ function emitDisconnected(device: string, reason?: string): void {
   void emitCortexEvent('cortex:client.disconnected', payload).catch(() => {});
 }
 
-function rejectPendingFor(device: string, error: Error): void {
-  for (const [id, pending] of pendingCommands) {
-    if (pending.device !== device) continue;
-    clearTimeout(pending.timer);
-    pending.reject(error);
-    pendingCommands.delete(id);
-  }
-}
-
 /**
  * Take a device offline. Every path that notices a device is gone — socket close, heartbeat
- * timeout, a send that finds the socket no longer open — lands here, so nobody waits out a command
- * or stream-claim timeout for a device that just left, and recovery is always armed.
+ * timeout, a send that finds the socket no longer open — lands here, so recovery is always armed.
+ * Reverse streams fail now; in-flight commands get the reconnect window, because they keep running
+ * on the device and a client that comes back in time still delivers their results.
  */
 function dropDevice(device: string, reason?: string): void {
   devices.delete(device);
+  offlineSince.set(device, Date.now());
   log.info(`Device disconnected: ${device}${reason ? ` (${reason})` : ''}`);
   emitDisconnected(device, reason);
   const dropped = cancelStreamsFor(device);
   if (dropped > 0) log.info(`cancelled ${dropped} pending reverse stream(s) for ${device}`);
-  rejectPendingFor(device, new Error(`Device "${device}" disconnected${reason ? ` (${reason})` : ''}`));
+  holdDeviceCommands(device, new Error(`Device "${device}" disconnected${reason ? ` (${reason})` : ''}`));
   lifecycleHooks?.onDeviceGone(device);
+}
+
+function notifyOnline(device: string, online: boolean): void {
+  for (const waiter of [...(onlineWaiters.get(device) ?? [])]) waiter(online);
+  onlineWaiters.delete(device);
+}
+
+function inflightIds(msg: HelloFrame): string[] | undefined {
+  return Array.isArray(msg.inflight) ? msg.inflight.filter((id) => typeof id === 'string') : undefined;
 }
 
 /** The device's control socket, or throws (taking the device offline if its socket is gone). */
@@ -123,8 +132,31 @@ function isLoopbackAddress(address: string | undefined): boolean {
   return !!address && (address === '::1' || /^(::ffff:)?127\./.test(address));
 }
 
+function helloPid(msg: HelloFrame): number | null {
+  return typeof msg.pid === 'number' && Number.isInteger(msg.pid) && msg.pid > 0 ? msg.pid : null;
+}
+
+/**
+ * A hello for a device that already holds a socket. The same client process opens a new socket
+ * only after its old one closed, so a matching PID proves the old socket dead even when this side
+ * has not noticed yet: it is retired, and the device's commands carry over through the hello. Any
+ * other client is a second one fighting for the name and is refused.
+ */
+function admitOverExisting(ws: WebSocket, existing: DeviceInfo, pid: number | null): boolean {
+  if (pid !== null && existing.pid === pid) {
+    log.info(`Device ${existing.device} reconnected before its old socket closed; retiring the old one`);
+    devices.delete(existing.device);
+    cancelStreamsFor(existing.device);
+    try { existing.ws.terminate(); } catch {}
+    return true;
+  }
+  log.info(`Device ${existing.device} already connected, rejecting new connection`);
+  ws.close(4002, 'Device already connected');
+  return false;
+}
+
 /** Reject before publishing the device or invoking any hello hooks. */
-function acceptHelloDevice(ws: WebSocket, device: string): boolean {
+function acceptHelloDevice(ws: WebSocket, device: string, pid: number | null): boolean {
   if (!device) {
     ws.close(4001, 'Missing device name');
     return false;
@@ -134,12 +166,7 @@ function acceptHelloDevice(ws: WebSocket, device: string): boolean {
     return false;
   }
   const existing = devices.get(device);
-  if (existing && existing.ws !== ws) {
-    log.info(`Device ${device} already connected, rejecting new connection`);
-    ws.close(4002, 'Device already connected');
-    return false;
-  }
-  return true;
+  return !existing || existing.ws === ws || admitOverExisting(ws, existing, pid);
 }
 
 /**
@@ -148,21 +175,24 @@ function acceptHelloDevice(ws: WebSocket, device: string): boolean {
  */
 function registerHelloDevice(ws: WebSocket, msg: HelloFrame, remoteAddress: string | undefined): string | null {
   const device = msg.device;
-  if (!acceptHelloDevice(ws, device)) return null;
+  const pid = helloPid(msg);
+  if (!acceptHelloDevice(ws, device, pid)) return null;
   const bundleHash = typeof msg.bundleHash === 'string' && msg.bundleHash ? msg.bundleHash : null;
   const platform = msg.platform || 'unknown';
   devices.set(device, {
     device, platform, capabilities: msg.capabilities || [],
-    connectedAt: new Date(), lastHeartbeat: new Date(), bundleHash, ws,
+    connectedAt: new Date(), lastHeartbeat: new Date(), bundleHash, pid, ws,
   });
   log.info(`Device connected: ${device} (${platform})`);
+  offlineSince.delete(device);
+  resumeDeviceCommands(device, inflightIds(msg));
+  notifyOnline(device, true);
   recordRemoteClientConnected(device);
   void emitCortexEvent('cortex:client.connected', { device }).catch(() => {});
   applyReportedGpuCount(device, typeof msg.gpuCount === 'number' ? msg.gpuCount : null);
   try { updateHooks?.onHello(device, bundleHash); } catch (e) {
     log.warn(`onHello hook failed for ${device}: ${(e as Error).message}`);
   }
-  const pid = typeof msg.pid === 'number' && Number.isInteger(msg.pid) && msg.pid > 0 ? msg.pid : null;
   try { lifecycleHooks?.onHello?.(device, { pid, loopback: isLoopbackAddress(remoteAddress) }); } catch (e) {
     log.warn(`lifecycle hello hook failed for ${device}: ${(e as Error).message}`);
   }
@@ -176,15 +206,6 @@ function parseClientFrame(raw: string): ClientFrame | null {
   } catch {
     return null;
   }
-}
-
-function settleCommand(frame: ResultFrame): void {
-  const pending = frame.commandId ? pendingCommands.get(frame.commandId) : undefined;
-  if (!pending) return;
-  pendingCommands.delete(frame.commandId);
-  clearTimeout(pending.timer);
-  if (frame.success) pending.resolve(frame.data);
-  else pending.reject(new Error(frame.error || 'Command failed'));
 }
 
 function reportUpdateResult(device: string, frame: UpdateResultFrame): void {
@@ -302,6 +323,7 @@ function startClientManager(port: number, host?: string, opts: { listen?: boolea
   }
 
   clientManagerPort = port;
+  hubStartedAt = Date.now();
   lifecycleHooks?.onStart();
 
   wss = new WebSocketServer({ noServer: true, verifyClient: verifyClientToken });
@@ -334,11 +356,9 @@ async function stopClientManager(): Promise<void> {
   if (heartbeatCheckInterval) clearInterval(heartbeatCheckInterval);
   heartbeatCheckInterval = null;
 
-  for (const [id, pending] of pendingCommands) {
-    clearTimeout(pending.timer);
-    pending.reject(new Error('Client manager shutting down'));
-    pendingCommands.delete(id);
-  }
+  rejectAllCommands(new Error('Client manager shutting down'));
+  for (const device of [...onlineWaiters.keys()]) notifyOnline(device, false);
+  offlineSince.clear();
   for (const [, info] of devices) {
     try { info.ws.close(1001, 'Server shutting down'); } catch {}
     emitDisconnected(info.device, SHUTDOWN_REASON);
@@ -376,6 +396,30 @@ function isDeviceOnline(device: string): boolean {
   return devices.has(device);
 }
 
+/**
+ * Resolve true once `device` is online, or false when it stays away past its reconnect window —
+ * counted from its last drop, or from the hub's start for one that has not connected since. A
+ * call made after the window fails at once, so a device that is down for good costs nothing.
+ */
+function waitForDevice(device: string): Promise<boolean> {
+  if (devices.has(device)) return Promise.resolve(true);
+  if (!wss || !Object.hasOwn(getMachineRegistry(), device)) return Promise.resolve(false);
+  const remaining = (offlineSince.get(device) ?? hubStartedAt) + getReconnectWindowMs() - Date.now();
+  if (remaining <= 0) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const waiters = onlineWaiters.get(device) ?? new Set<(online: boolean) => void>();
+    onlineWaiters.set(device, waiters);
+    const done = (online: boolean): void => {
+      clearTimeout(timer);
+      waiters.delete(done);
+      if (waiters.size === 0 && onlineWaiters.get(device) === waiters) onlineWaiters.delete(device);
+      resolve(online);
+    };
+    const timer = setTimeout(() => done(false), remaining);
+    waiters.add(done);
+  });
+}
+
 /** The port local clients and SSH reverse routes dial, or null while the hub is stopped. */
 function getClientManagerPort(): number | null {
   return clientManagerPort;
@@ -403,19 +447,12 @@ function sendCommand(device: string, command: CommandParams): Promise<any> {
   );
 
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      pendingCommands.delete(commandId);
-      reject(new Error(`Command to "${device}" timed out after ${timeoutMs / 1000}s`));
-    }, timeoutMs);
-
-    pendingCommands.set(commandId, { resolve, reject, timer, device });
-
+    trackCommand(commandId, device, timeoutMs, resolve, reject);
     try {
       const frame: ServerFrame = { type: 'command', commandId, action: command.action, params: command.params };
       ws.send(JSON.stringify(frame));
     } catch (err) {
-      pendingCommands.delete(commandId);
-      clearTimeout(timer);
+      untrackCommand(commandId);
       reject(new Error(`Failed to send command to "${device}": ${(err as Error).message}`));
     }
   });
@@ -428,6 +465,7 @@ export {
   getClientListenerAddress,
   getOnlineDevices,
   isDeviceOnline,
+  waitForDevice,
   getClientManagerPort,
   sendCommand,
   sendControlMessage,

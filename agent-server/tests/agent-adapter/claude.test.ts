@@ -824,7 +824,7 @@ test('buildClaudeEnv — strips non-auth CLAUDE_CODE_* and preserves an admitted
     assert.equal(env.CLAUDE_CODE_AUTO_CONNECT_IDE, 'false');
     assert.equal(env.CLAUDE_CODE_DISABLE_POLICY_SKILLS, '1');
     assert.equal(env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE, '1');
-    assert.equal(env.CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT, '1830000');
+    assert.equal(env.CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT, '1920000');
     // We deliberately do NOT disable telemetry/experiment-gates by default.
     assert.equal(env.DISABLE_TELEMETRY, undefined);
     assert.equal(env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, undefined);
@@ -853,7 +853,7 @@ test('buildClaudeEnv — defaults MCP calls to the shared 30m30s deadline', () =
     ['MCP_TOOL_TIMEOUT'],
   );
 
-  assert.equal(defaultEnv.MCP_TOOL_TIMEOUT, '1830000');
+  assert.equal(defaultEnv.MCP_TOOL_TIMEOUT, '1920000');
   assert.equal(overriddenEnv.MCP_TOOL_TIMEOUT, '90000');
   assert.equal(deletedEnv.MCP_TOOL_TIMEOUT, undefined);
 });

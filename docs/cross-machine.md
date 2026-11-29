@@ -481,8 +481,13 @@ clients:
 5. **Command routing** — when the agent calls `remote_bash({ device: "trainer",
    ... })`, the MCP server sends an HTTP request to `client-manager`, which
    looks up the WebSocket connection for `trainer` in its devices map and sends
-   the command. Only online devices receive commands — if the target device
-   is offline, the tool call returns an error.
+   the command. A device that dropped gets a 60-second reconnect window,
+   counted from the drop (or from server start for one that has not connected
+   since): a call made inside it waits for the device to come back, and a call
+   made after it returns an error at once. A command already running when the
+   device drops keeps running there. If the client reconnects within the
+   window, its result arrives as usual; otherwise the call fails as
+   disconnected.
 
 ## Client updates
 
@@ -547,9 +552,18 @@ The `cortex-client` process handles reconnection automatically:
 
 - On disconnect, it waits 1 second before the first reconnect attempt
 - Uses exponential backoff: 1s, 2s, 4s, 8s, 16s, capping at 30 seconds
+- A connection attempt whose WebSocket handshake gets no answer within 15
+  seconds is abandoned and retried
+- Commands keep running through a disconnect. A result that finishes while
+  offline, or that was sent in the 90 seconds before the connection closed, is
+  kept and sent again after the next `hello`; that `hello` lists the commands
+  still running or undelivered, so the server keeps exactly those pending and
+  fails the rest
 - If the server rejects with code 4002 ("Device already connected"), the
   client exits. This prevents two clients from fighting over the same device
-  name
+  name. A reconnect from the same client process, identified by the PID in its
+  `hello`, is not a rival: it replaces a socket the server has not yet seen
+  close
 - If the server rejects with code 4005 ("Unknown device"), the client exits.
   Its `deviceName` must match an entry in `machines.json`, including for a
   local client whose entry has no `ssh` field
@@ -566,9 +580,11 @@ dispatches to the appropriate handler:
 Executes in a login shell: `/bin/bash -l -c "<command>"`. On Windows, commands
 run through Git Bash, found at `CORTEX_GIT_BASH_PATH` when that is set, then in
 the standard Program Files locations, then on `PATH`. The `timeout` parameter
-uses integer seconds from 1 to 600 and defaults to 120. A foreground timeout
-returns exit code 124 and kills the command's process group on POSIX or its
-process tree on Windows. Output is cut to its head and tail beyond 200 KB of
+uses integer seconds from 1 to 1800 and defaults to 120. The call returns once
+the shell exits; a background job the command started keeps running even when
+it still holds the shell's output, which the client keeps draining. A
+foreground timeout returns exit code 124 and kills the command's process group
+on POSIX or its process tree on Windows. Output is cut to its head and tail beyond 200 KB of
 stdout or 50 KB of stderr.
 `run_in_background: true` returns the detached shell PID immediately and
 ignores `timeout`. Cortex does not supervise long-running jobs: start one

@@ -64,6 +64,12 @@ export interface HelloFrame {
    * Absent on older clients.
    */
   pid?: number;
+  /**
+   * Commands this client is still running, or finished without delivering the result; the
+   * results follow this frame. The server keeps these commands pending across the reconnect and
+   * fails the rest. Absent on older clients, which cannot carry a command across a reconnect.
+   */
+  inflight?: string[];
 }
 
 export interface HeartbeatFrame {

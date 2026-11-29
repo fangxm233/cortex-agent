@@ -5,7 +5,7 @@ import { AUTH_HEADER, getWebhookToken, timingSafeEqualStr } from '@core/auth.js'
 import type * as http from 'http';
 import * as crypto from 'crypto';
 import { readFileSync } from 'fs';
-import { sendCommand, isDeviceOnline, getOnlineDevices } from '@domain/remote/client-manager.js';
+import { sendCommand, waitForDevice, getOnlineDevices } from '@domain/remote/client-manager.js';
 import { stageRemoteFile } from '@domain/remote/device-file.js';
 import { createWaitpoint, cancelWaitpoint, listOwnedWaitpoints } from '@domain/waitpoints/service.js';
 import { agentWaitpointView, ownsWaitpoint } from '@domain/waitpoints/view.js';
@@ -135,7 +135,8 @@ async function handleRemoteCommand(data: any, res: Res): Promise<void> {
     res.writeHead(400); res.end(JSON.stringify({ success: false, error: 'device and action required' }));
     return;
   }
-  if (!isDeviceOnline(device)) {
+  // A device that just dropped usually comes back within seconds: wait for it rather than fail.
+  if (!(await waitForDevice(device))) {
     const online = getOnlineDevices().map(d => d.device);
     sendJson(res, 200, { success: false, error: `Device "${device}" is not online`, onlineDevices: online });
     return;

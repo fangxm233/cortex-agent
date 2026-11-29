@@ -24,7 +24,7 @@ Cortex 的 agent-server 维护着智能体进程无法直接触及的状态：�
 
 | 工具 | 参数 | 描述 |
 |---|---|---|
-| `remote_bash` | `device`, `command`, `timeout?` (seconds, 1–600, default 120), `description?`, `run_in_background?` | 通过 cortex-client 在远程设备上执行 shell 命令 |
+| `remote_bash` | `device`, `command`, `timeout?` (seconds, 1–1800, default 120), `description?`, `run_in_background?` | 通过 cortex-client 在远程设备上执行 shell 命令 |
 | `remote_read` | `device`, `file_path` (absolute), `offset?`, `limit?` | 从远程设备读取文件（支持图像和 PDF） |
 | `remote_write` | `device`, `file_path`, `content` | 向远程设备上的文件写入内容 |
 | `remote_edit` | `device`, `file_path`, `old_string`, `new_string`, `replace_all?` | 通过字符串替换编辑远程设备上的文件 |

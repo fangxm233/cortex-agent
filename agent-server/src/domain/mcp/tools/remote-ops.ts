@@ -174,6 +174,9 @@ async function processImage(
   };
 }
 
+/** The client clamps to the same cap; `MCP_INFRASTRUCTURE_TIMEOUT_MS` must stay above it. */
+const REMOTE_BASH_MAX_TIMEOUT_S = 1800;
+
 /** How a path on a device is written anywhere Cortex names one (the path picker, authorized paths). */
 const DEVICE_PATH_NOTE = ' `<device>:<path>` refers to a path on that device.';
 
@@ -195,7 +198,8 @@ export function registerRemoteOpsTools(server: McpServer, ctx: CortexToolContext
     {
       device: z.string().describe('Target device name.'),
       command: z.string().describe('Shell command to execute'),
-      timeout: z.number().int().min(1).max(600).optional().describe('Timeout in seconds (default: 120, max: 600)'),
+      timeout: z.number().int().min(1).max(REMOTE_BASH_MAX_TIMEOUT_S).optional()
+        .describe(`Timeout in seconds (default: 120, max: ${REMOTE_BASH_MAX_TIMEOUT_S})`),
       description: z.string().optional().describe('Command summary for logging'),
       run_in_background: z.boolean().optional().describe('Run command in background, return PID immediately; timeout is ignored'),
     },
