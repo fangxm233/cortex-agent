@@ -37,6 +37,7 @@ import {
   cachePrefixIdentity, cacheSession, forgetCacheSession, lastCacheTouch, lastModelActivity, noteCacheRefresh, sameCacheModel,
 } from '../agent-adapter/claude/cache-touch.js';
 import { computeTranscriptPath } from '../agent-adapter/claude/transcript-path.js';
+import type { EngineSpec } from '../agent-adapter/types.js';
 import { conduitQueues, enqueueAndWait } from './conduit-queue.js';
 import { conversationEngineRequest } from './conversation-request.js';
 import { recordMaintenanceQuotaRejection } from './maintenance-quota.js';
@@ -330,17 +331,27 @@ export async function wakeExpectation(
 
 /** The fork's launch, built from the request the session's next turn would run under: same agent,
  *  selection, policy and route, so its argv and env match that turn's. Its execution id is its own. */
-export function keepWarmLaunch(target: KeepWarmTarget): CacheRefreshLaunch {
-  const { session, backendSessionId } = target;
+/** The spec a conversation turn on the session would spawn with on `selection`. Keep-warm checks
+ *  it against the recorded cache identity; the cache indicator predicts the next message with it. */
+export function conversationTurnSpec(
+  session: Session, backendSessionId: string, selection: EngineSelection,
+  opts: { trigger?: string; executionId?: string } = {},
+): EngineSpec {
   const request = conversationEngineRequest({
     ids: { sessionId: session.sessionId, backendSessionId, projectId: session.projectId ?? 'general' },
-    channel: session.channel, session, trigger: 'cache-refresh',
+    channel: session.channel, session, ...(opts.trigger ? { trigger: opts.trigger } : {}),
   });
-  request.selection = { ...target.selection };
-  if (cacheRefreshBlocked(request.selection)) throw new Error('Cache refresh blocked by quota');
-  const spec = buildEngineSpec(request, request.selection, {
+  request.selection = { ...selection };
+  return buildEngineSpec(request, request.selection, {
     route: resolveRunRoute(request.selection),
-    executionId: `cache-refresh-${randomUUID()}`,
+    executionId: opts.executionId ?? `cache-check-${randomUUID()}`,
+  });
+}
+
+export function keepWarmLaunch(target: KeepWarmTarget): CacheRefreshLaunch {
+  if (cacheRefreshBlocked(target.selection)) throw new Error('Cache refresh blocked by quota');
+  const spec = conversationTurnSpec(target.session, target.backendSessionId, target.selection, {
+    trigger: 'cache-refresh', executionId: `cache-refresh-${randomUUID()}`,
   });
   if (cachePrefixIdentity(spec) !== target.cacheIdentity) throw new Error('Cache refresh prefix changed');
   return cacheRefreshLaunch(spec);

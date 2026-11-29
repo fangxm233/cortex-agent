@@ -221,6 +221,7 @@ export const zhBase = {
   wbStatSpan: '首条消息至今',
   wbStatCost: '总花费',
   wbStatSubagent: '其中子代理',
+  wbStatCache: '最近请求缓存',
   wbCopy: '复制',
   wbCopied: '已复制',
 

@@ -2,7 +2,7 @@ import { describe, test, vi } from 'vitest';
 vi.mock('@domain/costs/quota-admission.js', () => ({ quotaPauseFor: () => null, recordQuotaRejection: vi.fn(), observeQuotaUsage: vi.fn() }));
 import assert from 'node:assert/strict';
 
-import { cacheHeat, keepWarmPlan, type CacheHeatDeps } from '../../src/orchestration/cache-heat.js';
+import { cacheHeat, cacheMiss, keepWarmPlan, type CacheHeatDeps, type NextTurn } from '../../src/orchestration/cache-heat.js';
 import type { KeepWarmDeps, WakeExpectation } from '../../src/orchestration/cache-keep-warm.js';
 import type { EngineSelection } from '../../src/domain/agents/engine-selection.js';
 import type { Session } from '../../src/store/session-registry-repo.js';
@@ -30,6 +30,7 @@ interface Fixture {
   hours?: number;
   usage?: { at: number; readTokens: number; writeTokens: number; inputTokens: number } | null;
   refresh?: { at: number; readTokens?: number; writeTokens?: number } | null;
+  next?: NextTurn | null;
 }
 
 function deps(f: Fixture = {}): CacheHeatDeps {
@@ -50,6 +51,8 @@ function deps(f: Fixture = {}): CacheHeatDeps {
   return {
     keepWarm, configuredSelection: () => (f.configured === undefined ? SUBSCRIPTION : f.configured),
     lastUsage: () => f.usage ?? null, lastRefresh: () => f.refresh ?? null,
+    cachedIdentity: () => (identity ? { selection: SUBSCRIPTION, prefix: identity } : null),
+    nextTurn: () => (f.next === undefined ? { selection: SUBSCRIPTION, prefix: 'prefix-1', startsAt: null } : f.next),
   };
 }
 
@@ -84,7 +87,17 @@ describe('cacheHeat', () => {
 
   test('after a restart lost the identity, the configured subscription route still dates the cache', async () => {
     const heat = await cacheHeat(session(), deps({ identity: null }));
-    assert.deepEqual(heat, { touchedAt: NOW - 20 * MIN, expiresAt: NOW + 40 * MIN, keepWarmUntil: null, nextRefreshAt: null, lastRequest: null });
+    assert.deepEqual(heat, { touchedAt: NOW - 20 * MIN, expiresAt: NOW + 40 * MIN, keepWarmUntil: null, nextRefreshAt: null, lastRequest: null, miss: null });
+  });
+
+  test('a warm cache the next message would not read is reported with the reason', async () => {
+    assert.equal((await cacheHeat(session(), deps()))?.miss, null);
+    const school = { ...SUBSCRIPTION, connection: 'school' };
+    const heat = await cacheHeat(session(), deps({ next: { selection: school, prefix: 'prefix-2', startsAt: null } }));
+    assert.equal(heat?.miss, 'account');
+    assert.equal(heat?.expiresAt, NOW + 40 * MIN);
+    // Past expiry every message misses anyway; no reason is computed.
+    assert.equal((await cacheHeat(session(), deps({ touched: NOW - 70 * MIN, next: { selection: school, prefix: 'x', startsAt: null } })))?.miss, null);
   });
 
   test('null off a Claude subscription or without a transcript', async () => {
@@ -104,5 +117,33 @@ describe('keepWarmPlan', () => {
     assert.equal(keepWarmPlan(NOW, NOW + 40 * MIN, NOW), null);
     assert.equal(keepWarmPlan(NOW - 58 * MIN, NOW + 4 * HOUR, NOW), null);
     assert.deepEqual(keepWarmPlan(NOW - 52 * MIN, NOW + 30 * MIN, NOW), { nextRefreshAt: NOW, warmUntil: NOW + HOUR });
+  });
+});
+
+describe('cacheMiss', () => {
+  const cached = { selection: SUBSCRIPTION, prefix: 'p' };
+  const next = (over: Partial<NextTurn> = {}, sel: Partial<EngineSelection> = {}): NextTurn => ({
+    selection: { ...SUBSCRIPTION, ...sel }, prefix: 'p', startsAt: null, ...over,
+  });
+  const expires = NOW + 30 * MIN;
+
+  test('a hit needs the same account, model, thinking and prefix', () => {
+    assert.equal(cacheMiss(cached, next(), expires), null);
+    assert.equal(cacheMiss(cached, next({}, { connection: 'school' }), expires), 'account');
+    assert.equal(cacheMiss(cached, next({}, { model: 'claude-y' }), expires), 'model');
+    assert.equal(cacheMiss(cached, next({}, { thinking: 'high' }), expires), 'model');
+    assert.equal(cacheMiss(cached, next({}, { backend: 'pi' }), expires), 'model');
+    assert.equal(cacheMiss(cached, next({ prefix: 'q' }), expires), 'prefix');
+  });
+
+  test('a message held by quota past the expiry misses; one released before it still hits', () => {
+    assert.equal(cacheMiss(cached, next({ startsAt: expires + MIN }), expires), 'quota');
+    assert.equal(cacheMiss(cached, next({ startsAt: Infinity }), expires), 'quota');
+    assert.equal(cacheMiss(cached, next({ startsAt: expires - MIN }), expires), null);
+  });
+
+  test('unknown without a recorded identity or a resolvable next turn', () => {
+    assert.equal(cacheMiss(null, next({ prefix: 'q' }), expires), null);
+    assert.equal(cacheMiss(cached, null, expires), null);
   });
 });

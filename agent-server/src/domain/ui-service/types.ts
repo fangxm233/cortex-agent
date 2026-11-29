@@ -184,7 +184,12 @@ export interface SessionCacheHeat {
   nextRefreshAt?: string | null;
   /** What the latest request to touch the cache read and wrote. Absent from older servers. */
   lastRequest?: SessionCacheRequest | null;
+  /** Why a message sent now would not read the cache (another account, model or prompt prefix, or
+   *  a quota hold past the expiry); null when it would or cannot be told. Absent from older servers. */
+  miss?: SessionCacheMiss | null;
 }
+
+export type SessionCacheMiss = 'account' | 'model' | 'prefix' | 'quota';
 
 export interface SessionCacheRequest {
   at: string;

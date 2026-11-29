@@ -285,6 +285,7 @@ export function CenterChat({ grow = 1, onOpenSettings, onOpenUsage }: {
           turnClock={chat.turnClock}
           totals={active?.totals ?? null}
           sessionSpanMs={sessionSpan}
+          cacheRequest={chat.cacheHeat?.lastRequest ?? null}
           isDraft={isDraft}
           currentSelection={active?.selection}
           currentAgent={active?.agentName}

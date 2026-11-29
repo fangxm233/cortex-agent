@@ -17,6 +17,7 @@ import type { OptimisticUserMessages } from '@/features/session/transcript/useOp
 import { ComposerStatusLine } from './ComposerStatusLine';
 import { SessionStatsModal } from './SessionStatsModal';
 import { sessionStatsView } from '@/features/session/list/session-stats';
+import { cacheRequestLabel } from '@/features/session/composer/cache-heat';
 import { ComposerSendFailure } from './ComposerSendFailure';
 import { ComposerAttachmentChip } from './ComposerAttachmentChip';
 import { ComposerQuoteChip } from './ComposerQuoteChip';
@@ -25,7 +26,7 @@ import type { SessionWaitpoints } from '@/features/session/live/useSessionWaitpo
 import { ComposerActionRow, ComposerSlashMenu } from './ComposerActionRow';
 import { AgentSelectorView, CleanToggleView, CleanWorkspaceChip, SessionSelectorView } from './SessionSelector';
 import type { ContextCompactAction } from '@/features/session/composer/ContextUsageControl';
-import type { AllowedPath, EngineSelection, SessionTotals, TodoSnapshot } from '@cortex-agent/ui-contract';
+import type { AllowedPath, EngineSelection, SessionCacheRequest, SessionTotals, TodoSnapshot } from '@cortex-agent/ui-contract';
 import { awaitsModel, type TurnClock } from '@/features/session/transcript/transcript-vm';
 import { DraftProjectSelector } from './DraftProjectSelector';
 import { useFileDropTarget } from './useFileDropTarget';
@@ -67,6 +68,8 @@ export interface ComposerProps {
   totals?: SessionTotals | null;
   /** Wall-clock lifetime of the session, for the detail modal's "open since" row. */
   sessionSpanMs?: number | null;
+  /** The latest request's cache use, for the detail modal's cache row. */
+  cacheRequest?: SessionCacheRequest | null;
   isDraft?: boolean;
   currentSelection: EngineSelection | null | undefined;
   /** The agent it runs in, from that same row. Null = it follows the host's default. */
@@ -109,6 +112,7 @@ export function Composer({
   turnClock,
   totals = null,
   sessionSpanMs: spanMs = null,
+  cacheRequest = null,
   isDraft = false,
   currentSelection,
   currentAgent = null,
@@ -239,9 +243,9 @@ export function Composer({
     () => sessionStatsView(totals, spanMs, {
       scope: L.wbSessionScope, turnsUnit: L.wbTurnsUnit, runsUnit: L.wbRunsUnit,
       runsLabel: L.wbStatRuns, turnsLabel: L.wbStatTurns, activeLabel: L.wbStatActive,
-      spanLabel: L.wbStatSpan, costLabel: L.wbStatCost, subagentLabel: L.wbStatSubagent,
-    }, lang),
-    [totals, spanMs, L, lang],
+      spanLabel: L.wbStatSpan, costLabel: L.wbStatCost, subagentLabel: L.wbStatSubagent, cacheLabel: L.wbStatCache,
+    }, lang, cacheRequestLabel(cacheRequest, L, lang, Date.now())),
+    [totals, spanMs, cacheRequest, L, lang],
   );
 
   // ── Paste handler ──

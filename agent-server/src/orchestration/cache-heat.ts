@@ -1,16 +1,22 @@
 // How warm a Claude subscription session's prompt cache is, for the UI's cache indicator. Reads the
 // same clock the keep-warm sweep uses (the last model call or keep-warm read), plans the refreshes
-// the sweep will still make, and reports what the latest request actually read and wrote.
+// the sweep will still make, checks whether a message sent now would read that cache at all, and
+// reports what the latest request actually read and wrote.
 
 import type { EngineSelection } from '@domain/agents/engine-selection.js';
 import { routeName } from '@domain/connections/index.js';
+import { quotaPauseFor, type QuotaPause } from '@domain/costs/quota-admission.js';
+import { preflightFailover } from '@domain/runs/account-failover.js';
 import { resolveRunSelection } from '@domain/runs/config-resolver.js';
 import { effectiveBackendSessionId, type Session } from '@store/session-registry-repo.js';
-import { lastCacheRefresh, lastCacheUsage, type CacheRequestUsage } from '../agent-adapter/claude/cache-touch.js';
+import {
+  cachePrefixIdentity, cacheSession, lastCacheRefresh, lastCacheUsage,
+  type CacheRequestUsage, type CacheSessionIdentity,
+} from '../agent-adapter/claude/cache-touch.js';
 import type { StoredRefresh } from '../agent-adapter/claude/cache-identity-store.js';
 import {
-  KEEP_WARM_MAX_AGE_MS, KEEP_WARM_REFRESH_AGE_MS, cacheRefreshBlocked, keepWarmHours, largeClaudeSession,
-  productionKeepWarmDeps, subscriptionSelection, type KeepWarmDeps,
+  KEEP_WARM_MAX_AGE_MS, KEEP_WARM_REFRESH_AGE_MS, cacheRefreshBlocked, conversationTurnSpec, keepWarmHours,
+  largeClaudeSession, productionKeepWarmDeps, subscriptionSelection, type KeepWarmDeps,
 } from './cache-keep-warm.js';
 
 const HOUR_MS = 60 * 60_000;
@@ -36,6 +42,22 @@ export interface CacheHeat {
   nextRefreshAt: number | null;
   /** The latest request that touched the cache; null when none is on record. */
   lastRequest: CacheHeatRequest | null;
+  /** Why a message sent now would not read this cache; null when it would, or when that cannot be
+   *  told (no recorded identity, or the cache has expired anyway). */
+  miss: CacheMissReason | null;
+}
+
+/** account: it would run on another login; model: another model or thinking setting; prefix: the
+ *  system prompt, tools, plugins or MCP servers changed; quota: it would wait past the expiry. */
+export type CacheMissReason = 'account' | 'model' | 'prefix' | 'quota';
+
+/** What a message the user sends now would run with. */
+export interface NextTurn {
+  selection: EngineSelection;
+  /** cachePrefixIdentity of the spec it would spawn with; '' off Claude. */
+  prefix: string;
+  /** When a quota pause lets it start, epoch ms (Infinity without a known reset); null for now. */
+  startsAt: number | null;
 }
 
 export interface CacheHeatDeps {
@@ -44,6 +66,31 @@ export interface CacheHeatDeps {
   configuredSelection(session: Session): EngineSelection | null;
   lastUsage(transcriptPath: string): CacheRequestUsage | null;
   lastRefresh(backendSessionId: string): StoredRefresh | null;
+  /** The account, model and prefix the cache was last written under. */
+  cachedIdentity(backendSessionId: string): CacheSessionIdentity | null;
+  /** Null when the next turn cannot be resolved. */
+  nextTurn(session: Session, backendSessionId: string): NextTurn | null;
+}
+
+function pauseEnd(pause: QuotaPause): number {
+  const resets = pause.windows.map((window) => (window.resetsAt === null ? Infinity : window.resetsAt * 1000));
+  return resets.length ? Math.max(...resets) : Infinity;
+}
+
+/** A user message: the session's selection, on the failover login while its own is limited, held
+ *  while a hard limit leaves no login free. Built the way the turn builds its spawn spec. */
+export function nextUserTurn(session: Session, backendSessionId: string): NextTurn | null {
+  try {
+    const own = resolveRunSelection({ channel: session.channel, session });
+    if (own.backend !== 'claude') return { selection: own, prefix: '', startsAt: null };
+    const failover = preflightFailover(own, { quotaPurpose: 'human' });
+    const selection = failover?.selection ?? own;
+    const pause = failover ? null : quotaPauseFor(own, 'human');
+    const prefix = cachePrefixIdentity(conversationTurnSpec(session, backendSessionId, selection));
+    return { selection, prefix, startsAt: pause ? pauseEnd(pause) : null };
+  } catch {
+    return null;
+  }
 }
 
 const productionCacheHeatDeps: CacheHeatDeps = {
@@ -53,7 +100,20 @@ const productionCacheHeatDeps: CacheHeatDeps = {
   },
   lastUsage: lastCacheUsage,
   lastRefresh: lastCacheRefresh,
+  cachedIdentity: cacheSession,
+  nextTurn: nextUserTurn,
 };
+
+/** The API reads a cache only on the same account, model, thinking setting and prompt prefix. */
+export function cacheMiss(cached: CacheSessionIdentity | null, next: NextTurn | null, expiresAt: number): CacheMissReason | null {
+  if (!cached || !next) return null;
+  if (next.startsAt !== null && next.startsAt >= expiresAt) return 'quota';
+  const { selection } = next;
+  if (selection.backend !== 'claude' || selection.model !== cached.selection.model
+    || selection.thinking !== cached.selection.thinking) return 'model';
+  if (routeName(selection) !== routeName(cached.selection)) return 'account';
+  return next.prefix === cached.prefix ? null : 'prefix';
+}
 
 /** The sweep reads a cache once it is KEEP_WARM_REFRESH_AGE_MS old, and again each time after, while
  *  the session's last model call is within its cap. A cache past the refresh window is left alone. */
@@ -102,9 +162,15 @@ export async function cacheHeat(session: Session, deps: CacheHeatDeps = producti
   if (touchedAt === null) return null;
   const capEnd = await keepWarmCapEnd(session, kw, transcript);
   const plan = capEnd === null ? null : keepWarmPlan(touchedAt, capEnd, kw.now());
+  const expiresAt = touchedAt + HOUR_MS;
+  // Past expiry every message misses; the check is only worth building a spec while it is warm.
+  const miss = kw.now() < expiresAt
+    ? cacheMiss(deps.cachedIdentity(backendSessionId), deps.nextTurn(session, backendSessionId), expiresAt)
+    : null;
   return {
-    touchedAt, expiresAt: touchedAt + HOUR_MS,
+    touchedAt, expiresAt,
     keepWarmUntil: plan?.warmUntil ?? null, nextRefreshAt: plan?.nextRefreshAt ?? null,
     lastRequest: lastRequest(deps.lastUsage(transcript), deps.lastRefresh(backendSessionId)),
+    miss,
   };
 }
