@@ -237,7 +237,7 @@ describe('sweepCacheKeepWarm', () => {
 
   test('caps an idle worker at 12 hours and an ordinary session at 4, both under the setting', async () => {
     const touched = { 'backend-1': NOW - 55 * MIN };
-    const sweep = async (expectation: 'pending' | 'worker' | 'user', activeHoursAgo: number, hours = 16) => {
+    const sweep = async (expectation: 'pending' | 'team' | 'user', activeHoursAgo: number, hours = 16) => {
       const { deps } = makeDeps([session()], { active: { 'backend-1': NOW - activeHoursAgo * 60 * MIN }, touched }, {
         wakeExpectation: async () => expectation,
         settings: () => ({ hours, subscriptionConnections: ['subscription'] }),
@@ -246,8 +246,8 @@ describe('sweepCacheKeepWarm', () => {
     };
     assert.equal(await sweep('pending', 16), 1);
     assert.equal(await sweep('pending', 16.1), 0);
-    assert.equal(await sweep('worker', 12), 1);
-    assert.equal(await sweep('worker', 12.1), 0);
+    assert.equal(await sweep('team', 12), 1);
+    assert.equal(await sweep('team', 12.1), 0);
     assert.equal(await sweep('user', 4), 1);
     assert.equal(await sweep('user', 4.1), 0);
     assert.equal(await sweep('user', 3, 2), 0);
@@ -342,7 +342,7 @@ describe('wakeExpectation', () => {
       assert.equal(await wakeExpectation(session(), deps), 'pending', status);
     }
     const idle = wakeDeps({ isLead: () => true, team: async () => [worker('idle'), worker('error')] });
-    assert.equal(await wakeExpectation(session(), idle), 'user');
+    assert.equal(await wakeExpectation(session(), idle), 'team');
   });
 
   test('a session waiting for a quota reset to resume', async () => {
@@ -352,7 +352,7 @@ describe('wakeExpectation', () => {
 
   test('a team worker, even idle with nothing pending: its lead may send it more work', async () => {
     const deps = wakeDeps({ isWorker: (s) => s.sessionId === 'track-1' });
-    assert.equal(await wakeExpectation(session(), deps), 'worker');
+    assert.equal(await wakeExpectation(session(), deps), 'team');
     const waiting = wakeDeps({ isWorker: () => true, openWaitpoints: async () => 1 });
     assert.equal(await wakeExpectation(session(), waiting), 'pending');
   });

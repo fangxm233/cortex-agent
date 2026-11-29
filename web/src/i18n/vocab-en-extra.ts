@@ -113,7 +113,7 @@ export const enExtra = {
   stAdvClaudeWarmupTitle: 'Claude window warm-up',
   stAdvClaudeWarmupDesc: 'after the 5-hour window ends and Claude has been idle for 10 minutes, sends a tiny request to start the next one',
   stAdvCacheKeepWarmTitle: 'Keep Claude cache warm (hours)',
-  stAdvCacheKeepWarmDesc: 'Claude subscription only · idle sessions with a pending wake keep their prompt cache this long after their last activity; idle team workers up to 12 h, other sessions up to 4 h · 0 turns it off',
+  stAdvCacheKeepWarmDesc: 'Claude subscription only · idle sessions with a pending wake keep their prompt cache this long after their last activity; idle team workers and leads up to 12 h, other sessions up to 4 h · 0 turns it off',
   stAdvCacheKeepWarmInvalid: 'Enter a whole number of hours in range',
   stAdvColdResumeClearTitle: 'Clear old tool output on cold resume',
   stAdvColdResumeClearDesc: 'Claude only · when a session resumes after its prompt cache expired, only the 10 most recent tool outputs are kept',
