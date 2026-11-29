@@ -260,7 +260,8 @@ export function extractResult(
     }
   }
   const effectiveOutput = mergeSubstantialOutput(finalOutput, longestOutput);
-  const value = { sessionId: resolvedSessionId, total_cost_usd, num_turns, rateLimited, rateLimitMessage, planFilePath, enteredPlanMode, exitedPlanMode, askUserQuestions: [], finalOutput: effectiveOutput || null };
+  const value = { sessionId: resolvedSessionId, total_cost_usd, num_turns, rateLimited, rateLimitMessage, planFilePath, enteredPlanMode, exitedPlanMode, askUserQuestions: [], finalOutput: effectiveOutput || null,
+    ...(resultData?.terminal_reason === 'hook_stopped' ? { hookStopped: true } : {}) };
   if (rateLimited) return { resolved: true, value };
   if (code !== 0) return { resolved: false, error: new Error(stderr || `claude exited with code ${code}`) };
   return { resolved: true, value };

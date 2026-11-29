@@ -53,11 +53,36 @@ export interface RunningExecution {
    *  in-memory via setNumTurns. Null until the first progress event. Read by sessions.list as the
    *  running-turn snapshot (snapshot + delta with the `session.turn` event) for the Web composer. */
   numTurns?: number | null;
+  /** Who opened the live turn: a person, or Cortex on its own. A person's message injected into an
+   *  automatic turn makes it a person's turn too (see `promoteHuman`). */
+  quotaPurpose?: 'human' | 'automatic';
+  /** A subagent child's parent session. */
+  ownerSessionId?: string | null;
 }
 
 /** Input accepted by register(). registryKey/startTime are assigned internally; kind defaults to null. */
 export type RunningExecutionInput =
   Omit<RunningExecution, 'registryKey' | 'startTime' | 'kind'> & { registryKey?: string; kind?: string | null };
+
+function runningEntry(key: string, exec: RunningExecutionInput): RunningExecution {
+  return {
+    channel: exec.channel,
+    registryKey: key,
+    executionId: exec.executionId,
+    kind: exec.kind ?? null,
+    kill: exec.kill,
+    startTime: Date.now(),
+    backend: exec.backend,
+    account: exec.account ?? null,
+    run: exec.run,
+    trackSessionId: exec.trackSessionId ?? null,
+    backendSessionId: exec.backendSessionId ?? null,
+    numTurns: exec.numTurns ?? null,
+    subagent: exec.subagent ?? false,
+    ...(exec.quotaPurpose ? { quotaPurpose: exec.quotaPurpose } : {}),
+    ...(exec.ownerSessionId ? { ownerSessionId: exec.ownerSessionId } : {}),
+  };
+}
 
 export class RunRegistry {
   // ── running executions ─────────────────────────────────────────────────
@@ -67,6 +92,8 @@ export class RunRegistry {
   private byChannel = new Map<string, Set<RunningExecution>>();
   /** EventBus for publishing agent.* lifecycle events. May be set after construction. */
   private _bus: EventBus | null = null;
+  /** Synchronous change listeners: register, removal and human promotion. */
+  private listeners = new Set<() => void>();
 
   constructor(bus?: EventBus) {
     if (bus) this._bus = bus;
@@ -91,22 +118,7 @@ export class RunRegistry {
     const existing = this.byKey.get(key);
     if (existing) this._removeFromIndices(existing);
 
-    const entry: RunningExecution = {
-      channel: exec.channel,
-      registryKey: key,
-      executionId: exec.executionId,
-      kind: exec.kind ?? null,
-      kill: exec.kill,
-      startTime: Date.now(),
-      backend: exec.backend,
-      account: exec.account ?? null,
-      run: exec.run,
-      trackSessionId: exec.trackSessionId ?? null,
-      backendSessionId: exec.backendSessionId ?? null,
-      numTurns: exec.numTurns ?? null,
-      subagent: exec.subagent ?? false,
-    };
-
+    const entry = runningEntry(key, exec);
     this.byKey.set(key, entry);
     if (entry.channel) {
       let set = this.byChannel.get(entry.channel);
@@ -122,6 +134,7 @@ export class RunRegistry {
         backend: entry.backend,
       });
     }
+    this.notify();
     return key;
   }
 
@@ -299,10 +312,34 @@ export class RunRegistry {
     return entries.length;
   }
 
+  /** A person's message reached the session's live turn: from now on a person is waiting on it. */
+  promoteHuman(trackSessionId: string): void {
+    let changed = false;
+    for (const entry of this.byKey.values()) {
+      if (entry.subagent || entry.trackSessionId !== trackSessionId || entry.quotaPurpose === 'human') continue;
+      entry.quotaPurpose = 'human';
+      changed = true;
+    }
+    if (changed) this.notify();
+  }
+
+  /** Hear every change to the live set or to a run's purpose. Returns the unsubscribe. */
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  }
+
+  private notify(): void {
+    for (const listener of [...this.listeners]) {
+      try { listener(); } catch { /* a listener's failure must not break run bookkeeping */ }
+    }
+  }
+
   /** Delete an entry from the primary map and all secondary indices. */
   private _delete(entry: RunningExecution): void {
     this.byKey.delete(entry.registryKey);
     this._removeFromIndices(entry);
+    this.notify();
   }
 
   /** Remove an entry from the byChannel index. */

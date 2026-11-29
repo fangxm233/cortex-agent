@@ -11,6 +11,7 @@ import { ensurePiAccountDir, piAccountOfDir } from '../connections/pi-account-di
 import { PI_AGENT_DIR, PI_SESSIONS_DIR } from '../../agent-adapter/pi/defaults.js';
 import { setPiModelScan, type PiDiscoveredModel } from '../../agent-adapter/pi/discovery.js';
 import { handleRateLimitEvent } from '../costs/rate-limit-throttle.js';
+import { observeQuotaStopRateLimit, quotaStopMessage } from '../costs/quota-stop.js';
 import { usageStore } from '../costs/usage-store.js';
 import { openBundledMcpServer } from '../mcp/bundled-server.js';
 import { runForeignSubagent } from '../agents/subagent/foreign.js';
@@ -102,7 +103,13 @@ export function setPiBackgroundSubagentBridge(bridge: {
   piBackground.stop = bridge?.stopBackgroundSubagent;
 }
 
-const CLAUDE_ADAPTER = new ClaudeAdapter({ onRateLimit: handleRateLimitEvent });
+const CLAUDE_ADAPTER = new ClaudeAdapter({
+  onRateLimit: (info, origin) => {
+    observeQuotaStopRateLimit(info, origin);
+    return handleRateLimitEvent(info, origin);
+  },
+  quotaStopMessage,
+});
 
 /** The daemon's Claude engine adapter. Stateless: `SessionEngines` owns the sessions it opens,
  *  and this is the one place the daemon wires the adapter to domain state (D10). */

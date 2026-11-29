@@ -2,6 +2,7 @@ import { AsyncMutex } from '@core/async-mutex.js';
 import { providerStateRepo } from '@store/provider-state-repo.js';
 import { usageWindowHistory } from './usage-window-history.js';
 import { observeQuotaUsage } from './quota-admission.js';
+import { observeQuotaStopUsage } from './quota-stop.js';
 
 export type UsageFreshness = 'live' | 'stale' | 'never' | 'unsupported';
 
@@ -199,4 +200,7 @@ export class UsageStore {
   }
 }
 
-export const usageStore = new UsageStore(defaultPersistence, usageWindowHistory, { observe: observeQuotaUsage });
+export const usageStore = new UsageStore(defaultPersistence, usageWindowHistory, { observe: (records) => {
+  observeQuotaUsage(records);
+  observeQuotaStopUsage(records);
+} });

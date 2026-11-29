@@ -409,3 +409,46 @@ test('Claude background success seeds cache identity without adopting a subagent
   assert.deepEqual(cacheSession('cached')?.selection, fixture.selection);
   await fixture.engine.close();
 });
+
+// --- Quota stop: a turn the quota-stop hook ended reports as rate-limited ----------------------
+
+const HOOK_STOPPED_SCRIPT = [
+  { type: 'assistant', message: { model: 'claude-opus-5', content: [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: { command: 'ls' } }] } },
+  { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'a' }] } },
+  {
+    type: 'result', subtype: 'success', is_error: false, terminal_reason: 'hook_stopped', stop_reason: 'tool_use',
+    num_turns: 2, total_cost_usd: 0.01, session_id: 'engine-equiv', result: '',
+  },
+];
+
+for (const [route, expected] of [['max20', true], ['other', false]] as const) {
+  test(`Claude hook-stopped turn on a ${expected ? 'stopped' : 'free'} route: rateLimited=${expected}`, async () => {
+    const adapter = new ClaudeAdapter({ quotaStopMessage: (name) => (name === 'max20' ? 'quota stop' : null) });
+    const spec = specFor(`engine-quota-stop-${route}`, [HOOK_STOPPED_SCRIPT]);
+    spec.route.connection = route;
+    const engine = adapter.open(spec);
+    const result = await engine.run({ text: 'go' } as any, { awaitBackground: 'none' }).result;
+    assert.equal(result.rateLimited, expected);
+    assert.equal(result.rateLimitMessage, expected ? 'quota stop' : null);
+    await engine.close();
+  });
+}
+
+test('Claude background continuation stopped by the quota hook reaches the sink as rate-limited', async () => {
+  let sink!: BackgroundTurnSink;
+  const host: ClaudeEngineSessionHost = {
+    sessionId: 'bg-stop', lastTokenUsage: null, lastModelName: null, modelName: 'claude-x',
+    sendMessage: async () => ({ sessionId: 'bg-stop', rateLimited: false, pendingBackgroundTasks: 1 } as AgentResult),
+    injectUserMessage: () => false, setInjectionAckSink: () => {}, setBackgroundTurnSink: (next) => { sink = next; },
+    compact: async () => { throw new Error('not used'); }, close: () => {}, kill: () => false, isAlive: () => true,
+  };
+  const spec = engineSpecFixture({ sessionId: 'bg-stop', model: 'claude-x', connection: 'work' });
+  const engine = new ClaudeEngineSession(host, spec, 'fixture', () => 'quota stop');
+  const run = engine.run({ text: 'work' }, { awaitBackground: 'hold' } as any);
+  await run.result;
+  sink.onResult({ sessionId: 'bg-stop', rateLimited: false, hookStopped: true, rateLimitMessage: null } as AgentResult);
+  const settled = await run.settled;
+  assert.equal(settled.rateLimited, true);
+  assert.equal(settled.rateLimitMessage, 'quota stop');
+  await engine.close();
+});

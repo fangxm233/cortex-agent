@@ -56,7 +56,7 @@ function liveRun(f: Awaited<ReturnType<typeof fixture>>, accepted = true) {
     subscribe: (observer: any) => { observers.add(observer); return () => observers.delete(observer); },
   };
   runRegistry.register({ channel: f.channel, executionId: null, registryKey: key, kind: 'local',
-    backend: 'claude', trackSessionId: f.sessionId, kill: () => true, run: run as any });
+    backend: 'claude', trackSessionId: f.sessionId, kill: () => true, run: run as any, quotaPurpose: 'automatic' });
   return { calls, close: () => runRegistry.remove(key), ack: async () => {
     for (const observer of [...observers]) await observer.onEvent({
       type: 'injection_delivered', injectionId: calls.at(-1)!.id, foldedIntoTurn: true,
@@ -189,6 +189,20 @@ for (const origin of ['monitor', 'team-lead', 'worker-result', 'worker-question'
     assert.equal(events.filter(event => event.noticeAction?.kind === 'quota-paused').length, 0);
   });
 }
+
+test('a person\'s message injected into an automatic turn makes it a person\'s turn; a report does not', async () => {
+  const f = await fixture(); const live = liveRun(f);
+  const runner = new AgentRunner({ execute: async () => {} });
+  await deliverToSession({ channel: f.channel, text: 'monitor: ready', origin: 'monitor', deliveryId: `${f.sessionId}:m`,
+    adapter: f.adapter, route: ctx => runner.route(ctx) });
+  await live.ack();
+  assert.equal(runRegistry.getById(`live:${f.sessionId}`)?.quotaPurpose, 'automatic');
+  await deliverToSession({ channel: f.channel, text: 'stop and look at this', origin: 'web-user', adapter: f.adapter,
+    route: ctx => runner.route(ctx) });
+  await live.ack();
+  assert.equal(live.calls.length, 2);
+  assert.equal(runRegistry.getById(`live:${f.sessionId}`)?.quotaPurpose, 'human');
+});
 
 test('an older durable backlog does not block a fresh report to the active turn', async () => {
   const f = await fixture(); const idle = new AgentRunner({ tryInject: async () => false });

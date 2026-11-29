@@ -23,6 +23,8 @@ export interface RateLimitObservation {
   utilization?: number;
   isUsingOverage?: boolean;
   surpassedThreshold?: number;
+  /** Every window's live reading, keyed by window type (`five_hour`, `seven_day`, …). */
+  unifiedWindows?: Record<string, { utilization?: number; resetsAt?: number; status?: string } | undefined>;
 }
 
 /** Who the observation is attributed to — the provider and the connection the session used. */
@@ -38,6 +40,10 @@ export type RateLimitReporter = (
   info: RateLimitObservation,
   origin: RateLimitOrigin,
 ) => Promise<void>;
+
+/** Why the host stops `route`'s automatic turns at their next tool boundary, or null while it does
+ *  not. A turn a hook ended on such a route is reported as rate-limited. */
+export type QuotaStopMessage = (route: string | undefined) => string | null;
 
 /** Cortex execution context surfaced to child processes as CORTEX_* env vars. */
 export interface CortexContextEnv {

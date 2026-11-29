@@ -438,6 +438,8 @@ export class AgentRunImpl implements AgentRun {
       trackSessionId: this.request.session.sessionId,
       backendSessionId: attempt.backendSessionId ?? this.request.session.backendSessionId,
       subagent: this.request.context.trigger === 'subagent',
+      quotaPurpose: runQuotaPurpose(this.request.context),
+      ownerSessionId: this.request.context.ownerSessionId ?? null,
     });
     // The engine's spawn-time backend id is authoritative even when it never emits a
     // `session_started` event (an interrupted first turn). Surfaces that persist the resume target

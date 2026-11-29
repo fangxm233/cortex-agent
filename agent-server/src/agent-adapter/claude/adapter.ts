@@ -6,7 +6,7 @@ import { Capability, CAPABILITIES_BY_BACKEND } from '../capabilities.js';
 import type {
   AgentCompactResult, AgentProcessSpawner,
   AgentProcessSupervision, EngineAdapter, EngineSpec, Backend, BackgroundTurnSink,
-  InjectionAckSink, McpComposition, RateLimitObservation, RateLimitOrigin, RateLimitReporter,
+  InjectionAckSink, McpComposition, QuotaStopMessage, RateLimitObservation, RateLimitOrigin, RateLimitReporter,
   SpawnedAgentProcess, UserMessage,
 } from '../types.js';
 import { ClaudeEngineSession, type ClaudeEngineOpenHooks } from './engine.js';
@@ -501,15 +501,19 @@ function gateResume(launch: ClaudeSessionLaunch, requireExisting = false): Claud
 export interface ClaudeAdapterHooks {
   /** Where `rate_limit_event` lines go. Injected because the throttle is domain state (D10). */
   onRateLimit?: RateLimitReporter;
+  /** Whether a route's turns are being stopped by the quota-stop hook; see `QuotaStopMessage`. */
+  quotaStopMessage?: QuotaStopMessage;
 }
 
 export class ClaudeAdapter implements EngineAdapter {
   readonly backend: Backend = 'claude';
   readonly capabilities: Set<Capability> = CAPABILITIES_BY_BACKEND.claude;
   private readonly onRateLimit: RateLimitReporter | undefined;
+  private readonly quotaStopMessage: QuotaStopMessage | undefined;
 
   constructor(hooks: ClaudeAdapterHooks = {}) {
     this.onRateLimit = hooks.onRateLimit;
+    this.quotaStopMessage = hooks.quotaStopMessage;
   }
 
   /**
@@ -527,7 +531,7 @@ export class ClaudeAdapter implements EngineAdapter {
       onEvict: hooks.onEvict,
       onRateLimit: this.onRateLimit,
     });
-    return new ClaudeEngineSession(session, spec, claudeSpecIdentity(spec));
+    return new ClaudeEngineSession(session, spec, claudeSpecIdentity(spec), this.quotaStopMessage);
   }
 
   /** The comparable identity of the session this spec *would* open — the pool's reuse test. */

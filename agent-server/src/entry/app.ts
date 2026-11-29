@@ -86,6 +86,7 @@ import {
 } from '../orchestration/resume-dispatcher.js';
 import { providerStateRepo } from '@store/provider-state-repo.js';
 import { initQuotaAdmission, flushQuotaAdmission } from '@domain/costs/quota-admission.js';
+import { initQuotaStop, refreshQuotaStop } from '@domain/costs/quota-stop.js';
 import { registerFlushable } from '@core/json-repository.js';
 import { deferredDeliveries } from '@orch/deferred-delivery.js';
 import { publishDeliveryUncertain } from '@orch/quota-delivery-notices.js';
@@ -586,6 +587,10 @@ let quotaRecoveryReady = false;
     load: () => providerStateRepo.getRateLimitThrottle(),
   }, () => { void dispatchPendingResumes(adapter); },
   () => { bus.publish({ type: 'rate-limit.changed' }); });
+  // The five-hour stop arms that throttle before it stops a turn, so it starts after it; a throttle
+  // change (a manual clear, a policy edit) re-evaluates it.
+  await initQuotaStop();
+  bus.subscribe('rate-limit.changed', () => { void refreshQuotaStop(); });
   // A Codex throttle notice also offers a banked reset when the account holds one; the button
   // opens the `!usage` confirm step, so spending one always takes a second click.
   setRateLimitNoticeActions((provider, route, windowType) => usageResetNoticeActions(provider, route, windowType));

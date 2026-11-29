@@ -22,7 +22,7 @@ import { ANTHROPIC_MODELS } from '@core/anthropic-models.js';
 import type { McpBundleName } from '@core/mcp-bundles.js';
 import type { CortexContextEnv, McpComposition } from '../types.js';
 import { piProviderDiscovery } from '../pi/discovery.js';
-import { buildHooksSettings } from './hooks-builder.js';
+import { buildHooksSettings, withQuotaStopHook } from './hooks-builder.js';
 
 export interface ClaudeSpawnOptions {
   tools: string | null;
@@ -44,6 +44,8 @@ export interface ClaudeSpawnOptions {
   supplementalMcpConfigPath?: string | null;
   /** Omit all configured ambient hooks. */
   disableHooks?: boolean;
+  /** Carry the quota-stop PostToolUse hook (every Cortex spawn except a pinned trial). */
+  quotaStop?: boolean;
   /** Drop the CLI's whole skill layer (`--disable-slash-commands`). This is the only lever that
    *  reaches the skills Cortex never supplied — user-level plugins and skills in Cortex's Claude
    *  config dir, and the CLI's built-ins — since `--plugin-dir` only ever adds Cortex's own. */
@@ -236,9 +238,8 @@ function buildClaudeSettings(
   options: ClaudeSpawnOptions,
   effectiveTools: string,
 ): Record<string, any> {
-  const settings: Record<string, any> = {
-    hooks: options.disableHooks ? {} : buildHooksSettings(effectiveTools),
-  };
+  const hooks = options.disableHooks ? {} : buildHooksSettings(effectiveTools);
+  const settings: Record<string, any> = { hooks: options.quotaStop ? withQuotaStopHook(hooks) : hooks };
   if (options.outputStyle) settings.outputStyle = options.outputStyle;
   if (options.omitGitContext) settings.includeGitInstructions = false;
   return settings;

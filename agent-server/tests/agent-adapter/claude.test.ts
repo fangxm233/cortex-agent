@@ -20,7 +20,7 @@ import {
   validateClaudeSupplementalMcpConfig,
   writeClaudeSupplementalMcpConfig,
 } from '../../src/agent-adapter/claude/mcp-config.js';
-import { buildHooksSettings } from '../../src/agent-adapter/claude/hooks-builder.js';
+import { buildHooksSettings, withQuotaStopHook } from '../../src/agent-adapter/claude/hooks-builder.js';
 import {
   buildFullConfig, materializeMcpToolAllowlistConfigs,
 } from '../../src/core/config-generator.js';
@@ -1136,7 +1136,7 @@ test('ClaudeAdapter.open: full EngineSpec produces expected CLI args (canonical 
     '--model', 'claude-opus-4-6',
     '--plugin-dir', '/a',
     '--plugin-dir', '/b',
-    '--settings', JSON.stringify({ hooks: buildHooksSettings(nativeTools), outputStyle: 'z' }),
+    '--settings', JSON.stringify({ hooks: withQuotaStopHook(buildHooksSettings(nativeTools)), outputStyle: 'z' }),
     '--session-id', 'uuid-xxx',
   ];
   assert.deepEqual(args, expected);

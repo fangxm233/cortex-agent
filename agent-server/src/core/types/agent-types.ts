@@ -174,6 +174,8 @@ export interface AgentResult {
   /** The route (connection) the attempt ran on; with `rateLimitProvider` it names the one throttle
    *  entry — one account — the result is filed under. */
   rateLimitRoute?: string;
+  /** The turn ended because a hook returned `continue: false` (Claude `terminal_reason: hook_stopped`). */
+  hookStopped?: boolean;
   planFilePath: string | null;
   enteredPlanMode: boolean;
   exitedPlanMode: boolean;

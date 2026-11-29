@@ -7,7 +7,7 @@ import type { EngineRunOptions } from '../types.js';
 import type { NormalizedEvent } from '../normalize/event-types.js';
 import type {
   AgentCompactResult, Backend, BackgroundTurnSink,
-  EngineRun, EngineSession, EngineSpec, InjectionAckSink, UserMessage,
+  EngineRun, EngineSession, EngineSpec, InjectionAckSink, QuotaStopMessage, UserMessage,
 } from '../types.js';
 import {
   claudeTurnCallbacks,
@@ -69,7 +69,10 @@ export class ClaudeEngineSession implements EngineSession {
   /** `identity` is passed in rather than computed here: it is derived from `adapter.ts`'s private
    *  `compatibilityFromOptions`, and importing that back would make `adapter.ts` ↔ `engine.ts` a
    *  runtime cycle. `ClaudeAdapter.open()` is the only constructor caller and supplies it. */
-  constructor(session: ClaudeEngineSessionHost, spec: EngineSpec, identity: string) {
+  constructor(
+    session: ClaudeEngineSessionHost, spec: EngineSpec, identity: string,
+    private readonly quotaStopMessage?: QuotaStopMessage,
+  ) {
     this.session = session;
     this.spec = spec;
     this.cachePrefix = cachePrefixIdentity(spec);
@@ -124,7 +127,7 @@ export class ClaudeEngineSession implements EngineSession {
         if (model && !subagent) this.cacheModel = model;
         sink.onAssistantText(text, model, subagent);
       },
-      onResult: (result) => { this.noteCache(result); sink.onResult(result); },
+      onResult: (result) => { this.noteCache(result); sink.onResult(this.quotaStopped(result)); },
     });
   }
 
@@ -144,11 +147,11 @@ export class ClaudeEngineSession implements EngineSession {
   ): Promise<void> {
     let base: AgentResult;
     try {
-      base = await this.session.sendMessage(prompt.text, {
+      base = this.quotaStopped(await this.session.sendMessage(prompt.text, {
         attachments: prompt.attachments,
         ...claudeTurnCallbacks(push),
         onInputConsumed: (event) => queue.push(event),
-      });
+      }));
       this.noteCache(base);
       pushDerivedTurnEvents(push, base, this.session);
     } catch (err: any) {
@@ -167,6 +170,14 @@ export class ClaudeEngineSession implements EngineSession {
     queue.push({ type: 'phase', phase: 'done', pendingBackground: 0, undeliveredBackground: 0 });
     queue.close();
     deferred.reject(error);
+  }
+
+  /** A turn the quota-stop hook ended is paused, not finished: it reports as rate-limited and
+   *  resumes when the window resets, exactly like a turn the provider refused. */
+  private quotaStopped(result: AgentResult): AgentResult {
+    if (!result.hookStopped || result.rateLimited) return result;
+    const message = this.quotaStopMessage?.(this.spec.route.connection);
+    return message ? { ...result, rateLimited: true, rateLimitMessage: message } : result;
   }
 
   private noteCache(result: AgentResult): void {
