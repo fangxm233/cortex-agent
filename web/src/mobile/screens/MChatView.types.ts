@@ -3,6 +3,7 @@ import type { SessionContextUsage, SessionInfo, TodoSnapshot } from '@cortex-age
 import type { SlashSuggestion } from '@/features/session/composer/composer-slash';
 import type { SessionWaitpoints } from '@/features/session/live/useSessionWaitpoints';
 import type { ContextCompactAction } from '@/features/session/composer/ContextUsageControl';
+import type { CacheHeatState } from '@/features/session/composer/cache-heat';
 import type { AskAnswerState, AskCardModel, PlanCardModel } from '@/features/session/interaction/interaction-vm';
 import type { ChatRow } from '@/features/session/transcript/transcript-vm';
 import type { ReadMark } from '@/features/session/transcript/unseen';
@@ -133,6 +134,7 @@ export interface MChatViewProps {
   contextUsage?: SessionContextUsage | null;
   contextUsageSupported?: boolean;
   contextCompactAction?: ContextCompactAction;
+  cacheHeat?: CacheHeatState | null;
   attachments: PendingAttachmentVM[];
   onRemoveAttachment: (id: string) => void;
   onRetryAttachment: (id: string) => void;

@@ -171,6 +171,16 @@ export interface UiEvent {
 
 // ── Query params / return types ───────────────────────────────────
 
+/** A Claude subscription session's prompt cache clock, ISO times. */
+export interface SessionCacheHeat {
+  /** Last read or write of the cache. */
+  touchedAt: string;
+  /** When it expires unless read again. */
+  expiresAt: string;
+  /** Until when keep-warm keeps refreshing it; null when it will not. */
+  keepWarmUntil: string | null;
+}
+
 export interface SessionsPendingInteraction {
   askUser: { requestId: string; questions: { question: string; header: string; options: { label: string; description?: string }[]; multiSelect: boolean }[]; blocking: boolean } | null;
   plan: { requestId: string; planContent: string; planFilePath: string | null } | null;
@@ -1772,6 +1782,7 @@ export interface QueryReturnMap {
   'sessions.subagentTranscript': SessionSubagentTranscript;
   'sessions.debugDetails': TranscriptDebugDetails | null;
   'sessions.pendingInteraction': SessionsPendingInteraction;
+  'sessions.cacheHeat': SessionCacheHeat | null;
   'schedules.list': ScheduleInfo[];
   'boards.list': BoardInfo[];
   'boards.get': BoardInfo;
@@ -2193,6 +2204,8 @@ export interface UiServiceDeps {
    * Reads from the in-memory planApprovals Map.
    */
   getPendingPlan: (channel: string) => { requestId: string; planContent: string; planFilePath: string | null } | null;
+  /** The session's prompt cache clock; null when it has no Claude subscription cache. */
+  getCacheHeat: (session: Session) => Promise<SessionCacheHeat | null>;
   /**
    * Resolve a pending ask-user-question interaction (web UI path). The injected impl (app.ts)
    * looks up the hook group, collects answers, updates the interaction entity, and calls

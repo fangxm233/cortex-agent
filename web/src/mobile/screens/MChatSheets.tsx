@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import type { SessionContextUsage } from '@cortex-agent/ui-contract';
 import { ContextCompactFooter, ContextUsageDetails, type ContextCompactAction } from '@/features/session/composer/ContextUsageControl';
+import type { CacheHeatState } from '@/features/session/composer/cache-heat';
 import { buildSessionIdRows } from '@/features/session/list/session-id';
 import type { SessionStatsRow } from '@/features/session/list/session-stats';
 import { MBackChevron, MBottomSheet, MC, MONO, M_NUM } from '@/mobile/ui/kit';
@@ -133,8 +134,9 @@ export function SessionStatsSheet({ rows, onClose }: {
   );
 }
 
-export function ContextUsageSheet({ usage, compactAction, onClose }: {
+export function ContextUsageSheet({ usage, cacheHeat, compactAction, onClose }: {
   usage: SessionContextUsage | null;
+  cacheHeat?: CacheHeatState | null;
   compactAction?: ContextCompactAction;
   onClose: () => void;
 }): JSX.Element {
@@ -143,7 +145,7 @@ export function ContextUsageSheet({ usage, compactAction, onClose }: {
     <MBottomSheet onClose={onClose}>
       <div data-mobile-context-usage-sheet="true">
         <div style={{ fontSize: 17, fontWeight: 650, color: MC.ink, padding: '0 2px 10px' }}>{L.chatCtxTitle}</div>
-        <div style={{ background: 'transparent', border: `1px solid ${MC.hairline}`, borderRadius: 'var(--r-card)', padding: '12px 13px' }}><ContextUsageDetails usage={usage} /></div>
+        <div style={{ background: 'transparent', border: `1px solid ${MC.hairline}`, borderRadius: 'var(--r-card)', padding: '12px 13px' }}><ContextUsageDetails usage={usage} cacheHeat={cacheHeat} /></div>
         {compactAction ? <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 2px 0' }}><ContextCompactFooter action={compactAction} /></div> : null}
       </div>
     </MBottomSheet>

@@ -9,7 +9,7 @@ import type { PlatformAdapter } from '@platform/index.js';
 import { conversationLedger } from '@store/conversation-ledger-repo.js';
 import { conversationHistory } from '@store/conversation-history-repo.js';
 import { pendingInjectionRepo } from '@store/pending-injection-repo.js';
-import { sessionStore } from '@store/session-registry-repo.js';
+import { sessionStore, type Session } from '@store/session-registry-repo.js';
 import { waitpointRepo } from '@store/waitpoint-repo.js';
 import { monitorRepo } from '@store/monitor-repo.js';
 import {
@@ -27,7 +27,7 @@ import type { Scheduler } from '@domain/scheduling/scheduler.js';
 import { createDirectSession, adoptScheduledSession } from '@domain/sessions/session-lifecycle.js';
 import { setSessionAsync } from '@domain/sessions/session.js';
 import type { ServerUpdateCoordinator } from '@domain/system/server-update-coordinator.js';
-import { createUiService, type UiService, type UiServiceDeps } from '@domain/ui-service/index.js';
+import { createUiService, type SessionCacheHeat, type UiService, type UiServiceDeps } from '@domain/ui-service/index.js';
 import { cancelWaitpoint } from '@domain/waitpoints/service.js';
 import { answerQuestion } from '@orch/interactions/answer-question.js';
 import { answerRestoredAsk } from '@orch/interactions/restored-ask.js';
@@ -41,6 +41,7 @@ import { rewindWebSession } from '../orchestration/session-rewind.js';
 import { createSessionDeletion } from '@orch/session-deletion.js';
 import { snapshotInlineMedia } from '@orch/inline-media.js';
 import { cancelMonitor } from '@orch/monitor-service.js';
+import { cacheHeat } from '@orch/cache-heat.js';
 import { moveDraftAttachments } from './draft-attachments.js';
 import { listRemoteDirectory } from '@domain/remote/device-list.js';
 import { buildStatsService } from './stats-wiring.js';
@@ -87,7 +88,19 @@ export function buildUiService(w: UiServiceWiring): UiService {
     }),
     ...sessionSelectionDeps(),
     ...interactionDeps(),
+    getCacheHeat: cacheHeatDep,
   });
+}
+
+/** The composer's cache indicator: the keep-warm clock as ISO times. */
+async function cacheHeatDep(session: Session): Promise<SessionCacheHeat | null> {
+  const heat = await cacheHeat(session);
+  if (!heat) return null;
+  const iso = (ms: number) => new Date(ms).toISOString();
+  return {
+    touchedAt: iso(heat.touchedAt), expiresAt: iso(heat.expiresAt),
+    keepWarmUntil: heat.keepWarmUntil === null ? null : iso(heat.keepWarmUntil),
+  };
 }
 
 /** Machines screen: static config (getMachineRegistry) joined with live WebSocket state. */

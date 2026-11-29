@@ -29,6 +29,10 @@ export const sessionsPendingInteractionInput = z.object({
   sessionId: z.string().min(1),
 });
 
+export const sessionsCacheHeatInput = z.object({
+  sessionId: z.string().min(1),
+});
+
 export const schedulesListInput = z.object({
   projectId: z.string().optional(),
   paused: z.boolean().optional(),

@@ -299,6 +299,7 @@ export function MChatScreen(): JSX.Element {
       contextUsage={chat.contextUsage}
       contextUsageSupported={!!active?.contextCompactionSupported}
       contextCompactAction={chat.compactAction}
+      cacheHeat={chat.cacheHeat}
       attachments={uploads.items.map((upload) => pendingAttachment(upload, vocab.chatFileFallback))}
       onRemoveAttachment={uploads.remove}
       onRetryAttachment={uploads.retry}

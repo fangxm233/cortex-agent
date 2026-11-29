@@ -9,6 +9,7 @@ import type {
   TranscriptDeltaRow,
   TranscriptDebugDetails,
   SessionsPendingInteraction,
+  SessionCacheHeat,
   QueryParams,
 } from '../types.js';
 import { effectiveBackendSessionId } from '@store/session-registry-repo.js';
@@ -531,4 +532,13 @@ export async function handleSessionsPendingInteraction(
     askUser: deps.getPendingAskUser(channel),
     plan: deps.getPendingPlan(channel),
   };
+}
+
+// ── sessions.cacheHeat ────────────────────────────────────────────
+export async function handleSessionsCacheHeat(
+  deps: UiServiceDeps,
+  params: QueryParams<'sessions.cacheHeat'>,
+): Promise<SessionCacheHeat | null> {
+  const session = await deps.sessionStore.getById(params.sessionId);
+  return session ? deps.getCacheHeat(session) : null;
 }

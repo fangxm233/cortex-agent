@@ -351,11 +351,12 @@ export const SETTINGS_SPEC = {
     default: null,
     validate: validateMaxContextTokens,
   },
-  // Claude on a subscription mode only: how long an idle session that still expects a wake keeps
-  // its one-hour prompt cache refreshed, counted from its last model activity. 0 turns it off.
+  // Claude on a subscription mode only: how long an idle session with a pending wake keeps its
+  // one-hour prompt cache refreshed, counted from its last model activity. Idle team workers and
+  // ordinary sessions get shorter caps under it. 0 turns it off.
   cacheKeepWarmHours: {
     type: 'number',
-    default: 8,
+    default: 16,
     validate: validateCacheKeepWarmHours,
   },
   // Claude only: on a --resume whose prompt cache has certainly expired, stub out all but the most

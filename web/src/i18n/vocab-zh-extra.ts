@@ -113,7 +113,7 @@ export const zhExtra = {
   stAdvClaudeWarmupTitle: 'Claude 窗口预热',
   stAdvClaudeWarmupDesc: '5 小时窗口结束且 Claude 空闲 10 分钟后，发一个极小请求开启下一个窗口',
   stAdvCacheKeepWarmTitle: 'Claude 缓存保温时长（小时）',
-  stAdvCacheKeepWarmDesc: '仅 Claude 订阅 · 等待唤醒的闲置会话在最后一次活动后保持 prompt cache 这么久 · 0 关闭',
+  stAdvCacheKeepWarmDesc: '仅 Claude 订阅 · 有待触发唤醒的闲置会话在最后一次活动后保持 prompt cache 这么久；空闲团队 worker 最多 12 小时，其他会话最多 4 小时 · 0 关闭',
   stAdvCacheKeepWarmInvalid: '请输入范围内的整数小时数',
   stAdvColdResumeClearTitle: '冷恢复时清理旧工具输出',
   stAdvColdResumeClearDesc: '仅 Claude · prompt cache 过期后恢复会话时，只保留最近 10 次工具输出',

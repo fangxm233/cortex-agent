@@ -51,7 +51,7 @@ function SessionOverlays({ props, overlay }: OverlayProps): JSX.Element {
         <OriginalMessageSheet text={overlay.originalText} onClose={() => overlay.close('original')} />
       )}
       {overlay.is('context') && (props.contextUsageSupported || props.contextUsage != null) ? (
-        <ContextUsageSheet usage={props.contextUsage ?? null} compactAction={props.contextCompactAction}
+        <ContextUsageSheet usage={props.contextUsage ?? null} cacheHeat={props.cacheHeat} compactAction={props.contextCompactAction}
           onClose={() => overlay.close('context')} />
       ) : null}
       {overlay.is('todo') && <MTodoSheet props={props} onClose={() => overlay.close('todo')} />}

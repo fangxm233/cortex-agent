@@ -10,6 +10,7 @@ import {
   handleSessionsSubagentTranscript,
   handleSessionsDebugDetails,
   handleSessionsPendingInteraction,
+  handleSessionsCacheHeat,
 } from './query/sessions.js';
 import { handleSchedulesList } from './query/schedules.js';
 import {
@@ -155,6 +156,7 @@ export const queryHandlers = {
   'sessions.subagentTranscript': (deps, params) => handleSessionsSubagentTranscript(deps, params),
   'sessions.debugDetails': (deps, params) => handleSessionsDebugDetails(deps, params),
   'sessions.pendingInteraction': (deps, params) => handleSessionsPendingInteraction(deps, params),
+  'sessions.cacheHeat': (deps, params) => handleSessionsCacheHeat(deps, params),
   'schedules.list': (deps, params) => handleSchedulesList(deps, params),
   'boards.list': (deps, params) => handleBoardsList(deps, params),
   'boards.get': (deps, params) => handleBoardsGet(deps, params),

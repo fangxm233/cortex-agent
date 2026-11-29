@@ -1,14 +1,15 @@
 // Keep-warm for Claude prompt caches.
 //
-// A Claude subscription session's prompt cache lives one hour past its last read. A session that
-// still expects a wake (an open waitpoint, a running monitor, a busy worker, a background `agent`
-// run, or being a team worker its lead may message) is often woken later than that, and the wake then rewrites its whole context at the
-// cache-write price. Every few minutes this sweep finds such sessions whose cache is nearing the
-// hour and reads it once through a fork that leaves the session's transcript alone
-// (agent-adapter/claude/cache-refresh.ts). A read restarts the hour, so the cache survives until the
-// wake, up to `cacheKeepWarmHours` after the session last called the model. A cache presumed expired
-// is left alone: refreshing it would write the whole uncleared context, while the wake's cold resume
-// clears old tool output first.
+// A Claude subscription session's prompt cache lives one hour past its last read. An idle session is
+// often woken later than that, and the wake then rewrites its whole context at the cache-write price.
+// Every few minutes this sweep finds sessions whose cache is nearing the hour and reads it once
+// through a fork that leaves the session's transcript alone (agent-adapter/claude/cache-refresh.ts).
+// A read restarts the hour, so the cache survives until the wake, up to a cap counted from the
+// session's last model call. The cap follows how likely a wake is: `cacheKeepWarmHours` for a session
+// with a pending wake (an open waitpoint, a running monitor, a busy worker, a background `agent`
+// run), at most 12 hours for an idle team worker its lead may message, and at most 4 hours for an
+// ordinary session the user may return to. A cache presumed expired is left alone: refreshing it
+// would write the whole uncleared context, while the wake's cold resume clears old tool output first.
 
 import { randomUUID } from 'node:crypto';
 import { createLogger } from '@core/log.js';
@@ -50,6 +51,26 @@ export const KEEP_WARM_MAX_AGE_MS = 58 * 60_000;
 /** Below this a cold rewrite is cheap enough that keeping the cache is not worth a request. */
 export const KEEP_WARM_MIN_CONTEXT_TOKENS = 100_000;
 const HOUR_MS = 60 * 60_000;
+/** Caps for wakes less certain than a pending one; `cacheKeepWarmHours` still bounds both. Measured
+ *  2026-11: an idle worker's chance of a message falls below a refresh's worth after about 12 hours,
+ *  a user's chance of returning after about 4. */
+export const IDLE_WORKER_KEEP_WARM_HOURS = 12;
+export const IDLE_SESSION_KEEP_WARM_HOURS = 4;
+
+/** Why an idle session may be woken: an event it already waits on, a lead that may message it as a
+ *  team worker, or the user coming back. */
+export type WakeExpectation = 'pending' | 'worker' | 'user';
+
+const EXPECTATION_CAP: Record<WakeExpectation, number> = {
+  pending: Number.POSITIVE_INFINITY,
+  worker: IDLE_WORKER_KEEP_WARM_HOURS,
+  user: IDLE_SESSION_KEEP_WARM_HOURS,
+};
+
+/** Hours after the last model call that a session with this expectation is kept warm. */
+export function keepWarmHours(expectation: WakeExpectation, maxHours: number): number {
+  return Math.min(maxHours, EXPECTATION_CAP[expectation]);
+}
 
 /** `subscriptionConnections`: the Claude connections a subscription bills, whose cache lives an hour. */
 export type KeepWarmSettings = { hours: number; subscriptionConnections: readonly string[] };
@@ -59,6 +80,8 @@ export interface KeepWarmTarget {
   backendSessionId: string;
   selection: EngineSelection;
   cacheIdentity: string;
+  /** Keep-warm cap for this session, in hours after its last model call. */
+  hours: number;
 }
 
 export interface KeepWarmCostEntry {
@@ -90,9 +113,8 @@ export interface KeepWarmDeps {
   transcriptPath(backendSessionId: string, session: Session): string;
   lastActivity(transcriptPath: string): number | null;
   lastTouch(transcriptPath: string, backendSessionId: string, prefix?: string): number | null;
-  /** Something will still wake the session: an open waitpoint, a busy worker, a background run,
-   *  or a lead that may message it as a worker. */
-  hasWakeSource(session: Session): Promise<boolean>;
+  /** What may still wake the session; null when nothing will. */
+  wakeExpectation(session: Session): Promise<WakeExpectation | null>;
   /** A turn is live or queued on the channel. A background hold alone is not busy. */
   busy(channel: string): boolean;
   runQueued<T>(channel: string, fn: () => Promise<T>): Promise<T>;
@@ -102,14 +124,14 @@ export interface KeepWarmDeps {
   now(): number;
 }
 
-function largeClaudeSession(session: Session): string | null {
+export function largeClaudeSession(session: Session): string | null {
   const used = session.contextUsage?.usedTokens ?? 0;
   if (session.backend !== 'claude' || used < KEEP_WARM_MIN_CONTEXT_TOKENS) return null;
   return effectiveBackendSessionId(session);
 }
 
 /** Only a subscription connection caches for an hour; elsewhere the cache is gone long before a refresh. */
-function subscriptionSelection(
+export function subscriptionSelection(
   session: Session, deps: KeepWarmDeps, connections: readonly string[],
 ): EngineSelection | null {
   let selection: EngineSelection;
@@ -119,14 +141,14 @@ function subscriptionSelection(
 
 /** Due when the cache nears the hour but has not yet passed it, while the last model activity is
  *  within the cap. */
-function refreshDue(target: KeepWarmTarget, deps: KeepWarmDeps, hours: number): boolean {
+function refreshDue(target: KeepWarmTarget, deps: KeepWarmDeps): boolean {
   const transcript = deps.transcriptPath(target.backendSessionId, target.session);
   const active = deps.lastActivity(transcript);
   if (active === null) return false;
   const now = deps.now();
   const age = now - (deps.lastTouch(transcript, target.backendSessionId, target.cacheIdentity) ?? active);
   const nearingExpiry = age >= KEEP_WARM_REFRESH_AGE_MS && age < KEEP_WARM_MAX_AGE_MS;
-  return now - active <= hours * HOUR_MS && nearingExpiry;
+  return now - active <= target.hours * HOUR_MS && nearingExpiry;
 }
 
 /** The session's refresh target when it is due one now, else null. Cheapest checks first. */
@@ -134,12 +156,13 @@ export async function dueTarget(
   session: Session, deps: KeepWarmDeps, settings: KeepWarmSettings,
 ): Promise<KeepWarmTarget | null> {
   const backendSessionId = largeClaudeSession(session);
-  if (!backendSessionId || !(await deps.hasWakeSource(session))) return null;
+  const expectation = backendSessionId ? await deps.wakeExpectation(session) : null;
+  if (!backendSessionId || !expectation) return null;
   const selection = subscriptionSelection(session, deps, settings.subscriptionConnections);
   const cacheIdentity = deps.cacheIdentity(session);
   if (!selection || !cacheIdentity || cacheRefreshBlocked(selection, deps.now())) return null;
-  const target = { session, backendSessionId, selection, cacheIdentity };
-  return refreshDue(target, deps, settings.hours) && !deps.busy(session.channel) ? target : null;
+  const target = { session, backendSessionId, selection, cacheIdentity, hours: keepWarmHours(expectation, settings.hours) };
+  return refreshDue(target, deps) && !deps.busy(session.channel) ? target : null;
 }
 
 function costEntry(target: KeepWarmTarget, result: CacheRefreshResult): KeepWarmCostEntry {
@@ -188,7 +211,7 @@ function refreshQueuedSession(
   if (routeName(selection) !== routeName(target.selection) || selection.model !== target.selection.model
     || selection.thinking !== target.selection.thinking || deps.cacheIdentity(session) !== target.cacheIdentity) return Promise.resolve(null);
   const current = { ...target, session, selection };
-  return refreshDue(current, deps, settings.hours) ? deps.refresh(current) : Promise.resolve(null);
+  return refreshDue(current, deps) ? deps.refresh(current) : Promise.resolve(null);
 }
 
 async function recordRefresh(target: KeepWarmTarget, result: CacheRefreshResult, deps: KeepWarmDeps): Promise<boolean> {
@@ -264,17 +287,23 @@ async function hasPendingWorker(session: Session, deps: WakeSourceDeps): Promise
   return team.some((view) => isWorkerBusy(view) || view.status === 'external');
 }
 
-/** Whether something will still wake the session: being a team worker (even idle, its lead may send
- *  it more work), a background `agent` run of its own, an open waitpoint or running monitor it owns,
- *  or (as a lead) a worker that has not reported back. */
-export async function hasWakeSource(
-  session: Session, deps: WakeSourceDeps = productionWakeSourceDeps,
-): Promise<boolean> {
-  if (deps.isWorker(session)) return true;
+/** An event the session already waits on: a background `agent` run of its own, an open waitpoint or
+ *  running monitor it owns, or (as a lead) a worker that has not reported back. */
+async function hasPendingWake(session: Session, deps: WakeSourceDeps): Promise<boolean> {
   if (deps.backgroundRuns(session.sessionId)) return true;
   if (await deps.openWaitpoints(session.sessionId, session.channel) > 0) return true;
   if (await deps.monitors(session.sessionId, session.channel) > 0) return true;
   return hasPendingWorker(session, deps);
+}
+
+/** What may still wake the session: a pending event; else, for a team worker, its lead; else the
+ *  user. A scheduled run has no user to come back to. */
+export async function wakeExpectation(
+  session: Session, deps: WakeSourceDeps = productionWakeSourceDeps,
+): Promise<WakeExpectation | null> {
+  if (await hasPendingWake(session, deps)) return 'pending';
+  if (deps.isWorker(session)) return 'worker';
+  return session.kind === 'scheduled' ? null : 'user';
 }
 
 /** The fork's launch, built from the request the session's next turn would run under: same agent,
@@ -322,7 +351,7 @@ export const productionKeepWarmDeps: KeepWarmDeps = {
   transcriptPath: (backendSessionId, session) => computeTranscriptPath(sessionSpawnCwd(session), backendSessionId),
   lastActivity: lastModelActivity,
   lastTouch: lastCacheTouch,
-  hasWakeSource: (session) => hasWakeSource(session),
+  wakeExpectation: (session) => wakeExpectation(session),
   busy: (channel) => runRegistry.hasChannel(channel) || conduitQueues.has(channel),
   runQueued: enqueueAndWait,
   refresh: (target) => runCacheRefresh(keepWarmLaunch(target)),
