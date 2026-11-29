@@ -117,12 +117,20 @@ function validatePolicyThreshold(value: Record<string, unknown>, path: string): 
   return thresholdError ? `${path}.${thresholdError}` : null;
 }
 
+const WINDOW_POLICY_FIELDS = new Set(['type', 'label', 'enabled', 'threshold', 'stopThreshold']);
+
+/** The hard stop only exists for the five-hour window: a weekly window never stops a running turn. */
+function validateStopThreshold(value: Record<string, unknown>, path: string): string | null {
+  if (!Object.hasOwn(value, 'stopThreshold')) return null;
+  if (value.type !== 'five_hour') return `${path}.stopThreshold applies only to five_hour windows`;
+  const error = validateThreshold(value.stopThreshold);
+  return error ? `${path}.stop${error[0].toUpperCase()}${error.slice(1)}` : null;
+}
+
 function validateWindowPolicyOverride(value: unknown, path: string): string | null {
   if (!isPlainObject(value)) return `${path} must be a plain object`;
-  for (const key of Object.keys(value)) {
-    if (key === 'type' || key === 'label' || key === 'enabled' || key === 'threshold') continue;
-    return `${path} has unknown field "${key}"`;
-  }
+  const unknown = Object.keys(value).find((key) => !WINDOW_POLICY_FIELDS.has(key));
+  if (unknown) return `${path} has unknown field "${unknown}"`;
   const typeError = validateWindowText(value.type, 'type');
   if (typeError) return `${path}.${typeError}`;
   if (Object.hasOwn(value, 'label')) {
@@ -130,7 +138,7 @@ function validateWindowPolicyOverride(value: unknown, path: string): string | nu
     if (labelError) return `${path}.${labelError}`;
   }
   if (typeof value.enabled !== 'boolean') return `${path}.enabled must be a boolean`;
-  return validatePolicyThreshold(value, path);
+  return validatePolicyThreshold(value, path) ?? validateStopThreshold(value, path);
 }
 
 function windowIdentity(type: string, label?: string): string {
@@ -248,6 +256,7 @@ function cloneWindowPolicy(window: ProviderRateLimitWindowPolicyOverride): Provi
     ...(window.label ? { label: window.label } : {}),
     enabled: window.enabled,
     ...(Object.hasOwn(window, 'threshold') ? { threshold: window.threshold } : {}),
+    ...(Object.hasOwn(window, 'stopThreshold') ? { stopThreshold: window.stopThreshold } : {}),
   };
 }
 
@@ -513,12 +522,16 @@ function matchesWindow(
   return window.type === patch.windowType && window.label === patch.windowLabel;
 }
 
-function nextWindowPolicy(patch: ProviderRateLimitPolicyPatch): ProviderRateLimitWindowPolicyOverride {
+/** The UI edits the soft pause only; a stop threshold set in settings.json survives the edit. */
+function nextWindowPolicy(
+  patch: ProviderRateLimitPolicyPatch, current?: ProviderRateLimitWindowPolicyOverride,
+): ProviderRateLimitWindowPolicyOverride {
   return {
     type: patch.windowType!,
     ...(patch.windowLabel ? { label: patch.windowLabel } : {}),
     enabled: patch.enabled,
     ...(patch.threshold !== null ? { threshold: patch.threshold } : {}),
+    ...(current?.stopThreshold !== undefined ? { stopThreshold: current.stopThreshold } : {}),
   };
 }
 
@@ -553,10 +566,11 @@ function applyProviderRateLimitPatch(
   // as they are, masked by an explicit default when the account resets to it.
   const account = patch.account ?? DEFAULT_RATE_LIMIT_ACCOUNT;
   const accounts = next.accounts ?? {};
+  const existing = accounts[account]?.windows.find((window) => matchesWindow(window, patch));
   const windows = accounts[account]?.windows.filter((window) => !matchesWindow(window, patch)) ?? [];
   const inherits = hasLegacyProviderOverride(next) || !!next.windows?.some((window) => matchesWindow(window, patch));
-  const mustMaskInherited = patch.enabled && patch.threshold === null && inherits;
-  if (!patch.enabled || patch.threshold !== null || mustMaskInherited) windows.push(nextWindowPolicy(patch));
+  const mustKeep = patch.enabled && patch.threshold === null && (inherits || existing?.stopThreshold !== undefined);
+  if (!patch.enabled || patch.threshold !== null || mustKeep) windows.push(nextWindowPolicy(patch, existing));
   accounts[account] = { windows };
   next.accounts = accounts;
   return cleanProviderPolicy(next);

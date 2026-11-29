@@ -72,6 +72,18 @@ test('account overrides apply dynamically while stale and metered rows cannot er
   expect(pause()?.kind).toBe('soft');
 });
 
+test('a stop threshold also pauses automatic work when the soft pause is off', async () => {
+  await updateSettings({ providerRateLimits: { anthropic: { accounts: {
+    work: { windows: [{ type: 'five_hour', enabled: false, stopThreshold: 0.95 }] },
+  } } } });
+  observeQuotaUsage([usage()]);
+  expect(pause()).toBeNull();
+  observeQuotaUsage([usage({ windows: [{ type: 'five_hour', utilization: 0.96, resetsAt: NOW / 1000 + 300 }] })]);
+  expect(pause()?.kind).toBe('soft');
+  expect(pause('human')).toBeNull();
+  expect(pause('cache-refresh')).toBeNull();
+});
+
 test('model-scoped windows only pause matching models', async () => {
   await reject('model_scoped', undefined, { rateLimitLabel: 'Sonnet' });
   expect(pause('human')?.kind).toBe('hard');

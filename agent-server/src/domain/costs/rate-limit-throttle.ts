@@ -7,7 +7,7 @@ import { t, getLocale } from '@core/i18n.js';
 import { SUBSCRIPTION_CONNECTION } from '@core/connections-file.js';
 import { parseThrottleKey, throttleKey } from './throttle-key.js';
 import { recordQuotaRejection } from './quota-admission.js';
-import { resolveProviderPolicy, sameWindowIdentity, thresholdFor } from './quota-policy.js';
+import { pauseThreshold, resolveProviderPolicy, sameWindowIdentity } from './quota-policy.js';
 
 const log = createLogger('rate-limit-throttle');
 
@@ -431,8 +431,9 @@ async function activateOutageWindow(provider: string | null, durationMs: number)
 
 function shouldActivateQuota(info: RateLimitInfo, source: RateLimitSource): boolean {
   if (typeof info.utilization !== 'number' || !info.rateLimitType) return false;
-  const policy = resolveProviderPolicy(source.provider, source.mode, info.rateLimitType, info.rateLimitLabel);
-  return policy.enabled && info.utilization >= thresholdFor(info.rateLimitType, policy.threshold);
+  const threshold = pauseThreshold(info.rateLimitType,
+    resolveProviderPolicy(source.provider, source.mode, info.rateLimitType, info.rateLimitLabel));
+  return threshold !== null && info.utilization >= threshold;
 }
 
 async function extraNoticeActions(provider: string, route: string | undefined, windowType: string): Promise<ActionElement[]> {
@@ -559,8 +560,8 @@ function windowRecovered(
   if (window.type === OUTAGE_WINDOW_TYPE) return false;
   const reading = readings.find((candidate) => sameWindowIdentity(window.type, window.label, candidate));
   if (!reading) return false;
-  const policy = resolveProviderPolicy(state.provider, state.route, window.type, window.label);
-  return !policy.enabled || reading.utilization < thresholdFor(window.type, policy.threshold);
+  const threshold = pauseThreshold(window.type, resolveProviderPolicy(state.provider, state.route, window.type, window.label));
+  return threshold === null || reading.utilization < threshold;
 }
 
 /** `released` is the provider whose last window lifted, which also resumes its paused work. */

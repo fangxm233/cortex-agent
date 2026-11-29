@@ -603,6 +603,36 @@ describe.sequential('core settings', () => {
     });
   });
 
+  test('stopThreshold is a five-hour-only window field in (0, 1]', () => {
+    const withWindow = (window: Record<string, unknown>) => ({
+      providerRateLimits: { anthropic: { accounts: { subscription: { windows: [window] } } } },
+    });
+    assert.doesNotThrow(() => resolveSettingsSnapshot(withWindow({ type: 'five_hour', enabled: true, threshold: 0.8, stopThreshold: 0.97 })));
+    assert.doesNotThrow(() => resolveSettingsSnapshot(withWindow({ type: 'five_hour', enabled: false, stopThreshold: 1 })));
+    assert.throws(() => resolveSettingsSnapshot(withWindow({ type: 'seven_day', enabled: true, stopThreshold: 0.97 })),
+      /stopThreshold applies only to five_hour windows/);
+    assert.throws(() => resolveSettingsSnapshot(withWindow({ type: 'five_hour', enabled: true, stopThreshold: 0 })),
+      /stopThreshold must be greater than 0/);
+    assert.throws(() => resolveSettingsSnapshot(withWindow({ type: 'five_hour', enabled: true, stopThreshold: '0.9' })),
+      /stopThreshold must be a finite number/);
+  });
+
+  test('changing a window from the UI keeps its stopThreshold', async () => {
+    await updateSettings({
+      providerRateLimits: {
+        anthropic: { accounts: { school: { windows: [{ type: 'five_hour', enabled: true, threshold: 0.8, stopThreshold: 0.92 }] } } },
+      },
+    });
+
+    await setProviderRateLimitPolicy({ provider: 'anthropic', account: 'school', windowType: 'five_hour', enabled: true, threshold: 0.85 });
+    let stored = JSON.parse(await fs.readFile(SETTINGS_FILE, 'utf8')).providerRateLimits;
+    assert.deepEqual(stored.anthropic.accounts.school.windows, [{ type: 'five_hour', enabled: true, threshold: 0.85, stopThreshold: 0.92 }]);
+
+    await setProviderRateLimitPolicy({ provider: 'anthropic', account: 'school', windowType: 'five_hour', enabled: true, threshold: null });
+    stored = JSON.parse(await fs.readFile(SETTINGS_FILE, 'utf8')).providerRateLimits;
+    assert.deepEqual(stored.anthropic.accounts.school.windows, [{ type: 'five_hour', enabled: true, stopThreshold: 0.92 }]);
+  });
+
   test('account policies are validated like window policies', async () => {
     await assert.rejects(
       updateSettings({ providerRateLimits: { anthropic: { accounts: { work: { windows: {} } } } } } as any),

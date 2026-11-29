@@ -40,7 +40,7 @@ import { safeNativeComposite } from '@core/native-name.js';
 import { buildSessionRequest, PI_MCP_COMPOSITION_ENV } from '../src/agent-adapter/pi/session-options.js';
 import { makeFakeRuntimeFactory } from './agent-adapter/pi-fake-runtime.js';
 import { generateMcpConfig } from '../src/core/config-generator.js';
-import { CONFIG_DIR, DATA_DIR } from '../src/core/paths.js';
+import { CONFIG_DIR, DATA_DIR, INSTALL_ROOT } from '../src/core/paths.js';
 import { resetSettingsForTests } from '../src/core/settings.js';
 import { CONNECTIONS_FILE, writeConnections } from '../src/core/connections-file.js';
 import type { ClaudeRoute } from '../src/domain/connections/claude-route.js';
@@ -65,6 +65,8 @@ const TEST_DIR = path.dirname(fileURLToPath(import.meta.url));
 // model and mode join CORTEX_BACKEND. Null provider/thinking have no environment keys.
 // AMENDED for connections, in `environment` only: CORTEX_MODE=plan became
 // CORTEX_CONNECTION=subscription.
+// AMENDED for the five-hour quota stop, in --settings only: it carries the quota-stop PostToolUse
+// hook. (CORTEX_QUOTA_ROUTE follows the resolved route, which this capture does not have.)
 // Everything else in the goldens is still the untouched base capture.
 const DIRECT_GOLDEN = path.join(TEST_DIR, 'spawn-seam-direct.golden.json');
 const FIXTURE_CONFIG: EngineSelection = {
@@ -117,7 +119,7 @@ function sortedEnvironment(env: NodeJS.ProcessEnv): Record<string, string> {
 }
 
 function canonicalize(value: unknown): unknown {
-  if (typeof value === 'string') return value.replaceAll(DATA_DIR, '<CORTEX_HOME>');
+  if (typeof value === 'string') return value.replaceAll(DATA_DIR, '<CORTEX_HOME>').replaceAll(INSTALL_ROOT, '<INSTALL_ROOT>');
   if (Array.isArray(value)) return value.map(canonicalize);
   if (!value || typeof value !== 'object') return value;
   return Object.fromEntries(

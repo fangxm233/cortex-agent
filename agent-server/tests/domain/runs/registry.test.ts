@@ -61,3 +61,32 @@ test('getOwnByChannel leaves out subagent children riding on the channel', () =>
   r.remove('exec-parent');
   assert.deepEqual(r.getOwnByChannel('web:s1'), [], 'only a child left ⇒ the channel is idle');
 });
+
+// ── quota purpose: who opened the live turn ───────────────────────────
+
+test('subscribers hear every register, removal and human promotion', () => {
+  const r = new RunRegistry();
+  let changes = 0;
+  const stop = r.subscribe(() => { changes++; });
+  r.register(makeInput({ executionId: 'exec-a', quotaPurpose: 'automatic' }));
+  r.promoteHuman('s1');
+  r.complete('exec-a');
+  assert.equal(changes, 3);
+  stop();
+  r.register(makeInput({ executionId: 'exec-b' }));
+  assert.equal(changes, 3);
+});
+
+test('promoteHuman marks the session\'s own runs human, never a subagent child on it', () => {
+  const r = new RunRegistry();
+  r.register(makeInput({ executionId: 'exec-own', quotaPurpose: 'automatic' }));
+  r.register(makeInput({ executionId: 'exec-child', quotaPurpose: 'automatic', subagent: true, ownerSessionId: 's1' }));
+  let changes = 0;
+  r.subscribe(() => { changes++; });
+  r.promoteHuman('s1');
+  r.promoteHuman('s1');
+  assert.equal(r.getById('exec-own')?.quotaPurpose, 'human');
+  assert.equal(r.getById('exec-child')?.quotaPurpose, 'automatic');
+  assert.equal(r.getById('exec-child')?.ownerSessionId, 's1');
+  assert.equal(changes, 1, 'a promotion that changes nothing is silent');
+});

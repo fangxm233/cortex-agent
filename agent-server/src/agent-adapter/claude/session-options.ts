@@ -8,6 +8,7 @@ import {
   buildClaudeEnv, buildSpawnArgs, resolveClaudeMcpBundles,
   type ClaudeSpawnOptions,
 } from './spawn-args.js';
+import { QUOTA_ROUTE_ENV } from './hooks-builder.js';
 import { writeClaudeSupplementalMcpConfig } from './mcp-config.js';
 
 // A Claude session's options and the process launch they produce. One EngineSpec is translated
@@ -101,6 +102,7 @@ function surfaceSpawnOptions(options: ClaudeSessionOptions) {
     mcpToolAllowlist: options.mcpToolAllowlist,
     supplementalMcpConfigPath: options.supplementalMcpConfigPath ?? null,
     disableHooks: options.disableHooks === true,
+    quotaStop: !options.pinnedEnv,
     disableSkills: options.disableSkills === true,
     settingSources: options.settingSources,
     ...(options.omitGitContext ? { omitGitContext: true } : {}),
@@ -140,7 +142,14 @@ export function claudeProcessLaunch(launch: ClaudeLaunchInput): { args: string[]
     options.configDir,
   );
   env[MCP_BUNDLES_ENV] = encodeMcpBundles(resolveClaudeMcpBundles(spawnOptions));
+  if (!options.pinnedEnv) applyQuotaRouteEnv(env, options.connection);
   return { args: buildSpawnArgs(spawnOptions), env };
+}
+
+/** The quota-stop hook stops a turn by the account its process actually runs on. */
+function applyQuotaRouteEnv(env: NodeJS.ProcessEnv, connection: string | undefined): void {
+  if (connection) env[QUOTA_ROUTE_ENV] = connection;
+  else delete env[QUOTA_ROUTE_ENV];
 }
 
 // --- EngineSpec → ClaudeSession options ---

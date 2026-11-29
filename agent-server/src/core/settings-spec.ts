@@ -3,6 +3,8 @@ export interface ProviderRateLimitWindowPolicyOverride {
   label?: string;
   enabled: boolean;
   threshold?: number;
+  /** five_hour only: at this utilization a running automatic turn stops at its next tool boundary. */
+  stopThreshold?: number;
 }
 
 export interface ProviderRateLimitAccountPolicyOverride {

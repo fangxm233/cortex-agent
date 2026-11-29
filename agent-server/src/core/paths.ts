@@ -76,6 +76,10 @@ export const CONFIG_DIR = path.join(DATA_DIR, 'config');
 /** Persistent store for runtime JSON state files (DATA_DIR/data/). */
 export const STORE_DIR = path.join(DATA_DIR, 'data');
 
+/** Accounts past their five-hour stop threshold, read by the quota-stop hook on every Claude tool
+ *  call. Present only while some account is stopped. */
+export const QUOTA_STOP_FILE = path.join(STORE_DIR, 'quota-stop.json');
+
 /** Cortex's own Claude Code config dir (DATA_DIR/data/claude). Every `claude` process Cortex
  *  starts gets it as CLAUDE_CONFIG_DIR, so Cortex's transcripts, settings, plugins and login stay
  *  apart from the user's terminal `~/.claude`. */

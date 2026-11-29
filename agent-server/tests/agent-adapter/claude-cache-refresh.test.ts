@@ -11,6 +11,7 @@ import {
   type CacheRefreshChild, type CacheRefreshLaunch,
 } from '../../src/agent-adapter/claude/cache-refresh.js';
 import { claudeProcessLaunch, launchFromSpec } from '../../src/agent-adapter/claude/session-options.js';
+import { withQuotaStopHook } from '../../src/agent-adapter/claude/hooks-builder.js';
 import { engineSpecFixture } from '../engine-spec-fixture.js';
 
 const SID = '0c6d9a52-3f1e-4b7a-8d2c-9e4f1a6b3c70';
@@ -76,7 +77,8 @@ describe('cacheRefreshLaunch', () => {
     const fork = cacheRefreshLaunch(spec);
     const settingsAt = turn.args.indexOf('--settings');
     const expected = forkRefreshArgs(turn.args, SID);
-    expected[settingsAt + 1] = JSON.stringify({ hooks: {} });
+    // Only the quota-stop hook stays; the fork calls no tool, so it never fires.
+    expected[settingsAt + 1] = JSON.stringify({ hooks: withQuotaStopHook({}) });
     assert.deepEqual(fork.args, expected);
     assert.equal(fork.env.CORTEX_SESSION_ID, turn.env.CORTEX_SESSION_ID);
     assert.equal(fork.sessionId, SID);

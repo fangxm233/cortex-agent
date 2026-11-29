@@ -158,20 +158,12 @@ export class AgentRunner {
       const sessionId = await getSessionAsync(ctx.channel);
       if (!sessionId) return false;
       const session = await sessionStore.getById(sessionId);
-
-      return tryInjectIntoLiveTurn(buildInjectDeps(sessionId, ctx.adapter), {
-        channel: ctx.channel,
-        sessionId,
-        selection: resolveRunSelection({ channel: ctx.channel, session }),
-        workspace: cleanWorkspaceOf(session),
-        text: ctx.userMessage || '',
-        senderId: ctx.message.senderId,
-        ...(ctx.message.systemOrigin ? { systemOrigin: ctx.message.systemOrigin } : {}),
-        messageId: ctx.message.ref.messageId,
-        attachments: ctx.message.webAttachments,
-        hasPlatformFiles: ctx.hasFiles,
-        prepareBackendAttachments: platformAttachmentLoader(loadPlatformFiles),
-      });
+      const injected = await tryInjectIntoLiveTurn(
+        buildInjectDeps(sessionId, ctx.adapter), injectContext(ctx, sessionId, session, loadPlatformFiles),
+      );
+      // A person now waits on the live turn: the five-hour quota stop spares it from here on.
+      if (injected && deliveryPurpose(ctx.message) === 'human') runRegistry.promoteHuman(sessionId);
+      return injected;
     } catch (e) {
       // Never let the injection attempt break routing — fall back to the queue.
       log.warn('mid-turn injection attempt failed, falling back to the queue:', (e as Error).message);
@@ -300,6 +292,24 @@ function platformAttachmentLoader(load: PlatformFileLoader): NonNullable<MidTurn
     path: file.localPath,
     name: file.name,
   }));
+}
+
+function injectContext(
+  ctx: AgentRunnerCtx, sessionId: string, session: Awaited<ReturnType<typeof sessionStore.getById>>, loadPlatformFiles: PlatformFileLoader,
+): MidTurnInjectCtx {
+  return {
+    channel: ctx.channel,
+    sessionId,
+    selection: resolveRunSelection({ channel: ctx.channel, session }),
+    workspace: cleanWorkspaceOf(session),
+    text: ctx.userMessage || '',
+    senderId: ctx.message.senderId,
+    ...(ctx.message.systemOrigin ? { systemOrigin: ctx.message.systemOrigin } : {}),
+    messageId: ctx.message.ref.messageId,
+    attachments: ctx.message.webAttachments,
+    hasPlatformFiles: ctx.hasFiles,
+    prepareBackendAttachments: platformAttachmentLoader(loadPlatformFiles),
+  };
 }
 
 /** Never inject into a process that the supervisor is about to replace. */
