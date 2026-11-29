@@ -102,6 +102,7 @@ async function cacheHeatDep(session: Session): Promise<SessionCacheHeat | null> 
     touchedAt: iso(heat.touchedAt), expiresAt: iso(heat.expiresAt),
     keepWarmUntil: isoOrNull(heat.keepWarmUntil), nextRefreshAt: isoOrNull(heat.nextRefreshAt),
     lastRequest: heat.lastRequest ? { ...heat.lastRequest, at: iso(heat.lastRequest.at) } : null,
+    miss: heat.miss,
   };
 }
 
