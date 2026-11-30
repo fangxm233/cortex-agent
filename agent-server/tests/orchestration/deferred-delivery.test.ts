@@ -76,6 +76,19 @@ test('ambiguous backend delivery is retained uncertain, never auto-replayed, wit
   assert.equal(notices.length, 1); assert.equal((await repo.listBatches())[0].items[0].text, 'GPU completed');
 });
 
+test('an uncertain batch stops counting as backlog; events after it are delivered normally', async () => {
+  const { service } = await setup(); await add(service);
+  const batch = await service.claim(target);
+  assert.equal(await service.hasWaiting(target.sessionId), true);
+  await service.receipt(batch).complete({ rateLimited: false } as any);
+  assert.equal(await service.hasWaiting(target.sessionId), false, 'live delivery is not diverted forever');
+  await add(service, 'lead:2', 'next instruction');
+  assert.equal(await service.hasWaiting(target.sessionId), true);
+  const next = await service.claim(target);
+  assert.deepEqual(next.itemIds, ['lead:2']);
+  assert.doesNotMatch(deferredPrompt(next), /GPU completed/);
+});
+
 test('a rebound channel or changed backend target cannot consume the original frozen batch', async () => {
   const { service, repo } = await setup(); await add(service);
   assert.equal(await service.claim({ ...target, backendSessionId: 'other' }), null);
