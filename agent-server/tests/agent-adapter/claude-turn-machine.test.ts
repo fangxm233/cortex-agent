@@ -534,6 +534,82 @@ test('an injection consumed after the result opens an injected-message continuat
   assert.deepEqual(wakes, [undefined], 'the injected message is its own row; nothing else woke the agent');
 });
 
+// --- a turn opened while the CLI runs a continuation of its own ---
+
+/** An injection consumed after its turn's result: the CLI is now in a spontaneous turn. */
+async function inContinuation() {
+  const h = makeMachine();
+  const s = makeSink();
+  h.machine.setBackgroundTurnSink(s.sink);
+  h.machine.setInjectionAckSink({ onDelivered: () => {} });
+  const first = startTurn(h.machine);
+  h.machine.injectUserMessage({ text: 'monitor wake' });
+  h.machine.handleLine(result());
+  await first.promise;
+  h.machine.handleLine(replay('monitor wake'));
+  h.machine.handleLine(assistant('continuation reply'));
+  assert.equal(h.machine.currentTurn?.spontaneous, true);
+  h.calls.length = 0;
+  return { ...h, ...s };
+}
+
+test('a turn opened during a continuation waits for that continuation to finish', async () => {
+  const { machine, calls, texts, results } = await inContinuation();
+  const receipts: unknown[] = [];
+  const next = startTurn(machine, { onInputConsumed: (event: unknown) => receipts.push(event) });
+  assert.equal(machine.currentTurn?.spontaneous, true, 'the continuation keeps its own lines');
+
+  machine.handleLine(result({ num_turns: 2 }));
+  assert.equal(next.outcome.settled, false, "the continuation's result is not the new turn's");
+  assert.equal(results.length, 1);
+  assert.deepEqual(texts, ['continuation reply']);
+  assert.equal(calls.includes('clearTurnIdle'), false, "the new turn's watchdog stays armed");
+
+  machine.handleLine(replay('hello'));
+  assert.equal(receipts.length, 1, 'the new turn receipts its own prompt echo');
+  machine.handleLine(assistant('answer to the new message'));
+  machine.handleLine(result());
+  assert.equal((await next.promise).finalOutput, 'answer to the new message');
+  assert.deepEqual(texts, ['continuation reply']);
+});
+
+test('a prompt the CLI folds into a running continuation takes the loop over', async () => {
+  const { machine, texts, results } = await inContinuation();
+  const receipts: unknown[] = [];
+  const next = startTurn(machine, { onInputConsumed: (event: unknown) => receipts.push(event) });
+
+  machine.handleLine(replay('hello'));
+  assert.equal(receipts.length, 1);
+  assert.equal(results.length, 1, 'the continuation is sealed with what it produced');
+  assert.equal(results[0].finalOutput, 'continuation reply');
+  assert.equal(machine.currentTurn?.spontaneous, undefined);
+
+  machine.handleLine(assistant('combined answer'));
+  machine.handleLine(result());
+  assert.equal((await next.promise).finalOutput, 'combined answer');
+  assert.deepEqual(texts, ['continuation reply']);
+});
+
+test('a turn waiting behind a continuation is cancelled by a kill; the continuation seals', async () => {
+  const { machine, results } = await inContinuation();
+  const next = startTurn(machine);
+  machine.markCurrentTurnKilled();
+  machine.abortTurnOnProcessClose(null, '');
+  await assert.rejects(next.promise, (e: unknown) => e instanceof CancelledError);
+  assert.equal(results.length, 1);
+  assert.equal(results[0].backgroundInterrupted, true);
+  assert.equal(machine.currentTurn, null);
+});
+
+test('a failed prompt write rejects the waiting turn, not the continuation', async () => {
+  const { machine, results } = await inContinuation();
+  const next = startTurn(machine);
+  machine.failInFlightTurn(new Error('Failed to write to claude stdin: EPIPE'));
+  await assert.rejects(next.promise, /EPIPE/);
+  assert.equal(machine.currentTurn?.spontaneous, true);
+  assert.equal(results.length, 0);
+});
+
 // --- cancellation and process death ---
 
 test('a killed turn rejects with CancelledError when the process closes', async () => {
