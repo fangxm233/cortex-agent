@@ -1062,7 +1062,8 @@ of provider acceptance or generation success. After acknowledged consumption, an
 interrupted batch continues from the original history without inserting its events
 again. An ambiguous acknowledgement, changed target, or unavailable original transcript
 retains an **uncertain** batch, publishes a notice with its batch ID, and blocks blind
-automatic replay. The retained file is available for operator inspection; the notice
+automatic replay. Later events for the same session do not wait on it and are delivered
+as usual. The retained file is available for operator inspection; the notice
 has no automatic retry button. A crash between backend consumption and the local
 receipt write, or a failed disk write followed by process loss, prevents an absolute
 end-to-end or tool-side-effect exactly-once guarantee. Completed source identities

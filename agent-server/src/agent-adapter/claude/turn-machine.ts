@@ -35,6 +35,9 @@ import { ClaudeContextUsageTracker } from './context-usage.js';
 import { activeClaudeCaptureRegistry } from './active-capture-registry.js';
 import { reportSystemLine } from './system-lines.js';
 import { toolResultText } from './tool-result-text.js';
+import {
+  echoedInjectionCount, extractReplayText, parseLine, subagentActivityKind, subagentAttribution,
+} from './stream-lines.js';
 import { foregroundCallbacks, freshTurnState, type TurnStreams } from './turn-state.js';
 
 const log = createLogger('claude-bridge');
@@ -102,65 +105,7 @@ export interface PendingTurn {
   onInputConsumed?: InputConsumedSink;
 }
 
-/** The two subagent line shapes §17 G4-SA6 admits. A replay echo is the CLI's delivery ack for an
- *  injected message, not subagent work, so it is not a census line. */
-/** Read the subagent linkage the CLI puts on every stdout line. Undefined = the main agent's
- *  own call. Nothing is added to any tool's parameter schema: this rides the transport
- *  envelope, so the model neither sees nor reports it. */
-function subagentAttribution(data: any): ToolUseSubagent | undefined {
-  const parentToolUseId = data?.parent_tool_use_id;
-  if (typeof parentToolUseId !== 'string' || !parentToolUseId) return undefined;
-  return {
-    parentToolUseId,
-    type: typeof data?.subagent_type === 'string' ? data.subagent_type : null,
-    description: typeof data?.task_description === 'string' ? data.task_description : null,
-    model: typeof data?.message?.model === 'string' ? data.message.model : null,
-  };
-}
-
-function subagentActivityKind(data: any): SubagentActivityKind | null {
-  if (data.type === 'assistant') return 'assistant';
-  if (data.type === 'user' && !data.isReplay) return 'tool_result';
-  return null;
-}
-
 type ContinuationDelivery = (sink: BackgroundTurnSink) => void;
-
-/**
- * Extract the prompt text from a `--replay-user-messages` echo. `message.content` arrives either
- * as a bare string or as text blocks. Returns null for anything else — notably the tool_result
- * carriers print mode already emits as `user` lines, which must never be read as a prompt echo.
- */
-export function extractReplayText(data: any): string | null {
-  const content = data?.message?.content;
-  if (typeof content === 'string') return content;
-  if (!Array.isArray(content)) return null;
-  const parts = content
-    .filter((b: any) => b?.type === 'text' && typeof b.text === 'string')
-    .map((b: any) => b.text as string);
-  return parts.length ? parts.join('') : null;
-}
-
-/**
- * How many queued injections, from the head, a replay echo delivers; 0 when it is none of them.
- * The CLI drains everything queued when it next reads input and joins the prompts with "\n" into
- * one user message (CLI 2.1.280, 2026-11-07), so one echo can carry several injections.
- */
-function echoedInjectionCount(pending: readonly { prompt: string }[], text: string): number {
-  let joined: string | null = null;
-  for (let count = 1; count <= pending.length; count++) {
-    const prompt = pending[count - 1].prompt;
-    joined = joined === null ? prompt : `${joined}\n${prompt}`;
-    if (joined === text) return count;
-    if (joined.length >= text.length) return 0;
-  }
-  return 0;
-}
-
-/** A stdout line as JSON; undefined when it is not JSON. */
-function parseLine(line: string): any {
-  try { return JSON.parse(line); } catch { return undefined; }
-}
 
 /**
  * The narrow port the turn machine holds on the process half (`ClaudeSession`). One direction
@@ -209,6 +154,8 @@ export class ClaudeTurnMachine {
    *  a turn of its own for it. Consumed by the next assistant line, which opens the
    *  synthetic turn that captures the reply. */
   private injectionContinuationArmed = false;
+  /** A turn registered during a continuation; it opens when the continuation ends. */
+  private queuedTurn: PendingTurn | null = null;
   private cumulativeCostUsd: number = 0;
   /** Captured from result event's modelUsage key for cost_record. */
   lastModelName: string | null = null;
@@ -262,9 +209,27 @@ export class ClaudeTurnMachine {
 
   registerTurn(resolve: any, reject: any, streams: TurnStreams, options: any): void {
     clearActivePlanFile(this.host.sessionId);
-    this.displaceOpenTurn();
-    this.currentTurn = { resolve, reject, ...freshTurnState(streams),
+    const turn: PendingTurn = { resolve, reject, ...freshTurnState(streams),
       ...foregroundCallbacks(options), onInputConsumed: options.onInputConsumed };
+    if (this.currentTurn?.spontaneous) {
+      this.queueBehindContinuation(turn);
+      return;
+    }
+    this.displaceOpenTurn();
+    this.currentTurn = turn;
+  }
+
+  /**
+   * A turn is registering while the CLI runs a continuation of its own. The CLI reads the new
+   * prompt only after that loop's result, or folds it in at a tool boundary; until one of the two
+   * shows, every line, the result included, is the continuation's (2026-11-29: taking it over at
+   * once settled the new turn with the continuation's result, before its prompt was even read).
+   */
+  private queueBehindContinuation(turn: PendingTurn): void {
+    const waiting = this.queuedTurn;
+    if (waiting) this.settleDisplaced(waiting);
+    log.info(`New turn on ${this.host.sessionId.substring(0, 8)} during a continuation; it opens when that ends`);
+    this.queuedTurn = turn;
   }
 
   /**
@@ -277,6 +242,19 @@ export class ClaudeTurnMachine {
     const turn = this.currentTurn;
     if (!turn || turn.spontaneous) return;
     log.info(`New turn on ${this.host.sessionId.substring(0, 8)} while a user turn is open; settling the open one`);
+    this.settleDisplaced(turn);
+  }
+
+  /** The CLI read the waiting turn's prompt inside its continuation loop: the loop and its one
+   *  result now belong to that turn, so the continuation settles with what it produced. */
+  private foldContinuation(): void {
+    const continuation = this.currentTurn;
+    if (!this.queuedTurn || !continuation) return;
+    log.info(`Continuation on ${this.host.sessionId.substring(0, 8)} folded into the new turn`);
+    this.settleDisplaced(continuation);
+  }
+
+  private settleDisplaced(turn: PendingTurn): void {
     turn.txtStream.write('[displaced by a new turn — the loop result goes to that turn]\n');
     const result = extractResult(null, this.host.sessionId, 0, '',
       turn.planFilePath, turn.enteredPlanMode, turn.exitedPlanMode, turn.finalOutput, turn.longestOutput);
@@ -358,8 +336,10 @@ export class ClaudeTurnMachine {
    *  notifications' `origin` (2026-08-21 logs), hence the text check. */
   private notePromptEcho(data: any, text: string): void {
     const notification = data.origin?.kind === 'task-notification' || text.startsWith('<task-notification>');
+    if (notification) return;
+    this.foldContinuation();
     const openingTurn = this.currentTurn;
-    if (!openingTurn || notification || openingTurn.promptConsumed) return;
+    if (!openingTurn || openingTurn.promptConsumed) return;
     openingTurn.promptConsumed = true;
     if (!openingTurn.spontaneous) openingTurn.onInputConsumed?.({
       type: 'input_consumed', backendSessionId: this.host.sessionId,
@@ -494,8 +474,7 @@ export class ClaudeTurnMachine {
       value.undeliveredBackgroundTasks = this.bgTracker.undeliveredCount
         + (this.bgTracker.continuationArmed ? 1 : 0);
     }
-    this.currentTurn = null;
-    this.host.clearTurnIdleTimer();
+    this.releaseTurnSlot(turn);
     const formatted = formatEvent(data);
     if (formatted) turn.txtStream.write(formatted + '\n');
     turn.txtStream.write(`\n=== Turn finished at ${new Date().toISOString()} ===\n`);
@@ -505,6 +484,15 @@ export class ClaudeTurnMachine {
     turn.releaseCapture = null;
     if (result.resolved) turn.resolve(result.value);
     else turn.reject(result.error);
+  }
+
+  /** Free the slot `turn` held. A turn waiting behind a settling continuation opens in its place
+   *  and keeps the watchdog its registration armed; every other release clears it. */
+  private releaseTurnSlot(turn: PendingTurn): void {
+    const promoted = turn === this.currentTurn ? this.queuedTurn : null;
+    if (turn === this.currentTurn) this.currentTurn = promoted;
+    this.queuedTurn = null;
+    if (!promoted) this.host.clearTurnIdleTimer();
   }
 
   private handleResultEvent(turn: PendingTurn, data: any): void {
@@ -754,35 +742,39 @@ export class ClaudeTurnMachine {
 
   /** The `if (this.currentTurn)` block of `ClaudeSession.handleProcessClose`. */
   abortTurnOnProcessClose(code: number | null, stderr: string): void {
-    if (this.currentTurn) {
-      const turn = this.currentTurn;
-      this.currentTurn = null;
-      this.closeTurnLogs(turn);
-      this.host.clearTurnIdleTimer();
-      if (turn.spontaneous) {
-        // The process died mid-continuation. The spontaneous turn has no awaiting caller —
-        // its reject would only log — so deliver the interruption to the sink directly
-        // (single-fire; the resolve path never ran because no result event arrived).
-        this.notifyBgInterrupted(true);
-      } else if (turn.killed) {
-        turn.reject(turn.killError ?? new CancelledError());
-      } else {
-        const result = extractResult(turn.resultData, this.host.sessionId, code || 1, stderr,
-          turn.planFilePath, turn.enteredPlanMode, turn.exitedPlanMode, turn.finalOutput, turn.longestOutput);
-        if (result.resolved) turn.resolve(result.value);
-        else turn.reject(result.error);
-      }
+    const turns = [this.currentTurn, this.queuedTurn];
+    this.currentTurn = null;
+    this.queuedTurn = null;
+    for (const turn of turns) if (turn) this.abortTurn(turn, code, stderr);
+  }
+
+  private abortTurn(turn: PendingTurn, code: number | null, stderr: string): void {
+    this.closeTurnLogs(turn);
+    this.host.clearTurnIdleTimer();
+    if (turn.spontaneous) {
+      // The process died mid-continuation. The spontaneous turn has no awaiting caller —
+      // its reject would only log — so deliver the interruption to the sink directly
+      // (single-fire; the resolve path never ran because no result event arrived).
+      this.notifyBgInterrupted(true);
+    } else if (turn.killed) {
+      turn.reject(turn.killError ?? new CancelledError());
+    } else {
+      const result = extractResult(turn.resultData, this.host.sessionId, code || 1, stderr,
+        turn.planFilePath, turn.enteredPlanMode, turn.exitedPlanMode, turn.finalOutput, turn.longestOutput);
+      if (result.resolved) turn.resolve(result.value);
+      else turn.reject(result.error);
     }
   }
 
-  /** The `if (this.currentTurn)` block of `ClaudeSession.writeTurnStdin`'s catch. */
+  /** The `if (this.currentTurn)` block of `ClaudeSession.writeTurnStdin`'s catch. A turn waiting
+   *  behind a continuation is the one whose prompt was just written. */
   failInFlightTurn(error: Error): void {
-    if (this.currentTurn) {
-      const turn = this.currentTurn;
-      this.currentTurn = null;
-      this.closeTurnLogs(turn);
-      turn.reject(error);
-    }
+    const turn = this.queuedTurn ?? this.currentTurn;
+    if (!turn) return;
+    this.queuedTurn = null;
+    if (turn === this.currentTurn) this.currentTurn = null;
+    this.closeTurnLogs(turn);
+    turn.reject(error);
   }
 
   /** The hold `ClaudeSession.resetIdleTimer` consults before arming idle-close. */
@@ -790,10 +782,12 @@ export class ClaudeTurnMachine {
     return this.bgTracker.hasPending() || this.pendingInjections.length > 0 || this.injectionContinuationArmed;
   }
 
-  /** The open turn rejects as cancelled when its process closes, or with `reason` if given. */
+  /** The open turn — or the one waiting behind a continuation — rejects as cancelled when its
+   *  process closes, or with `reason` if given. */
   markCurrentTurnKilled(reason?: Error): void {
-    if (!this.currentTurn) return;
-    this.currentTurn.killed = true;
-    this.currentTurn.killError = reason;
+    const turn = this.queuedTurn ?? this.currentTurn;
+    if (!turn) return;
+    turn.killed = true;
+    turn.killError = reason;
   }
 }

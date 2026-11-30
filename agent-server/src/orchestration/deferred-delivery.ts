@@ -9,6 +9,8 @@ import {
 } from '@store/deferred-delivery-repo.js';
 
 export type DeliveryPurpose = 'human' | 'automatic';
+/** Batch states still owed a delivery. `uncertain` is retained for inspection, not owed. */
+const OPEN_STATES = new Set<DeferredDeliveryBatch['state']>(['pending', 'inflight']);
 const AUTOMATIC = new Set([
   'monitor', 'external-signal', 'team-lead', 'worker-result', 'worker-question',
   'agent-result', 'resume', 'scheduled',
@@ -52,7 +54,7 @@ export class DeferredDeliveries {
 
   async hasWaiting(sessionId: string): Promise<boolean> {
     if ((await this.repo.pendingTargets()).some(t => t.sessionId === sessionId)) return true;
-    return (await this.repo.listBatches()).some(b => b.target.sessionId === sessionId && b.state !== 'done');
+    return (await this.repo.listBatches()).some(b => b.target.sessionId === sessionId && OPEN_STATES.has(b.state));
   }
 
   async claim(target: DeferredDeliveryTarget, originalSessionId = target.sessionId): Promise<DeferredDeliveryBatch | null> {

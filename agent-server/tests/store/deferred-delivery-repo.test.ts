@@ -148,13 +148,17 @@ test('callbacks cannot modify an attempt once it has returned to pending', async
   assert.deepEqual(await repo.listBatches(), pending);
 });
 
-test('uncertain claims block automatic replay and notification is recorded once', async () => {
+test('an uncertain claim is never replayed, later events still flow, and notification is recorded once', async () => {
   await repo.putIfAbsent(item());
   const batch = await claim();
   await repo.markUncertain(batch.id, batch.attemptId, 'delivery unknown');
-  await repo.putIfAbsent(item('late'));
   assert.equal(await repo.claimBatch(target.sessionId), null);
   assert.deepEqual(await repo.pendingTargets(), []);
+  await repo.putIfAbsent(item('late'));
+  assert.deepEqual(await repo.pendingTargets(), [target]);
+  const late = await claim();
+  assert.deepEqual(late.itemIds, ['late']);
+  await repo.finishBatch(late.id, late.attemptId);
   assert.deepEqual(await Promise.all([
     repo.markUncertainNotified(batch.id), repo.markUncertainNotified(batch.id),
   ]), [true, false]);

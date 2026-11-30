@@ -571,6 +571,7 @@ function makeSessionForTest(
   turns.pendingInjections = [];
   turns.injectionAck = null;
   turns.injectionContinuationArmed = false;
+  turns.queuedTurn = null;
   turns.currentTurn = null;
   s.idleTimer = null;
   s.turnIdleTimer = null;

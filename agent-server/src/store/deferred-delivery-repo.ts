@@ -53,9 +53,11 @@ function pendingItems(data: DeferredDeliveryData): DeferredDeliveryItem[] {
   return data.items.filter(item => !assigned.has(item.id));
 }
 
+/** One claim per session at a time. An uncertain batch is retained, never replayed, and does not
+ *  hold back what came after it: it has no way out, so blocking on it stalled the session's every
+ *  later delivery for good (2026-11-29). */
 function blocked(data: DeferredDeliveryData, sessionId: string): boolean {
-  return data.batches.some(batch =>
-    batch.target.sessionId === sessionId && ['inflight', 'uncertain'].includes(batch.state));
+  return data.batches.some(batch => batch.target.sessionId === sessionId && batch.state === 'inflight');
 }
 
 function materialize(data: DeferredDeliveryData, batch: StoredBatch): DeferredDeliveryBatch {
