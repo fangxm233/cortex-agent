@@ -16,6 +16,7 @@ import {
   readHistoryStream,
   resumeHistoryAccumulator,
 } from './conversation-history-reader.js';
+import { readPromptAt, scanPrompt } from './conversation-history-prompt.js';
 import type { AttachmentMeta, ChatNoticeLevel, NoticeAction, SystemTurnOrigin } from '@core/types/agent-types.js';
 import { parseTodoSnapshot, renderTodoProgress } from '@core/todo.js';
 import type { SubagentSpawnRef } from '@core/subagent-spawn.js';
@@ -35,9 +36,17 @@ export type HistoryEventType = 'user' | 'assistant' | 'thinking' | 'tool' | 'int
 /** Terminal state of one native subagent, as the backend's own task lifecycle reports it. */
 export type SubagentEndStatus = 'completed' | 'failed' | 'killed';
 
+/** Where one line sits in a session's file: `bytes` from `offset`, newline excluded. */
+export interface LineSpan {
+  offset: number;
+  bytes: number;
+}
+
 export interface HistoryDebugDetails {
   /** Exact text handed to the adapter for this user turn. */
   agentMessage?: string;
+  /** Server-internal, resident model only: the line holding `agentMessage`, read on demand. */
+  promptAt?: LineSpan;
   /** Opaque reference used to fetch one tool's full DEBUG details on demand. */
   toolRef?: string;
   /** Unabridged structured input for a tool call. */
@@ -841,6 +850,28 @@ export class ConversationHistoryRepo {
       lines.close();
       stream.destroy();
     }
+  }
+
+  /**
+   * One user turn's exact adapter prompt. The resident model keeps only where that line sits, so
+   * this reads the one line back. A rewrite since the model was folded can move it: then the file
+   * is scanned instead.
+   */
+  async getPromptDebugDetails(sessionId: string, turnIndex: number): Promise<HistoryDebugDetails | null> {
+    await this.awaitWriteChain(sessionId);
+    const entry = await this.ensureModel(sessionId);
+    const debug = entry?.accumulator.userRow(turnIndex)?.debug;
+    if (!entry || !debug) return null;
+    const agentMessage = debug.agentMessage
+      ?? await this.promptFromFile(sessionId, entry.epoch, turnIndex, debug.promptAt);
+    return agentMessage === null ? null : { agentMessage };
+  }
+
+  private async promptFromFile(sessionId: string, epoch: number, turnIndex: number, at?: LineSpan): Promise<string | null> {
+    const filePath = sessionFilePath(this.historyDir, sessionId);
+    const read = at ? await readPromptAt(filePath, at) : null;
+    if (read !== null && this.currentEpoch(sessionId) === epoch) return read;
+    return scanPrompt(filePath, turnIndex);
   }
 
   /** True when a recovered pending injection has already appended its committed user row. */

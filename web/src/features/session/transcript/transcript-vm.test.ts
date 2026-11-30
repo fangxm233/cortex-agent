@@ -366,16 +366,16 @@ describe('buildTranscriptRows', () => {
     });
   });
 
-  it('preserves DEBUG agent messages and complete per-tool input/results on their rows', () => {
+  it('preserves DEBUG prompt refs and complete per-tool input/results on their rows', () => {
     const rows = buildTranscriptRows(
       tx([{ turnIndex: 0, messages: [
-        { type: 'user', text: 'visible', toolName: null, toolInput: null, ts: T, elapsedMs: null, debug: { agentMessage: 'context\nvisible' } } as any,
+        { type: 'user', text: 'visible', toolName: null, toolInput: null, ts: T, elapsedMs: null, debug: { promptRef: 'prompt:0' } } as any,
         { type: 'tool', text: null, toolName: 'Bash', toolInput: 'echo …', ts: T, elapsedMs: 0, debug: { toolInput: { command: 'echo full', timeout: 120000 }, toolResult: { content: 'line 1\nline 2', isError: false }, overCharacterThreshold: true } } as any,
       ] }]),
       [],
     );
 
-    expect(rows[1]).toMatchObject({ kind: 'user', debug: { agentMessage: 'context\nvisible' } });
+    expect(rows[1]).toMatchObject({ kind: 'user', debug: { promptRef: 'prompt:0' } });
     expect(rows[2]).toEqual({
       kind: 'tools',
       count: 1,

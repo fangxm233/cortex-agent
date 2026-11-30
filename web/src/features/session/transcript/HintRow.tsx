@@ -5,7 +5,7 @@ import { Collapse, useEntryAnimation } from '@/design/Collapse';
 import { useVocab } from '@/i18n';
 import { messageTimeLabel } from './transcript-rows';
 import { systemOriginBody, systemOriginLabel, systemOriginSummary } from './system-origin';
-import { DebugDetailsModal, DebugInspectButton, type DebugDetail } from './DebugDetailsModal';
+import { DebugInspectButton, PromptDebugModal } from './DebugDetailsModal';
 import { EventIcon, type EventIconName } from './EventRow';
 
 // Thoughts and system-authored turns share the transcript's quiet line (see EventRow): an icon, a
@@ -97,17 +97,17 @@ function originIcon(origin: SystemTurnOrigin): EventIconName {
   return 'reply';
 }
 
-export function SystemHintRow({ origin, text, ts, pending, debug, expandable = false, touch }: {
+export function SystemHintRow({ origin, text, ts, pending, debug, sessionId, expandable = false, touch }: {
   origin: SystemTurnOrigin; text: string; ts?: string; pending?: boolean;
-  debug?: { agentMessage: string }; expandable?: boolean; touch?: boolean;
+  debug?: { promptRef: string }; sessionId?: string; expandable?: boolean; touch?: boolean;
 }): JSX.Element {
   const L = useVocab();
-  const [detail, setDetail] = useState<DebugDetail | null>(null);
+  const [promptOpen, setPromptOpen] = useState(false);
   return <>
     <HintRow origin={origin} icon={originIcon(origin)} label={systemOriginLabel(origin, L)} summary={systemOriginSummary(text)}
       body={expandable ? systemOriginBody(text) : undefined} pending={pending} touch={touch}
       extra={<><HintTime ts={ts} />{debug && <DebugInspectButton compact
-        onClick={(event) => { event.stopPropagation(); setDetail({ kind: 'user', agentMessage: debug.agentMessage }); }} />}</>} />
-    <DebugDetailsModal detail={detail} onClose={() => setDetail(null)} />
+        onClick={(event) => { event.stopPropagation(); setPromptOpen(true); }} />}</>} />
+    {debug && <PromptDebugModal sessionId={sessionId} promptRef={debug.promptRef} open={promptOpen} onClose={() => setPromptOpen(false)} />}
   </>;
 }

@@ -433,7 +433,7 @@ function userRow(m: FlatMessage, stripScheduledPrefix: boolean): ChatRow {
     ...(m.turnIndex !== undefined ? { turnIndex: m.turnIndex } : {}),
     ...(m.ts ? { ts: m.ts } : {}),
     ...(m.edited !== undefined ? { edited: m.edited } : {}),
-    ...(m.debug?.agentMessage !== undefined ? { debug: { agentMessage: m.debug.agentMessage } } : {}),
+    ...(m.debug?.promptRef ? { debug: { promptRef: m.debug.promptRef } } : {}),
   };
 }
 

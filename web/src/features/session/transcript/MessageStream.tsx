@@ -25,7 +25,7 @@ import { QuotedMessageText } from './QuotedMessageText';
 import { useRevealedText } from './useRevealedText';
 import { useNarrationHandoff } from './narration-handoff';
 import { useEntryAnimation } from '@/design/Collapse';
-import { DebugDetailsModal, DebugInspectButton, type DebugDetail } from './DebugDetailsModal';
+import { DebugInspectButton, PromptDebugModal } from './DebugDetailsModal';
 import { MessageActions, EditBox, RewindNote, RewindTail, EditedBadge, RegenNote } from './MessageEdit';
 import { ChatNotice } from './ChatNotice';
 import { useTranscriptWindow } from './useTranscriptWindow';
@@ -89,7 +89,7 @@ function Divider({ text }: { text: string }): JSX.Element {
   );
 }
 
-function UserBubble({ text, attachments, ts, edited, actions = false, onStartEdit, editDisabled, pending, unsentId, debug, anchor, label }: {
+function UserBubble({ text, attachments, ts, edited, actions = false, onStartEdit, editDisabled, pending, unsentId, debug, sessionId, anchor, label }: {
   text: string;
   /** Who sent it when it was not the human at this keyboard (a lead session, in team mode). */
   label?: string;
@@ -111,11 +111,12 @@ function UserBubble({ text, attachments, ts, edited, actions = false, onStartEdi
   /** The pending message's id when its run was stopped before the model read it: the row then
    *  carries its not-sent state and the send / edit actions. */
   unsentId?: string;
-  /** Present only when the server returned DEBUG-gated exact adapter input. */
-  debug?: { agentMessage: string };
+  /** Present only while server DEBUG is on: names the exact adapter input, fetched when opened. */
+  debug?: { promptRef: string };
+  sessionId?: string;
 }): JSX.Element {
   const hasAttachments = attachments && attachments.length > 0;
-  const [debugDetail, setDebugDetail] = useState<DebugDetail | null>(null);
+  const [promptOpen, setPromptOpen] = useState(false);
   const timeLabel = messageTimeLabel(ts);
   return (
     <div
@@ -183,14 +184,14 @@ function UserBubble({ text, attachments, ts, edited, actions = false, onStartEdi
               extraAction={debug ? (
                 <DebugInspectButton
                   className="!h-[26px] !min-w-[26px] !border-0 !bg-transparent !px-0 !shadow-none"
-                  onClick={(event) => { event.stopPropagation(); setDebugDetail({ kind: 'user', agentMessage: debug.agentMessage }); }}
+                  onClick={(event) => { event.stopPropagation(); setPromptOpen(true); }}
                 />
               ) : undefined}
             />
           )}
         </div>
       )}
-      <DebugDetailsModal detail={debugDetail} onClose={() => setDebugDetail(null)} />
+      {debug && <PromptDebugModal sessionId={sessionId} promptRef={debug.promptRef} open={promptOpen} onClose={() => setPromptOpen(false)} />}
       {/* 已编辑 badge + hover original card (sec-23 right column) */}
       {actions && edited && <EditedBadge edited={edited} ts={ts} />}
     </div>
@@ -414,20 +415,20 @@ function Row({ row, interactionActions, actions = false, turn, onStartEdit, edit
       if (row.systemOrigin && systemOriginDisplay(row.systemOrigin) === 'bubble') {
         // A lead's message to its worker: the bubble it is, labelled with its sender; copyable but
         // not editable — there is no human turn here to rewind to.
-        return <UserBubble text={row.text} attachments={row.attachments} ts={row.ts} actions={actions} pending={row.pending} debug={row.debug} label={systemOriginLabel(row.systemOrigin, L)} />;
+        return <UserBubble text={row.text} attachments={row.attachments} ts={row.ts} actions={actions} pending={row.pending} debug={row.debug} sessionId={streamKey} label={systemOriginLabel(row.systemOrigin, L)} />;
       }
       if (row.systemOrigin) {
         // No affordance of its own (see SystemHintRow) — but it can be the last row of a running
         // turn, and the whole-turn copy action belongs under the last row, not above the hints.
         return (
           <div className="group">
-            <SystemHintRow origin={row.systemOrigin} text={row.text} ts={row.ts} pending={row.pending} debug={row.debug}
+            <SystemHintRow origin={row.systemOrigin} text={row.text} ts={row.ts} pending={row.pending} debug={row.debug} sessionId={streamKey}
               expandable={systemOriginDisplay(row.systemOrigin) === 'expandable'} />
             <TurnActions turn={turn} />
           </div>
         );
       }
-      return <UserBubble text={row.text} attachments={row.attachments} ts={row.ts} edited={row.edited} actions={actions} onStartEdit={onStartEdit} editDisabled={editDisabled} pending={row.pending} unsentId={row.unsent ? row.pendingId : undefined} debug={row.debug} anchor={anchor} />;
+      return <UserBubble text={row.text} attachments={row.attachments} ts={row.ts} edited={row.edited} actions={actions} onStartEdit={onStartEdit} editDisabled={editDisabled} pending={row.pending} unsentId={row.unsent ? row.pendingId : undefined} debug={row.debug} sessionId={streamKey} anchor={anchor} />;
     case 'tools':
       return (
         <div className="group" data-row="tools">

@@ -57,7 +57,7 @@ test('sessions.transcript exposes debug metadata and forwards the folded large-t
 
   process.env.DEBUG = '1';
   const visible = await handleSessionsTranscript(makeDeps(makeHistory(payload)), { sessionId: 'sess-debug' });
-  assert.deepEqual(visible.turns[0].messages[0].debug, { agentMessage: 'system context\nvisible' });
+  assert.deepEqual(visible.turns[0].messages[0].debug, { promptRef: 'prompt:0' }, 'the prompt stays behind the on-demand fetch');
   assert.deepEqual(visible.turns[0].messages[1].debug, { toolRef: 'toolu_1' }, 'the full payload stays behind the on-demand fetch');
 
   // The size verdict is stamped by the fold, from the row's own bytes. The query forwards it and
@@ -116,6 +116,33 @@ test('sessions.debugDetails fetches one full tool payload only while DEBUG is en
     await handleSessionsDebugDetails(deps, { sessionId: 's', ref: 'toolu_1' }),
     details,
   );
+});
+
+test('sessions.debugDetails resolves a prompt ref to its turn\'s adapter prompt', async (t) => {
+  const previous = process.env.DEBUG;
+  t.onTestFinished(() => {
+    if (previous === undefined) delete process.env.DEBUG;
+    else process.env.DEBUG = previous;
+  });
+  const asked: [string, number][] = [];
+  const deps = makeUiDeps({
+    conversationHistory: {
+      getToolDebugDetails: async () => assert.fail('a prompt ref never reaches the tool lookup'),
+      getPromptDebugDetails: async (sessionId: string, turn: number) => {
+        asked.push([sessionId, turn]);
+        return { agentMessage: `prompt ${turn}` };
+      },
+    },
+  } as UiDepsOverrides);
+
+  delete process.env.DEBUG;
+  assert.equal(await handleSessionsDebugDetails(deps, { sessionId: 's', ref: 'prompt:3' }), null);
+  process.env.DEBUG = '1';
+  assert.deepEqual(await handleSessionsDebugDetails(deps, { sessionId: 's', ref: 'prompt:3' }), { agentMessage: 'prompt 3' });
+  for (const ref of ['prompt:', 'prompt:-1', 'prompt:1.5', 'prompt:x']) {
+    assert.equal(await handleSessionsDebugDetails(deps, { sessionId: 's', ref }), null, ref);
+  }
+  assert.deepEqual(asked, [['s', 3]]);
 });
 
 test('sessions.transcript groups user/assistant/tool events by turn', async () => {

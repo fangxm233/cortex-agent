@@ -232,17 +232,31 @@ export async function handleSessionsList(
  *  so it stays answerable even after a restart dropped its live entry. */
 const INTERACTION_TTL_MS = 30 * 60 * 1000;
 
-function transcriptDebugDetails(ev: HistoryEvent): TranscriptMessage['debug'] {
-  if (!isDebugMode() || ev.debug === undefined) return undefined;
-  if (ev.type !== 'tool') return ev.debug;
+/** Names one user turn's adapter prompt for `sessions.debugDetails`. */
+const PROMPT_REF_PREFIX = 'prompt:';
+
+function promptRefTurn(ref: string): number | null {
+  const digits = ref.slice(PROMPT_REF_PREFIX.length);
+  const turn = Number(digits);
+  return /^\d+$/.test(digits) && Number.isSafeInteger(turn) ? turn : null;
+}
+
+function toolDebugRef(debug: NonNullable<HistoryEvent['debug']>): TranscriptMessage['debug'] {
   // Stamped by the fold from the row's own serialized size; the query trusts it rather than
   // re-weighing the parsed input once per tool row per request.
-  const warned = ev.debug.overCharacterThreshold === true;
-  if (!ev.debug.toolRef && !warned) return undefined;
+  const warned = debug.overCharacterThreshold === true;
+  if (!debug.toolRef && !warned) return undefined;
   return {
-    ...(ev.debug.toolRef ? { toolRef: ev.debug.toolRef } : {}),
+    ...(debug.toolRef ? { toolRef: debug.toolRef } : {}),
     ...(warned ? { overCharacterThreshold: true } : {}),
   };
+}
+
+/** Rows carry references only; the payload behind one is fetched with `sessions.debugDetails`. */
+function transcriptDebugDetails(ev: HistoryEvent): TranscriptMessage['debug'] {
+  if (!isDebugMode() || ev.debug === undefined) return undefined;
+  if (ev.type === 'user') return { promptRef: `${PROMPT_REF_PREFIX}${ev.turnIndex}` };
+  return ev.type === 'tool' ? toolDebugRef(ev.debug) : undefined;
 }
 
 /** Legacy-compatible subtype derived from kind+status (old clients render InteractionRow off it). */
@@ -515,6 +529,10 @@ export async function handleSessionsDebugDetails(
   params: QueryParams<'sessions.debugDetails'>,
 ): Promise<TranscriptDebugDetails | null> {
   if (!isDebugMode()) return null;
+  if (params.ref.startsWith(PROMPT_REF_PREFIX)) {
+    const turn = promptRefTurn(params.ref);
+    return turn === null ? null : await deps.conversationHistory.getPromptDebugDetails(params.sessionId, turn);
+  }
   // The store stamps `overCharacterThreshold` while it reads the rows, so there is nothing left
   // to derive here.
   return await deps.conversationHistory.getToolDebugDetails(params.sessionId, params.ref);

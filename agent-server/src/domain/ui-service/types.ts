@@ -490,8 +490,10 @@ export interface TranscriptInteractionDetail {
 }
 
 export interface TranscriptDebugDetails {
-  /** Exact message sent to the agent for a user turn. */
+  /** Exact message sent to the agent for a user turn. Returned by `sessions.debugDetails` only. */
   agentMessage?: string;
+  /** Opaque reference for fetching one user turn's `agentMessage` (user rows). */
+  promptRef?: string;
   /** Opaque reference for fetching one tool's full DEBUG payload. */
   toolRef?: string;
   /** Unabridged structured tool-call input. */
@@ -2034,6 +2036,8 @@ export interface UiServiceDeps {
       sessionId: string,
       toolRef: string,
     ): Promise<TranscriptDebugDetails | null>;
+    /** One user turn's exact adapter prompt (DEBUG only). */
+    getPromptDebugDetails(sessionId: string, turnIndex: number): Promise<TranscriptDebugDetails | null>;
     /** First user message text — used to title a label-less session in `sessions.list`. */
     getFirstUserText(sessionId: string): Promise<string | null>;
     /** Append-only decision-action line (`sessions.respondDecision`). */

@@ -1,9 +1,11 @@
 import { createReadStream } from 'fs';
 import { isOverDebugToolWarningChars } from '@core/debug-mode.js';
 import type {
+  HistoryDebugDetails,
   HistoryDecisionItem,
   HistoryEvent,
   HistoryReadOptions,
+  LineSpan,
   RawEvent,
   SessionHistory,
   SubagentEndStatus,
@@ -27,6 +29,8 @@ interface ParseState {
   interactionById: Map<string, number>;
   decisionById: Map<string, { index: number; decision: HistoryDecisionItem }>;
   toolByUseId: Map<string, number>;
+  /** Row index of each user row, by turn index. */
+  userRows: number[];
   lastUser: number | null;
   turnIndex: number;
   pendingEdit: { originalText: string; originalTs: string } | null;
@@ -43,6 +47,7 @@ function createParseState(options: HistoryReadOptions): ParseState {
     interactionById: new Map<string, number>(),
     decisionById: new Map<string, { index: number; decision: HistoryDecisionItem }>(),
     toolByUseId: new Map<string, number>(),
+    userRows: [],
     lastUser: null,
     turnIndex: -1,
     pendingEdit: null,
@@ -123,10 +128,16 @@ function consumeSubagentEnd(state: ParseState, ev: RawEvent): void {
   touchModel(state);
 }
 
-function consumeDebugPrompt(state: ParseState, ev: RawEvent): void {
+/** A transcript fold keeps only where the prompt line sits — the text is the largest thing a DEBUG
+ *  session writes and is read one row at a time, on demand. A DEBUG read keeps the text itself. */
+function promptDebug(state: ParseState, agentMessage: string, span?: LineSpan): HistoryDebugDetails {
+  return !state.includeToolDebug && span ? { promptAt: span } : { agentMessage };
+}
+
+function consumeDebugPrompt(state: ParseState, ev: RawEvent, span?: LineSpan): void {
   if (state.lastUser === null || ev.agentMessage === undefined) return;
   const user = state.events[state.lastUser];
-  user.debug = { ...(user.debug ?? {}), agentMessage: ev.agentMessage };
+  user.debug = { ...(user.debug ?? {}), ...promptDebug(state, ev.agentMessage, span) };
   touchEvent(state, state.lastUser);
 }
 
@@ -149,7 +160,7 @@ function consumeDebugToolResult(state: ParseState, ev: RawEvent): void {
   touchEvent(state, index);
 }
 
-function pushUser(state: ParseState, ev: RawEvent): void {
+function pushUser(state: ParseState, ev: RawEvent, span?: LineSpan): void {
   state.turnIndex += 1;
   if (ev.sourceId) {
     state.committedSourceIds.add(ev.sourceId);
@@ -163,9 +174,10 @@ function pushUser(state: ParseState, ev: RawEvent): void {
     attachments: ev.attachments,
     ...(ev.systemOrigin !== undefined ? { systemOrigin: ev.systemOrigin } : {}),
     ...(state.pendingEdit ? { edited: state.pendingEdit } : {}),
-    ...(ev.agentMessage !== undefined ? { debug: { agentMessage: ev.agentMessage } } : {}),
+    ...(ev.agentMessage !== undefined ? { debug: promptDebug(state, ev.agentMessage, span) } : {}),
   };
   state.lastUser = pushEvent(state, user);
+  state.userRows.push(state.lastUser);
   state.pendingEdit = null;
 }
 
@@ -309,19 +321,25 @@ function consumeDecisionAction(state: ParseState, ev: RawEvent): void {
   touchEvent(state, target.index);
 }
 
-function consumeParsedEvent(state: ParseState, ev: RawEvent, chars: number): void {
-  if (ev.type === 'edit-marker') return consumeEditMarker(state, ev);
-  if (ev.type === 'subagent-end') return consumeSubagentEnd(state, ev);
-  if (ev.type === 'decision-action') return consumeDecisionAction(state, ev);
-  if (ev.type === 'debug-user-prompt') return consumeDebugPrompt(state, ev);
-  if (ev.type === 'debug-tool-result') return consumeDebugToolResult(state, ev);
-  if (ev.type === 'tool-images') return consumeToolImages(state, ev);
-  if (ev.type === 'user') return pushUser(state, ev);
-  if (ev.type === 'assistant') return pushAssistant(state, ev);
-  if (ev.type === 'thinking') return pushThinking(state, ev);
-  if (ev.type === 'tool') return pushTool(state, ev, chars);
-  if (ev.type === 'worker-progress') return pushWorkerProgress(state, ev);
-  pushInteraction(state, ev);
+type LineConsumer = (state: ParseState, ev: RawEvent, chars: number, span?: LineSpan) => void;
+
+const CONSUMERS = new Map<string, LineConsumer>([
+  ['edit-marker', consumeEditMarker],
+  ['subagent-end', consumeSubagentEnd],
+  ['decision-action', consumeDecisionAction],
+  ['debug-user-prompt', (state, ev, _chars, span) => consumeDebugPrompt(state, ev, span)],
+  ['debug-tool-result', consumeDebugToolResult],
+  ['tool-images', consumeToolImages],
+  ['user', (state, ev, _chars, span) => pushUser(state, ev, span)],
+  ['assistant', pushAssistant],
+  ['thinking', pushThinking],
+  ['tool', pushTool],
+  ['worker-progress', pushWorkerProgress],
+]);
+
+/** Anything not named above is an interaction line, legacy rows included. */
+function consumeParsedEvent(state: ParseState, ev: RawEvent, chars: number, span?: LineSpan): void {
+  (CONSUMERS.get(ev.type) ?? pushInteraction)(state, ev, chars, span);
 }
 
 function finishHistory(sessionId: string, state: ParseState): SessionHistory | null {
@@ -379,10 +397,11 @@ async function foldFileInto(
         } else {
           line = chunk.subarray(from, nl);
         }
+        const offset = consumed;
         consumed += line.length + 1;
         const end = line.length > 0 && line[line.length - 1] === CARRIAGE_RETURN
           ? line.length - 1 : line.length; // tolerate CRLF
-        accumulator.consumeLine(line.toString('utf8', 0, end));
+        accumulator.consumeLine(line.toString('utf8', 0, end), { offset, bytes: end });
         from = nl + 1;
       }
       if (from < chunk.length) {
@@ -429,11 +448,18 @@ export class ConversationHistoryAccumulator {
     if (bytes > this.cursor) this.cursor = bytes;
   }
 
-  consumeLine(line: string): void {
+  /** `span` is where the line sits in the source file; without it nothing is folded by reference. */
+  consumeLine(line: string, span?: LineSpan): void {
     if (!line.trim()) return;
     if (noteLargeToolResult(this.state, line)) return;
     const ev = parseRawEvent(line);
-    if (ev) consumeParsedEvent(this.state, ev, line.length);
+    if (ev) consumeParsedEvent(this.state, ev, line.length, span);
+  }
+
+  /** The user row that opened turn `turnIndex`. Live object — read only. */
+  userRow(turnIndex: number): HistoryEvent | undefined {
+    const index = this.state.userRows[turnIndex];
+    return index === undefined ? undefined : this.state.events[index];
   }
 
   snapshot(): SessionHistory | null {
