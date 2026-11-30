@@ -575,6 +575,55 @@ test('capability fingerprint changes when validated SKILL.md bytes change', () =
   assert.notEqual(before.pluginCapabilityFingerprint, after.pluginCapabilityFingerprint);
 });
 
+/** What a package reinstall does to a skill: the same bytes under a new inode and timestamps. */
+function recopyTree(dir: string): void {
+  const later = new Date(Date.now() + 60_000);
+  for (const name of fs.readdirSync(dir)) {
+    const file = path.join(dir, name);
+    if (fs.statSync(file).isDirectory()) {
+      recopyTree(file);
+      continue;
+    }
+    const bytes = fs.readFileSync(file);
+    fs.rmSync(file);
+    fs.writeFileSync(file, bytes);
+    fs.utimesSync(file, later, later);
+  }
+}
+
+test('re-copying unchanged skill files keeps the projection and fingerprint', () => {
+  const harness = makeHarness();
+  const pluginRoot = portablePlugin(harness, {
+    id: 'portable-recopy',
+    skills: [{ name: 'recopy-skill', files: [{ path: 'assets/prompt.txt', content: 'asset\n' }] }],
+  });
+
+  const before = resolveRuntime(harness, ['plugins/portable-recopy'], { backend: 'claude' });
+  recopyTree(path.join(pluginRoot, 'skills'));
+  const after = resolveRuntime(harness, ['plugins/portable-recopy'], { backend: 'claude' });
+
+  assert.ok(before.pluginDirs?.[0], 'expected a Claude projection');
+  assert.equal(after.pluginDirs?.[0], before.pluginDirs?.[0]);
+  assert.equal(after.pluginCapabilityFingerprint, before.pluginCapabilityFingerprint);
+});
+
+test('a same-length skill edit gets a new projection and fingerprint', () => {
+  const harness = makeHarness();
+  const pluginRoot = portablePlugin(harness, {
+    id: 'portable-same-length',
+    skills: [{ name: 'edit-skill', files: [{ path: 'asset.txt', content: 'aaaa\n' }] }],
+  });
+
+  const before = resolveRuntime(harness, ['plugins/portable-same-length'], { backend: 'claude' });
+  fs.writeFileSync(path.join(pluginRoot, 'skills', 'edit-skill', 'asset.txt'), 'bbbb\n');
+  const after = resolveRuntime(harness, ['plugins/portable-same-length'], { backend: 'claude' });
+
+  assert.ok(after.pluginDirs?.[0], 'expected a Claude projection');
+  assert.notEqual(after.pluginDirs?.[0], before.pluginDirs?.[0]);
+  assert.notEqual(after.pluginCapabilityFingerprint, before.pluginCapabilityFingerprint);
+  assert.equal(fs.readFileSync(path.join(after.pluginDirs![0], 'skills', 'edit-skill', 'asset.txt'), 'utf8'), 'bbbb\n');
+});
+
 test('a legacy plugin sharing a skill name with a portable one still resolves', () => {
   const harness = makeHarness();
   portablePlugin(harness, { id: 'portable-skill', skills: [{ name: 'shared-skill' }] });
