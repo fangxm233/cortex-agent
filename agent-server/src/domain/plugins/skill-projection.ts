@@ -1,10 +1,11 @@
 //
-// Change detection is stat-based on purpose: every projected file used to be read and sha256'd
-// three times per spawn (build, copy, validate). The source-side guarantees — symlink containment,
-// torn reads, "changed after validation" — hold on the identity of the inode (dev/ino) plus its
-// stat signature (size, mtime, ctime, mode), which any content write or replacement moves. A
-// materialized copy has its own inode and timestamps, so it is compared on path + byte length +
-// mode + directory set. File bytes are never hashed.
+// Change detection is stat-based: the source-side guarantees — symlink containment, torn reads,
+// "changed after validation" — hold on the identity of the inode (dev/ino) plus its stat signature
+// (size, mtime, ctime, mode), which any content write or replacement moves. A materialized copy has
+// its own inode and timestamps, so it is compared on path + byte length + mode + directory set.
+// The tree's key is its content: a reinstall that rewrites the same bytes under new inodes keeps
+// the projection, and with it the prompt-cache identity of every session using it. Each source
+// file's digest is read once and reused while its stat signature holds.
 
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -18,12 +19,17 @@ export interface ProjectedSkillFile {
   /** Byte length of the source file; a materialized copy must match it. */
   size: number;
   mode: number;
+  /** sha256 of the source bytes. */
+  digest: string;
 }
+
+type FileShape = Pick<ProjectedSkillFile, 'path' | 'size' | 'mode'>;
 
 export interface ProjectedSkillTree {
   dirs: string[];
   files: ProjectedSkillFile[];
-  /** Digest of the {dirs, files} descriptor (metadata only), used as the projection cache key. */
+  /** Digest of the directory set and each file's path, size, mode and content digest; the
+   *  projection cache key. */
   sha256: string;
 }
 
@@ -57,7 +63,7 @@ const OPEN_FLAGS = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0);
 
 /** Open a file through its realpath with O_NOFOLLOW and assert the inode did not change under us.
  *  Returns the open fd plus the validated stat — callers either stat it or read from it. */
-function openStableFile(root: string, filePath: string): { fd: number; stat: fs.Stats } {
+function openStableFile(root: string, filePath: string): { fd: number; stat: fs.Stats; resolved: string } {
   const resolved = safeRealpath(root, filePath);
   const fd = fs.openSync(resolved, OPEN_FLAGS);
   try {
@@ -67,11 +73,26 @@ function openStableFile(root: string, filePath: string): { fd: number; stat: fs.
     // realpath walk (the most expensive syscall here): for the regular file we expect, lstat and
     // stat agree; a swapped-in symlink reports its own inode and mismatches.
     assertSameFile(opened, fs.lstatSync(filePath), filePath);
-    return { fd, stat: fs.fstatSync(fd) };
+    return { fd, stat: fs.fstatSync(fd), resolved };
   } catch (error) {
     fs.closeSync(fd);
     throw error;
   }
+}
+
+/** Source digests by realpath, kept while the file's stat signature holds. */
+const digests = new Map<string, { signature: string; digest: string }>();
+
+function contentDigest(fd: number, resolved: string, stat: fs.Stats): string {
+  const signature = statSignature(stat);
+  const cached = digests.get(resolved);
+  if (cached?.signature === signature) return cached.digest;
+  const digest = sha256(fs.readFileSync(fd));
+  if (statSignature(fs.fstatSync(fd)) !== signature) {
+    throw new Error(`Skill file changed while being read: ${resolved}`);
+  }
+  digests.set(resolved, { signature, digest });
+  return digest;
 }
 
 function pushFile(
@@ -80,17 +101,24 @@ function pushFile(
   filePath: string,
   relativePath: string,
 ): void {
-  const { fd, stat } = openStableFile(packageRoot, filePath);
+  const { fd, stat, resolved } = openStableFile(packageRoot, filePath);
   try {
     files.push({
       path: relativePath,
       signature: statSignature(stat),
       size: stat.size,
       mode: stat.mode & 0o777,
+      digest: contentDigest(fd, resolved, stat),
     });
   } finally {
     fs.closeSync(fd);
   }
+}
+
+function pushShape(root: string, files: FileShape[], filePath: string, relativePath: string): void {
+  const { fd, stat } = openStableFile(root, filePath);
+  fs.closeSync(fd);
+  files.push({ path: relativePath, size: stat.size, mode: stat.mode & 0o777 });
 }
 
 function scanDirectory(
@@ -143,7 +171,8 @@ function scanNode(
 }
 
 function treeSha256(dirs: string[], files: ProjectedSkillFile[]): string {
-  return sha256(JSON.stringify({ dirs, files }));
+  const content = files.map(({ path: file, size, mode, digest }) => ({ path: file, size, mode, digest }));
+  return sha256(JSON.stringify({ dirs, files: content }));
 }
 
 export function buildProjectedSkillTree(packageRoot: string, skillRoot: string): ProjectedSkillTree {
@@ -216,7 +245,7 @@ function scanMaterializedDirectory(
   current: string,
   relativePath: string,
   dirs: string[],
-  files: ProjectedSkillFile[],
+  files: FileShape[],
 ): void {
   if (relativePath) dirs.push(relativePath);
   for (const name of fs.readdirSync(current).sort()) {
@@ -229,28 +258,28 @@ function scanMaterialized(
   current: string,
   relativePath: string,
   dirs: string[],
-  files: ProjectedSkillFile[],
+  files: FileShape[],
 ): void {
   const stat = fs.lstatSync(current);
   if (stat.isSymbolicLink()) throw new Error(`Portable projection target is invalid: ${current}`);
   if (stat.isDirectory()) return scanMaterializedDirectory(root, current, relativePath, dirs, files);
-  if (stat.isFile()) return pushFile(root, files, current, relativePath);
+  if (stat.isFile()) return pushShape(root, files, current, relativePath);
   throw new Error(`Portable projection target is invalid: ${current}`);
 }
 
-function actualTree(root: string): ProjectedSkillTree {
+function actualTree(root: string): { dirs: string[]; files: FileShape[] } {
   const dirs: string[] = [];
-  const files: ProjectedSkillFile[] = [];
+  const files: FileShape[] = [];
   scanMaterialized(root, root, '', dirs, files);
   dirs.sort();
   files.sort((a, b) => a.path.localeCompare(b.path));
-  return { dirs, files, sha256: treeSha256(dirs, files) };
+  return { dirs, files };
 }
 
 /** The parts of a tree a materialized copy can be compared on: the source's mtime/ctime/inode
  *  belong to the source, while a copy has its own. Path, byte length, mode and the directory set
  *  still catch a truncated, extra, missing or wrongly-permissioned projection. */
-function materializedShape(tree: ProjectedSkillTree): string {
+function materializedShape(tree: { dirs: string[]; files: FileShape[] }): string {
   return JSON.stringify({
     dirs: tree.dirs,
     files: tree.files.map(({ path, size, mode }) => ({ path, size, mode })),
