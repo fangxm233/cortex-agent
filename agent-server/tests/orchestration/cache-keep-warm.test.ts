@@ -162,7 +162,7 @@ describe('sweepCacheKeepWarm', () => {
     const pi = session({ sessionId: 'pi', backendSessionId: 'pi', backend: 'pi' });
     const small = session({
       sessionId: 'small', backendSessionId: 'small',
-      contextUsage: { ...session().contextUsage!, usedTokens: 99_999 },
+      contextUsage: { ...session().contextUsage!, usedTokens: 59_999 },
     });
     const noHistory = session({ sessionId: 'fresh', backendSessionId: null });
     const apiConnection = session({

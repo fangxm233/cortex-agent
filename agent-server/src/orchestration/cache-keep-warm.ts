@@ -51,8 +51,9 @@ export const KEEP_WARM_REFRESH_AGE_MS = 50 * 60_000;
 /** Past this the cache is presumed expired (a restart lost the refresh record, or a sweep missed
  *  the window). The window is wider than the sweep interval, so every pass-through is caught once. */
 export const KEEP_WARM_MAX_AGE_MS = 58 * 60_000;
-/** Below this a cold rewrite is cheap enough that keeping the cache is not worth a request. */
-export const KEEP_WARM_MIN_CONTEXT_TOKENS = 100_000;
+/** Below this a small session rarely returns, and a refresh chain's fixed cache write costs about
+ *  as much as the cold rewrite it saves. */
+export const KEEP_WARM_MIN_CONTEXT_TOKENS = 60_000;
 const HOUR_MS = 60 * 60_000;
 /** Caps for wakes less certain than a pending one; `cacheKeepWarmHours` still bounds both. Measured
  *  2026-11: an idle worker's chance of a message falls below a refresh's worth after about 12 hours,
