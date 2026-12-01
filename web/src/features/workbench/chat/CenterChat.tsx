@@ -268,6 +268,8 @@ export function CenterChat({ grow = 1, onOpenSettings, onOpenUsage }: {
                   edit={edit}
                   streamKey={sessionId}
                   live={chat.running && !chat.backgroundRunning}
+                  hasMore={chat.transcriptHasMore}
+                  onLoadOlder={chat.loadOlderTranscript}
                 />
                 </TurnQuoteContext.Provider>
                 </UnsentActionsProvider>

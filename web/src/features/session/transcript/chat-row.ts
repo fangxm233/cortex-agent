@@ -36,7 +36,12 @@ export interface ToolCallEntry {
   debug?: DebugToolDetail;
 }
 
-export type ChatRow =
+/** `key`: the row's React identity — the absolute row of the message it came from (the first
+ *  one, for a run of tool calls), so it survives older history landing above it. Rows the live tail
+ *  produced carry the row they are expected to land at. See `chatRowKey`. */
+export type ChatRow = ChatRowBody & { key?: string };
+
+type ChatRowBody =
   | { kind: 'divider'; text: string }
   | { kind: 'thinking'; text: string; preview?: true }
   // `turnIndex` is the rewind anchor (sessions.rewind) — absent on live-tail rows (not editable
@@ -48,8 +53,8 @@ export type ChatRow =
   // user bubble: the stream renders it as a one-line hint, it offers no copy/edit/rewind (there is
   // no human message to rewind to) and it raises no nav-rail mark.
   // `unsent` marks a pending row whose run was stopped before the model read it; `pendingId` is what
-  // resending or editing it names.
-  | { kind: 'user'; text: string; attachments?: Attachment[]; turnIndex?: number; ts?: string; edited?: { originalText: string; originalTs: string }; pending?: boolean; unsent?: boolean; pendingId?: string; systemOrigin?: SystemTurnOrigin; debug?: { agentMessage: string } }
+  // resending or editing it names. `debug.promptRef` names its DEBUG prompt, fetched when opened.
+  | { kind: 'user'; text: string; attachments?: Attachment[]; turnIndex?: number; ts?: string; edited?: { originalText: string; originalTs: string }; pending?: boolean; unsent?: boolean; pendingId?: string; systemOrigin?: SystemTurnOrigin; debug?: { promptRef: string } }
   // `count` is the number of calls. A run of consecutive calls splits wherever it switches between
   // calls whose result carried images and the rest — see `flushTools`.
   | { kind: 'tools'; count: number; calls: ToolCallEntry[] }
@@ -85,6 +90,15 @@ export type ChatRow =
   | BoardActionRow
   // A wait_create call: the waitpoint the turn ends on. See wait-rows.
   | WaitpointRow;
+
+/** A row's React identity in a rendered list. Rows with an identity of their own keep it; the rest
+ *  go by `key`, and only a row built without one falls back to its position. */
+export function chatRowKey(row: ChatRow, index: number): string {
+  if (row.kind === 'interaction' && row.detail) return `int-${row.detail.id}`;
+  if (row.kind === 'subagent') return `sub-${row.id}`;
+  if (row.kind === 'team-updates') return `team-${row.id}`;
+  return row.key ?? `i${index}`;
+}
 
 /**
  * What an edit at `rowIndex` (a user row) would discard: the count of assistant replies and tool

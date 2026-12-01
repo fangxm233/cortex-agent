@@ -3,7 +3,8 @@ import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 // A long session is opened at its latest message, so mounting the whole transcript up front pays
 // for hundreds of rows nobody is looking at — and every live update re-renders all of them. The
 // window mounts only the tail and grows toward the top as the reader scrolls there. Rows keep their
-// GLOBAL index (keys, nav anchors, edit targets), so growing the window never remounts a row.
+// index into the loaded rows (nav anchors, edit targets) and their key, so growing the window never
+// remounts a row — nor does an older page loading above it.
 
 /** Rows mounted when a session opens — several screens even when every row is a one-line tool row. */
 export const WINDOW_TAIL_ROWS = 40;
@@ -27,6 +28,18 @@ interface ScrollAnchor {
   scrollTop: number;
   scrollHeight: number;
 }
+
+/** Where the window starts, and the keys of the rows it started with — what it follows when older
+ *  rows land above them. */
+interface Pin {
+  stream?: string;
+  start: number;
+  firstKeys: string[];
+}
+
+/** Rows whose keys the window follows: one row that vanishes (a card that merged with older
+ *  updates) still leaves the next to follow. */
+const FOLLOWED_ROWS = 3;
 
 export interface TranscriptWindow {
   /** Index of the first mounted row. */
@@ -52,33 +65,69 @@ function nearTop(el: HTMLElement | null, start: number): boolean {
   return !!el && start > 0 && el.scrollTop < WINDOW_LOAD_MARGIN_PX;
 }
 
+/** Everything is mounted and the reader is at the top — or the rows do not even fill the box. */
+function atTop(el: HTMLElement | null): boolean {
+  return !!el && (el.scrollTop < WINDOW_LOAD_MARGIN_PX || (el.clientHeight > 0 && el.scrollHeight <= el.clientHeight));
+}
+
+function keysFrom(keyAt: ((index: number) => string) | undefined, start: number, total: number): string[] {
+  if (!keyAt) return [];
+  const keys: string[] = [];
+  for (let i = start; i < Math.min(total, start + FOLLOWED_ROWS); i++) keys.push(keyAt(i));
+  return keys;
+}
+
+/** The pinned start, moved down by however many rows landed above it. Rows only ever land above,
+ *  so a followed row is looked for at or after where it was. */
+function followedStart(pin: Pin, keyAt: ((index: number) => string) | undefined, total: number): number {
+  if (!keyAt || pin.firstKeys.length === 0) return pin.start;
+  if (pin.start < total && keyAt(pin.start) === pin.firstKeys[0]) return pin.start;
+  for (let i = pin.start; i < total; i++) {
+    const offset = pin.firstKeys.indexOf(keyAt(i));
+    if (offset >= 0) return Math.max(0, i - offset);
+  }
+  return pin.start;
+}
+
 /**
  * `settled` is false while the transcript is still loading: until then the window follows the tail
  * of whatever rows exist (a live row can land before the history does), and only once the history
  * is in does the start stop moving, so rows appended while the reader is scrolled up never shift
  * what they are looking at.
+ *
+ * With `keyAt` the window follows its first rows by identity, so a page of older history put in
+ * front of them leaves the mounted rows as they are. `onLoadOlder` is asked for that page once the
+ * window holds every loaded row and the reader is at the top (`hasMore`).
  */
-export function useTranscriptWindow({ total, streamKey, settled, scrollRef }: {
+export function useTranscriptWindow({ total, streamKey, settled, scrollRef, keyAt, hasMore = false, onLoadOlder }: {
   total: number;
   streamKey?: string;
   settled: boolean;
   scrollRef: RefObject<HTMLElement>;
+  keyAt?: (index: number) => string;
+  hasMore?: boolean;
+  onLoadOlder?: () => void;
 }): TranscriptWindow {
-  const [pin, setPin] = useState<{ key?: string; start: number } | null>(null);
-  const pinned = pin && pin.key === streamKey ? pin.start : null;
+  const [pin, setPin] = useState<Pin | null>(null);
+  const current = pin && pin.stream === streamKey ? pin : null;
+  const pinned = current ? followedStart(current, keyAt, total) : null;
   const start = windowStart(total, pinned);
   const anchorRef = useRef<ScrollAnchor | null>(null);
   const afterRef = useRef<(() => void) | null>(null);
 
+  const pinAt = (next: number): Pin => ({ stream: streamKey, start: next, firstKeys: keysFrom(keyAt, next, total) });
   const moveTo = (next: number): void => {
     const el = scrollRef.current;
     if (el) anchorRef.current = { scrollTop: el.scrollTop, scrollHeight: el.scrollHeight };
-    setPin({ key: streamKey, start: next });
+    setPin(pinAt(next));
   };
   const growUp = (): void => moveTo(Math.max(0, start - WINDOW_STEP_ROWS));
+  const loadOlder = (): void => {
+    if (settled && hasMore && start === 0 && atTop(scrollRef.current)) onLoadOlder?.();
+  };
 
   useLayoutEffect(() => {
-    if (settled && total > 0 && pinned === null) setPin({ key: streamKey, start });
+    if (settled && total > 0 && pinned === null) setPin(pinAt(start));
   }, [settled, total, pinned, streamKey, start]);
 
   useLayoutEffect(() => {
@@ -90,8 +139,19 @@ export function useTranscriptWindow({ total, streamKey, settled, scrollRef }: {
     if (underfilled(scrollRef.current, start)) growUp();
   }, [start]);
 
+  // Older rows landed above the window: it now starts further down, and a reader at the top keeps
+  // going. After the effect above, which would otherwise take the anchor set here for its own.
+  useLayoutEffect(() => {
+    if (!current || pinned === null || pinned === current.start) return;
+    if (nearTop(scrollRef.current, pinned)) moveTo(Math.max(0, pinned - WINDOW_STEP_ROWS));
+    else setPin(pinAt(pinned));
+  }, [current, pinned]);
+
+  useLayoutEffect(loadOlder, [settled, hasMore, start, total]);
+
   const onScroll = (): void => {
     if (nearTop(scrollRef.current, start)) growUp();
+    else loadOlder();
   };
   const reveal = (row: number, then?: () => void): void => {
     if (row >= start) return then?.();

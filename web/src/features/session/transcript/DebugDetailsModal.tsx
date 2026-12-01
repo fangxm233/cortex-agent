@@ -1,9 +1,10 @@
 import type { MouseEvent } from 'react';
 import { Modal } from '@/design/Modal';
 import { useVocab } from '@/i18n';
+import { usePromptDebug } from './usePromptDebug';
 
 export type DebugDetail =
-  | { kind: 'user'; agentMessage: string }
+  | { kind: 'user'; promptRef: string; agentMessage?: string }
   | {
       kind: 'tool';
       toolName: string;
@@ -50,7 +51,8 @@ function DebugBlock({ label, status, count, children }: {
 function DebugDetailsContent({ detail }: { detail: DebugDetail }): JSX.Element {
   const L = useVocab();
   if (detail.kind === 'user') {
-    return <DebugBlock label={L.wbDebugAgentMessage} count={characterCount(detail.agentMessage)}>{detail.agentMessage}</DebugBlock>;
+    const message = detail.agentMessage;
+    return <DebugBlock label={L.wbDebugAgentMessage} count={message === undefined ? undefined : characterCount(message)}>{message ?? L.wbDebugPending}</DebugBlock>;
   }
   const input = detail.toolInput === undefined ? L.wbDebugPending : formatDebugValue(detail.toolInput);
   const resultStatus = detail.toolResult
@@ -109,4 +111,15 @@ export function DebugDetailsModal({ detail, onClose }: { detail: DebugDetail | n
       {detail ? <DebugDetailsContent detail={detail} /> : null}
     </Modal>
   );
+}
+
+/** A user row's DEBUG prompt, fetched when it is opened. Mounted only on rows that carry a ref. */
+export function PromptDebugModal({ sessionId, promptRef, open, onClose }: {
+  sessionId: string | undefined;
+  promptRef: string;
+  open: boolean;
+  onClose: () => void;
+}): JSX.Element {
+  const agentMessage = usePromptDebug(sessionId, promptRef, open);
+  return <DebugDetailsModal detail={open ? { kind: 'user', promptRef, agentMessage } : null} onClose={onClose} />;
 }

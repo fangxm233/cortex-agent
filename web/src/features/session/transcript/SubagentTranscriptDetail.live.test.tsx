@@ -4,6 +4,7 @@ import { BackgroundSubagentFixture, BackgroundSubagentHarness, childMessage, DET
 import { SubagentBlock } from './SubagentBlock';
 import { SubagentTranscriptDetail, activeSubagentTranscriptIds } from './SubagentTranscriptDetail';
 import { ToolCallsRow } from './ToolCallsRow';
+import { TRANSCRIPT_TAIL_ROWS } from './useTranscriptQuery';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -222,7 +223,7 @@ function expectTranscriptRecovered(delta: boolean) {
   expectIdle();
   expect(fixture.transcriptReads()).toBe(2);
   expect(fixture.transcriptInputs[1]).toEqual({
-    sessionId: SESSION_ID, compactSubagents: true, ...(delta ? { since: 'fixture:1' } : {}),
+    sessionId: SESSION_ID, compactSubagents: true, tailRows: TRANSCRIPT_TAIL_ROWS, ...(delta ? { since: 'fixture:1' } : {}),
   });
 }
 

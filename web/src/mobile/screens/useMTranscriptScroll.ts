@@ -1,5 +1,6 @@
 import { useRef } from 'react';
 import { useTranscriptWindow } from '@/features/session/transcript/useTranscriptWindow';
+import { chatRowKey } from '@/features/session/transcript/transcript-vm';
 import { useStickToBottom } from '@/features/session/transcript/useStickToBottom';
 import { useUnseenJump } from '@/features/session/transcript/useUnseenJump';
 import type { MChatViewProps } from './MChatView.types';
@@ -15,7 +16,10 @@ const TAP_FREEZE_MS = 800;
 export function useMTranscriptScroll(props: MChatViewProps, coverBottom: number) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  const win = useTranscriptWindow({ total: props.rows.length, streamKey: props.sessionId, settled: !props.loading, scrollRef });
+  const win = useTranscriptWindow({
+    total: props.rows.length, streamKey: props.sessionId, settled: !props.loading, scrollRef,
+    hasMore: props.hasMore, onLoadOlder: props.onLoadOlder, keyAt: (i) => chatRowKey(props.rows[i], i),
+  });
   const stick = useStickToBottom(scrollRef, contentRef, {
     streamKey: props.sessionId, changes: [props.rows, props.systemLines], freezeMs: TAP_FREEZE_MS,
   });

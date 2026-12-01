@@ -205,8 +205,8 @@ describe('buildTranscriptRows', () => {
       [],
     );
     expect(rows[0].kind).toBe('divider');
-    expect(rows[1]).toEqual({ kind: 'user', text: 'hi there', turnIndex: 0, ts: T });
-    expect(rows[2]).toEqual({ kind: 'assistant', text: 'hello back', streaming: false, ts: T });
+    expect(rows[1]).toEqual({ kind: 'user', text: 'hi there', turnIndex: 0, ts: T, key: '0' });
+    expect(rows[2]).toEqual({ kind: 'assistant', text: 'hello back', streaming: false, ts: T, key: '1' });
   });
 
   it('maps fetched and live assistant notices to notice rows', () => {
@@ -234,9 +234,9 @@ describe('buildTranscriptRows', () => {
       }],
     );
 
-    expect(fetched[1]).toEqual({ kind: 'notice', level: 'info', text: 'Context auto-compacted.' });
+    expect(fetched[1]).toEqual({ kind: 'notice', level: 'info', text: 'Context auto-compacted.', key: '0' });
     expect(live[1]).toEqual({
-      kind: 'notice', level: 'warning', text: 'Heads up', authAction,
+      kind: 'notice', level: 'warning', text: 'Heads up', authAction, key: '0',
     });
     expect(fetched.some((row) => row.kind === 'assistant')).toBe(false);
   });
@@ -261,8 +261,8 @@ describe('buildTranscriptRows', () => {
       [{ sessionId: 's1', role: 'assistant', text: 'Rate limited', noticeLevel: 'warning', noticeAction, ts: T }],
     );
 
-    expect(fetched[1]).toEqual({ kind: 'notice', level: 'warning', text: 'Rate limited', noticeAction });
-    expect(live[1]).toEqual({ kind: 'notice', level: 'warning', text: 'Rate limited', noticeAction });
+    expect(fetched[1]).toEqual({ kind: 'notice', level: 'warning', text: 'Rate limited', noticeAction, key: '0' });
+    expect(live[1]).toEqual({ kind: 'notice', level: 'warning', text: 'Rate limited', noticeAction, key: '0' });
   });
 
   it('consecutive tool messages collapse into one tools row with each call', () => {
@@ -283,6 +283,7 @@ describe('buildTranscriptRows', () => {
     const tools = rows.find((r) => r.kind === 'tools');
     expect(tools).toEqual({
       kind: 'tools',
+      key: '1',
       count: 2,
       calls: [
         { kind: 'read', input: 'a.md' },
@@ -305,10 +306,10 @@ describe('buildTranscriptRows', () => {
         user, tool('Bash', 'ls'), tool('Read', '/a.png', [img('a-0.png')]), tool('Grep', 'x'), tool('Read', '/b.png', [img('b-0.png'), img('b-1.png')]),
       ] }]), []));
       expect(alternating).toEqual([
-        { kind: 'tools', count: 1, calls: [{ kind: 'Bash', input: 'ls' }] },
-        { kind: 'tools', count: 1, calls: [{ kind: 'Read', input: '/a.png', images: [{ name: 'a.png', path: 'workspace/tool-images/s1/a-0.png' }] }] },
-        { kind: 'tools', count: 1, calls: [{ kind: 'Grep', input: 'x' }] },
-        { kind: 'tools', count: 1, calls: [{ kind: 'Read', input: '/b.png', images: [
+        { kind: 'tools', key: '1', count: 1, calls: [{ kind: 'Bash', input: 'ls' }] },
+        { kind: 'tools', key: '2', count: 1, calls: [{ kind: 'Read', input: '/a.png', images: [{ name: 'a.png', path: 'workspace/tool-images/s1/a-0.png' }] }] },
+        { kind: 'tools', key: '3', count: 1, calls: [{ kind: 'Grep', input: 'x' }] },
+        { kind: 'tools', key: '4', count: 1, calls: [{ kind: 'Read', input: '/b.png', images: [
           { name: 'b.png', path: 'workspace/tool-images/s1/b-0.png' },
           { name: 'b.png', path: 'workspace/tool-images/s1/b-1.png' },
         ] }] },
@@ -366,18 +367,19 @@ describe('buildTranscriptRows', () => {
     });
   });
 
-  it('preserves DEBUG agent messages and complete per-tool input/results on their rows', () => {
+  it('preserves DEBUG prompt refs and complete per-tool input/results on their rows', () => {
     const rows = buildTranscriptRows(
       tx([{ turnIndex: 0, messages: [
-        { type: 'user', text: 'visible', toolName: null, toolInput: null, ts: T, elapsedMs: null, debug: { agentMessage: 'context\nvisible' } } as any,
+        { type: 'user', text: 'visible', toolName: null, toolInput: null, ts: T, elapsedMs: null, debug: { promptRef: 'prompt:0' } } as any,
         { type: 'tool', text: null, toolName: 'Bash', toolInput: 'echo …', ts: T, elapsedMs: 0, debug: { toolInput: { command: 'echo full', timeout: 120000 }, toolResult: { content: 'line 1\nline 2', isError: false }, overCharacterThreshold: true } } as any,
       ] }]),
       [],
     );
 
-    expect(rows[1]).toMatchObject({ kind: 'user', debug: { agentMessage: 'context\nvisible' } });
+    expect(rows[1]).toMatchObject({ kind: 'user', debug: { promptRef: 'prompt:0' } });
     expect(rows[2]).toEqual({
       kind: 'tools',
+      key: '1',
       count: 1,
       calls: [{
         kind: 'Bash',
@@ -828,7 +830,7 @@ describe('buildTranscriptRows — the live streaming row', () => {
   it('appends the accumulating text as a streaming assistant row', () => {
     const rows = buildTranscriptRows(oneTurn, [], { streamingText: 'Tea begins as a' });
     const last = rows[rows.length - 1];
-    expect(last).toEqual({ kind: 'assistant', text: 'Tea begins as a', streaming: true, preview: true });
+    expect(last).toEqual({ kind: 'assistant', text: 'Tea begins as a', streaming: true, preview: true, key: '1' });
   });
 
   it('adds no row when nothing is streaming', () => {
@@ -849,7 +851,7 @@ describe('buildTranscriptRows — the live streaming row', () => {
     const rows = buildTranscriptRows(oneTurn, tail, { streamingText: null });
     const assistants = rows.filter((r) => r.kind === 'assistant');
     expect(assistants).toHaveLength(1);
-    expect(assistants[0]).toEqual({ kind: 'assistant', text: 'Tea begins as a leaf.', streaming: false, ts: T });
+    expect(assistants[0]).toEqual({ kind: 'assistant', text: 'Tea begins as a leaf.', streaming: false, ts: T, key: '1' });
   });
 
   it('the streaming row sits last, after any tool calls of the same turn', () => {
@@ -858,7 +860,7 @@ describe('buildTranscriptRows — the live streaming row', () => {
     ];
     const rows = buildTranscriptRows(oneTurn, tail, { streamingText: 'now answering' });
     expect(rows[rows.length - 2].kind).toBe('tools');
-    expect(rows[rows.length - 1]).toEqual({ kind: 'assistant', text: 'now answering', streaming: true, preview: true });
+    expect(rows[rows.length - 1]).toEqual({ kind: 'assistant', text: 'now answering', streaming: true, preview: true, key: '2' });
   });
 });
 
@@ -1016,8 +1018,8 @@ describe('buildTranscriptRows — pending user rows are pinned to the bottom', (
       streamingText: 'A bicycle is',
       pendingUser: [{ ts: 'T-write', text: 'stop and say TEXT-INTERRUPTED' }],
     });
-    expect(rows[rows.length - 2]).toEqual({ kind: 'assistant', text: 'A bicycle is', streaming: true, preview: true });
-    expect(rows[rows.length - 1]).toEqual({ kind: 'user', text: 'stop and say TEXT-INTERRUPTED', pending: true, attachments: undefined, ts: 'T-write' });
+    expect(rows[rows.length - 2]).toEqual({ kind: 'assistant', text: 'A bicycle is', streaming: true, preview: true, key: '1' });
+    expect(rows[rows.length - 1]).toEqual({ kind: 'user', text: 'stop and say TEXT-INTERRUPTED', pending: true, attachments: undefined, ts: 'T-write', key: '2' });
   });
 
   it('keeps two pending messages in send order among themselves', () => {
@@ -1062,8 +1064,8 @@ describe('buildTranscriptRows — pending user rows are pinned to the bottom', (
     ];
     const rows = buildTranscriptRows(oneTurn, tail, { pendingUser: [] });
     expect(rows.slice(-2)).toEqual([
-      { kind: 'user', text: 'stop', attachments: undefined, ts: '2026-07-07T07:42:06.000Z' },
-      { kind: 'assistant', text: 'TEXT-INTERRUPTED', streaming: false, attachments: undefined, ts: '2026-07-07T07:42:07.000Z' },
+      { kind: 'user', text: 'stop', attachments: undefined, ts: '2026-07-07T07:42:06.000Z', key: '1' },
+      { kind: 'assistant', text: 'TEXT-INTERRUPTED', streaming: false, attachments: undefined, ts: '2026-07-07T07:42:07.000Z', key: '2' },
     ]);
   });
 });
@@ -1140,7 +1142,7 @@ describe('buildTranscriptRows stripScheduledPrefix', () => {
 
   it('strips the [Scheduled Task] prefix off the first user row but keeps it a user bubble', () => {
     const rows = buildTranscriptRows(schedTx(), [], { stripScheduledPrefix: true });
-    expect(rows[1]).toEqual({ kind: 'user', text: 'Scan arXiv for new papers', turnIndex: 0, ts: T });
+    expect(rows[1]).toEqual({ kind: 'user', text: 'Scan arXiv for new papers', turnIndex: 0, ts: T, key: '0' });
     expect(rows.filter((r) => r.kind === 'user').map((r) => (r as any).text))
       .toEqual(['Scan arXiv for new papers', 'follow up please']);
   });
@@ -1156,7 +1158,7 @@ describe('buildTranscriptRows stripScheduledPrefix', () => {
       [],
       { stripScheduledPrefix: true },
     );
-    expect(rows[1]).toEqual({ kind: 'user', text: 'Scan arXiv', systemOrigin: 'scheduled', turnIndex: 0, ts: T });
+    expect(rows[1]).toEqual({ kind: 'user', text: 'Scan arXiv', systemOrigin: 'scheduled', turnIndex: 0, ts: T, key: '0' });
   });
 
   it('leaves a first user row without the prefix untouched', () => {
@@ -1165,7 +1167,7 @@ describe('buildTranscriptRows stripScheduledPrefix', () => {
       [],
       { stripScheduledPrefix: true },
     );
-    expect(rows[1]).toEqual({ kind: 'user', text: 'plain start', turnIndex: 0, ts: T });
+    expect(rows[1]).toEqual({ kind: 'user', text: 'plain start', turnIndex: 0, ts: T, key: '0' });
   });
 
   it('never strips the prefix off a later user row (only the opening prompt is the fire payload)', () => {

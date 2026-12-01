@@ -32,6 +32,7 @@ export function makeUiDeps(overrides: UiDepsOverrides = {}): UiServiceDeps {
       getCompactHistoryAt: async () => ({ value: null, cursor: '' }),
       getSubagentHistory: async (sessionId, subagentId) => ({ sessionId, subagentId, events: [] }),
       getToolDebugDetails: async () => null,
+      getPromptDebugDetails: async () => null,
       getFirstUserText: async () => null,
       appendDecisionAction: async () => {},
     },

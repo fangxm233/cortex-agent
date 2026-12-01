@@ -1,4 +1,4 @@
-import type { ChatRow } from './chat-row';
+import { chatRowKey, type ChatRow } from './chat-row';
 import { systemOriginDisplay } from './system-origin';
 
 // How the chat rows of a transcript are laid out on screen: each turn as its work, its answer and
@@ -296,7 +296,7 @@ function emitSlots(rows: ChatRow[], slots: Slot[], seg: { from: number; to: numb
       continue;
     }
     out.push({
-      kind: 'work', key: `work-${s.indexes[0]}`, indexes: s.indexes, live: liveTail, segment,
+      kind: 'work', key: `work-${chatRowKey(rows[s.indexes[0]], s.indexes[0])}`, indexes: s.indexes, live: liveTail, segment,
       stats: workStats(rows, s.indexes, from, to),
     });
   }
