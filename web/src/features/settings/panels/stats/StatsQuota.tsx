@@ -39,7 +39,7 @@ function PeriodTable({ span, rows }: { span: StatsQuotaSpan; rows: QuotaRowView[
                     <tr className="stats-row" data-stats-quota-row={row.id} aria-expanded={expanded} tabIndex={0}
                       onClick={() => toggle(row.id)}
                       onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggle(row.id); } }}>
-                      <td><div className="stats-name"><Chevron /><span style={{ fontWeight: 400 }}>{row.label}</span></div></td>
+                      <td className="stats-period-cell"><div className="stats-name"><Chevron /><span>{row.label}</span></div></td>
                       <td>
                         <span className="stats-pct">{row.percentText}</span>
                         <span className="stats-meter" aria-hidden="true">

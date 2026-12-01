@@ -19,8 +19,8 @@
   min-height: 28px;
   margin: 0 0 8px;
 }
-.stats-heading-title { font-size: 14px; font-weight: 600; color: var(--proto-ink); }
-.stats-heading-meta { font-size: 12px; color: var(--proto-muted-2); font-variant-numeric: tabular-nums; }
+.stats-heading-title { flex: none; font-size: 14px; font-weight: 600; color: var(--proto-ink); white-space: nowrap; }
+.stats-heading-meta { min-width: 0; font-size: 12px; color: var(--proto-muted-2); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stats-heading-right { margin-left: auto; display: flex; align-items: center; gap: 8px; min-width: 0; }
 
 .stats-state { font-size: 12.5px; color: var(--proto-muted-2); padding: 6px 0; }
@@ -198,6 +198,13 @@
 .stats-pct { font-weight: 600; }
 .stats-meter { display: inline-block; vertical-align: middle; width: 64px; height: 4px; margin-left: 8px; border-radius: 2px; background: var(--proto-line); overflow: hidden; }
 .stats-meter > i { display: block; height: 100%; border-radius: 2px; }
+/* The period takes what the percent and meter leave; a long range wraps rather than pushing the
+   meter out of the card. */
+.stats-table .stats-period-cell { width: 100%; white-space: normal; }
+.stats-period-cell .stats-name > span { font-weight: 400; white-space: normal; text-wrap: balance; }
+.stats-two[data-variant='mobile'] .stats-table :is(th, td) { padding-left: 6px; padding-right: 12px; }
+.stats-two[data-variant='mobile'] .stats-table :is(th, td):first-child { padding-left: 12px; padding-right: 4px; }
+.stats-two[data-variant='mobile'] .stats-meter { width: 44px; margin-left: 6px; }
 
 /* ── Tool ranking ──────────────────────────────────────────────────────── */
 .stats-tools { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(190px, 1fr); gap: 20px; }
