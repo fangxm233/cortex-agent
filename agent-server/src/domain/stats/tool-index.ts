@@ -13,7 +13,8 @@ import { HOUR_MS, RETENTION_MS } from './window.js';
 
 const log = createLogger('stats-tool-index');
 
-const INDEX_VERSION = 1;
+/** Bumped when call classification changes, so a stored index is rebuilt from history. */
+const INDEX_VERSION = 2;
 const CHUNK_BYTES = 1 << 20;
 const REFRESH_INTERVAL_MS = 60_000;
 const NEWLINE = 0x0a;

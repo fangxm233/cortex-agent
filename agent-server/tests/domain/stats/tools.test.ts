@@ -17,11 +17,13 @@ function toolLine(toolName: string, at: number, fullInput: unknown = {}): string
 }
 
 describe('classifyTool', () => {
-  it('counts skills by name, MCP calls by server, and merges built-in spellings', () => {
+  it('counts skills by name, MCP calls by server, Cortex tools as built-ins, and merges built-in spellings', () => {
     expect(classifyTool('Skill', { skill: 'cortex-coder:develop' })).toEqual({ kind: 'skill', name: 'cortex-coder:develop' });
     expect(classifyTool('Skill', undefined, '{"skill":"dataviz"}')).toEqual({ kind: 'skill', name: 'dataviz' });
     expect(classifyTool('Skill', undefined, '{"skill":"trunc')).toEqual({ kind: 'skill', name: 'unknown' });
-    expect(classifyTool('mcp__cortex-core__remote_bash')).toEqual({ kind: 'mcp', name: 'cortex-core' });
+    expect(classifyTool('mcp__cortex-core__remote_bash')).toEqual({ kind: 'tool', name: 'Remote_bash' });
+    expect(classifyTool('remote_bash')).toEqual({ kind: 'tool', name: 'Remote_bash' });
+    expect(classifyTool('mcp__playwright__browser_navigate')).toEqual({ kind: 'mcp', name: 'playwright' });
     expect(classifyTool('mcp__odd')).toEqual({ kind: 'mcp', name: 'mcp__odd' });
     expect(classifyTool('bash')).toEqual({ kind: 'tool', name: 'Bash' });
     expect(classifyTool('Bash')).toEqual({ kind: 'tool', name: 'Bash' });

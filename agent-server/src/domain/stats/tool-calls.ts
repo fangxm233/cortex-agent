@@ -1,5 +1,6 @@
 // What one conversation-history tool line counts as on the Stats page: a tool, a skill or an MCP
 // server, at the UTC hour it was called.
+import { BUNDLED_MCP_SERVER_NAME } from '@core/mcp-bundles.js';
 import type { StatsToolKind } from './types.js';
 import { HOUR_MS } from './window.js';
 
@@ -14,6 +15,8 @@ export interface ToolLineCall extends ToolCall {
 }
 
 const MCP_PREFIX = 'mcp__';
+/** Claude reaches Cortex's own tools through the bundled server; PI registers them by bare name. */
+const BUNDLED_PREFIX = `${MCP_PREFIX}${BUNDLED_MCP_SERVER_NAME}__`;
 /** Every tool line starts with this; anything else in the file is skipped without parsing. */
 export const TOOL_LINE_PREFIX = '{"type":"tool"';
 
@@ -34,9 +37,13 @@ function toolName(name: string): string {
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
-/** `Skill` counts the skill it loads; `mcp__<server>__<tool>` counts the server. */
+/** `Skill` counts the skill it loads; `mcp__<server>__<tool>` counts the server, except Cortex's
+ *  bundled server, whose tools count as built-in tools on both backends. */
 export function classifyTool(name: string, fullInput?: unknown, toolInput?: unknown): ToolCall {
   if (name === 'Skill') return { kind: 'skill', name: skillName(fullInput, toolInput) };
+  if (name.startsWith(BUNDLED_PREFIX) && name.length > BUNDLED_PREFIX.length) {
+    return { kind: 'tool', name: toolName(name.slice(BUNDLED_PREFIX.length)) };
+  }
   if (name.startsWith(MCP_PREFIX)) {
     const parts = name.split('__');
     return { kind: 'mcp', name: parts.length > 2 && parts[1] ? parts[1] : name };
