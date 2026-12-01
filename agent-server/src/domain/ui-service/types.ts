@@ -640,6 +640,15 @@ export interface SessionTranscript {
   /** Present INSTEAD of a populated `turns` when the response answers a `since` cursor. A client
    *  that does not understand it must not send `since`. */
   delta?: TranscriptDelta;
+  /** Present when the request asked for a page (`tailRows` / `beforeRow`) and was not answered
+   *  with a delta: `turns` then hold only the rows from `startRow`, an absolute row index. */
+  page?: TranscriptPage;
+}
+
+export interface TranscriptPage {
+  startRow: number;
+  /** Rows before `startRow` exist. */
+  hasMore: boolean;
 }
 
 export interface SessionSubagentTranscript {

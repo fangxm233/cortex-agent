@@ -17,7 +17,7 @@ export {
   type TurnClock,
 } from './turn-clock';
 export {
-  assistantTurnCopyTargets, assistantTurnTargets, liveToolsIndex, regenNoteIndexes, rewindStats, type ChatRow, type DebugToolDetail,
+  assistantTurnCopyTargets, assistantTurnTargets, chatRowKey, liveToolsIndex, regenNoteIndexes, rewindStats, type ChatRow, type DebugToolDetail,
   type ToolCallEntry, type TurnTarget,
 } from './chat-row';
 export {

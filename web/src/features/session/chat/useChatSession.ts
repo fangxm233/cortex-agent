@@ -13,7 +13,7 @@ import { useSessionWaitpoints, type SessionWaitpoints } from '@/features/session
 import { useMarkSessionRead } from '@/features/session/live/useMarkSessionRead';
 import { useSessionCompact } from '@/features/session/live/useSessionCompact';
 import { useInteractionActions, type InteractionActions } from '@/features/session/interaction/useInteractionActions';
-import { useTranscriptQuery } from '@/features/session/transcript/useTranscriptQuery';
+import { useOlderTranscript, useTranscriptQuery } from '@/features/session/transcript/useTranscriptQuery';
 import type { CacheHeatState } from '@/features/session/composer/cache-heat';
 import { useCacheHeat } from '@/features/session/composer/useCacheHeat';
 import {
@@ -45,6 +45,9 @@ export interface ChatSession extends Omit<SessionLiveState, 'getMessageSnapshot'
   transcriptFetched: boolean;
   transcriptError: boolean;
   retryTranscript: () => void;
+  /** Older turns than the loaded ones exist; `loadOlderTranscript` puts the previous page in front. */
+  transcriptHasMore: boolean;
+  loadOlderTranscript: () => void;
   /** Server-pending plus still-unconfirmed local sends — what the stream renders. */
   pendingUser: PendingUserMessage[];
   optimistic: OptimisticUserMessages;
@@ -112,6 +115,7 @@ function useSessionRewind(sessionId: string): SessionRewind {
  */
 export function useChatSession(sessionId: string, active: SessionInfo | null, options: ChatSessionOptions): ChatSession {
   const transcriptQuery = useTranscriptQuery(sessionId);
+  const older = useOlderTranscript(sessionId, transcriptQuery.data);
   // `deltas: true` — an open chat shows the reply token by token. The transcript is passed back in
   // only so a pending row self-heals if its delivered event is lost.
   const { getMessageSnapshot, pendingUser, ...live } = useSessionMessageLiveSync(sessionId, active?.running, active?.backgroundRunning, {
@@ -149,6 +153,8 @@ export function useChatSession(sessionId: string, active: SessionInfo | null, op
     transcriptFetched: transcriptQuery.isFetchedAfterMount || transcriptQuery.isError,
     transcriptError: transcriptQuery.isError && !transcriptQuery.data,
     retryTranscript: () => { void transcriptQuery.refetch(); },
+    transcriptHasMore: older.hasMore,
+    loadOlderTranscript: older.loadOlder,
     pendingUser: optimistic.pendingUser,
     optimistic,
     compactAction: active?.contextCompactionSupported ? compact : undefined,

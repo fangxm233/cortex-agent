@@ -4,12 +4,13 @@ import { mobileHeaderBack } from '@/mobile/mobile-navigation';
 // sessions.transcript (the plan snapshot is persisted on the entity — no separate fetch).
 // Approve resolves in place (the page re-renders sealed via the transcript refetch); 驳回并反馈
 // routes back to the chat with router state so the composer arms 5a reject mode there.
+import { useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useVocab } from '@/i18n';
 import { findInteraction, planCardModel } from '@/features/session/interaction/interaction-vm';
 import { useInteractionActions } from '@/features/session/interaction/useInteractionActions';
 import { useSessionMessageLiveSync } from '@/features/session/live/useSessionMessageLiveSync';
-import { useTranscriptQuery } from '@/features/session/transcript/useTranscriptQuery';
+import { useOlderTranscript, useTranscriptQuery } from '@/features/session/transcript/useTranscriptQuery';
 import { MC } from '@/mobile/ui/kit';
 import { MPlanReadView } from './MPlanReadView';
 
@@ -30,13 +31,19 @@ export function MPlanReadScreen(): JSX.Element {
   const actions = useInteractionActions(sessionId);
 
   const hit = findInteraction(transcriptQuery.data, requestId);
+  // Only the latest turns load first; a plan further back is in an older page.
+  const older = useOlderTranscript(sessionId, transcriptQuery.data);
+  const searching = !hit && older.hasMore;
+  useEffect(() => {
+    if (searching) older.loadOlder();
+  }, [searching, transcriptQuery.data, older.loadOlder]);
   const onBack = (): void => mobileHeaderBack(navigate, `/m/session/${sessionId}`);
 
   if (!hit) {
     return (
       <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10 }}>
         <div style={{ fontSize: 13, color: MC.muted }}>
-          {transcriptQuery.isPending ? '…' : L.ixPlanNotFound}
+          {transcriptQuery.isPending || searching ? '…' : L.ixPlanNotFound}
         </div>
         <button type="button" onClick={onBack} style={{ border: '1px solid var(--proto-line-3)', background: 'var(--material-control-bg)', borderRadius: 'var(--r-control)', minHeight: 44, padding: '0 16px', fontFamily: 'var(--font-ui)', fontSize: 14, fontWeight: 600, color: MC.ink, cursor: 'pointer' }}>
           {L.ixBackToChat}

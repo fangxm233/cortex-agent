@@ -265,6 +265,8 @@ export function MChatScreen(): JSX.Element {
       backgroundRunning={chat.backgroundRunning}
       loading={!!sessionId && chat.transcriptPending}
       fetched={chat.transcriptFetched}
+      hasMore={chat.transcriptHasMore}
+      onLoadOlder={chat.loadOlderTranscript}
       readMark={!isDraft && active ? { lastReadAt: active.lastReadAt, origin: active.origin } : undefined}
       transcriptError={chat.transcriptError}
       onRetryTranscript={chat.retryTranscript}

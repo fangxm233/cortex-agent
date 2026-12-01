@@ -85,6 +85,9 @@ export interface MChatViewProps {
   loading?: boolean;
   /** The transcript has been fetched since the session was opened (a cached one shows first). */
   fetched?: boolean;
+  /** Older turns than the loaded rows exist; `onLoadOlder` puts the previous page above them. */
+  hasMore?: boolean;
+  onLoadOlder?: () => void;
   /** The reader's last view of the session, from the session list (see useUnseenJump). */
   readMark?: ReadMark;
   transcriptError?: boolean;

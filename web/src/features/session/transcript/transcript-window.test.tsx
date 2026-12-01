@@ -20,6 +20,13 @@ function mountedAnchors(tree: ReactTestRenderer | undefined): number[] {
     .map((n) => n.props['data-chat-anchor'] as number);
 }
 
+interface Paging { hasMore?: boolean; onLoadOlder?: () => void }
+
+/** Rows `from`..`to` of a longer transcript, keyed by their absolute row as the builder keys them. */
+function keyedRows(from: number, to: number): ChatRow[] {
+  return Array.from({ length: to - from }, (_, i) => ({ kind: 'user', text: `u${from + i}`, turnIndex: from + i, key: String(from + i) }));
+}
+
 // A scroll box whose content height is the mounted rows' — enough geometry for the window to keep
 // the reader's place when rows mount above them.
 function harness(clientHeight = 500) {
@@ -37,15 +44,15 @@ function harness(clientHeight = 500) {
   const textarea = { value: '', scrollHeight: 40, style: {}, focus: () => {}, setSelectionRange: () => {} };
   const onSubmit = vi.fn().mockResolvedValue(undefined);
   const edit = { running: false, busy: false, onSubmit };
-  const view = (key: string, rows: ChatRow[], loading = false) => (
+  const view = (key: string, rows: ChatRow[], loading = false, paging: Paging = {}) => (
     <LangProvider>
-      <MessageStream rows={rows} loading={loading} streamKey={key} edit={edit} />
+      <MessageStream rows={rows} loading={loading} streamKey={key} edit={edit} {...paging} />
     </LangProvider>
   );
-  const render = (key: string, rows: ChatRow[], loading = false) => {
+  const render = (key: string, rows: ChatRow[], loading = false, paging: Paging = {}) => {
     act(() => {
-      if (tree) tree.update(view(key, rows, loading));
-      else tree = create(view(key, rows, loading), { createNodeMock: (el) => (el.props.onScroll ? scroller : el.type === 'textarea' ? textarea : {}) });
+      if (tree) tree.update(view(key, rows, loading, paging));
+      else tree = create(view(key, rows, loading, paging), { createNodeMock: (el) => (el.props.onScroll ? scroller : el.type === 'textarea' ? textarea : {}) });
     });
   };
   const scrollTo = (top: number) => {
@@ -135,5 +142,62 @@ describe('MessageStream transcript window', () => {
     await act(async () => box.props.onSubmit('revised'));
     expect(h.onSubmit).toHaveBeenCalledWith(80, 'revised');
     expect(h.tree().root.findAllByType(EditBox)).toHaveLength(0);
+  });
+});
+
+describe('MessageStream older pages', () => {
+  const texts = (rows: ChatRow[], anchors: number[]): string[] =>
+    anchors.map((i) => (rows[i] as Extract<ChatRow, { kind: 'user' }>).text);
+
+  it('asks for the previous page once every loaded row is mounted and the reader is at the top', () => {
+    const h = harness();
+    const onLoadOlder = vi.fn();
+    const rows = keyedRows(100, 200);
+    h.render('a', rows, false, { hasMore: true, onLoadOlder });
+    h.scrollTo(0);
+    h.scrollTo(0);
+    expect(h.range()).toEqual([0, 99, 100]);
+    expect(onLoadOlder).not.toHaveBeenCalled();
+    h.scrollTo(0);
+    expect(onLoadOlder).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the mounted rows and the reader\'s place when the page lands above them', () => {
+    const h = harness();
+    const tail = keyedRows(100, 200);
+    h.render('a', tail, false, { hasMore: true, onLoadOlder: () => {} });
+    h.scrollTo(1000);
+    const before = texts(tail, h.anchors());
+    const all = keyedRows(0, 200);
+    h.render('a', all, false, { hasMore: false });
+    expect(texts(all, h.anchors())).toEqual(before);
+    expect(h.scroller.scrollTop).toBe(1000);
+  });
+
+  it('goes on mounting the new rows for a reader waiting at the top', () => {
+    const h = harness();
+    const tail = keyedRows(100, 200);
+    h.render('a', tail, false, { hasMore: true, onLoadOlder: () => {} });
+    h.scrollTo(0);
+    h.scrollTo(0);
+    h.scrollTo(0);
+    const all = keyedRows(0, 200);
+    h.render('a', all, false, { hasMore: false });
+    expect(texts(all, h.anchors())[0]).toBe('u60');
+    expect(texts(all, h.anchors()).at(-1)).toBe('u199');
+    expect(h.scroller.scrollTop).toBe(40 * ROW_H);
+  });
+
+  it('asks while the loaded rows do not fill the box, and never without more to load', () => {
+    const tall = harness(4500);
+    const onLoadOlder = vi.fn();
+    tall.render('a', keyedRows(190, 200), false, { hasMore: true, onLoadOlder });
+    expect(onLoadOlder).toHaveBeenCalledTimes(1);
+
+    const done = harness(4500);
+    const never = vi.fn();
+    done.render('a', keyedRows(0, 10), false, { hasMore: false, onLoadOlder: never });
+    done.scrollTo(0);
+    expect(never).not.toHaveBeenCalled();
   });
 });

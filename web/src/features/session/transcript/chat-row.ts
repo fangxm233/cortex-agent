@@ -36,7 +36,12 @@ export interface ToolCallEntry {
   debug?: DebugToolDetail;
 }
 
-export type ChatRow =
+/** `key`: the row's React identity — the absolute row of the message it came from (the first
+ *  one, for a run of tool calls), so it survives older history landing above it. Rows the live tail
+ *  produced carry the row they are expected to land at. See `chatRowKey`. */
+export type ChatRow = ChatRowBody & { key?: string };
+
+type ChatRowBody =
   | { kind: 'divider'; text: string }
   | { kind: 'thinking'; text: string; preview?: true }
   // `turnIndex` is the rewind anchor (sessions.rewind) — absent on live-tail rows (not editable
@@ -85,6 +90,15 @@ export type ChatRow =
   | BoardActionRow
   // A wait_create call: the waitpoint the turn ends on. See wait-rows.
   | WaitpointRow;
+
+/** A row's React identity in a rendered list. Rows with an identity of their own keep it; the rest
+ *  go by `key`, and only a row built without one falls back to its position. */
+export function chatRowKey(row: ChatRow, index: number): string {
+  if (row.kind === 'interaction' && row.detail) return `int-${row.detail.id}`;
+  if (row.kind === 'subagent') return `sub-${row.id}`;
+  if (row.kind === 'team-updates') return `team-${row.id}`;
+  return row.key ?? `i${index}`;
+}
 
 /**
  * What an edit at `rowIndex` (a user row) would discard: the count of assistant replies and tool

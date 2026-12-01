@@ -7,6 +7,7 @@ import type {
   TranscriptMessage,
   TranscriptDelta,
   TranscriptDeltaRow,
+  TranscriptPage,
   TranscriptDebugDetails,
   SessionsPendingInteraction,
   SessionCacheHeat,
@@ -483,6 +484,34 @@ function authoritativeSubagentSummaries(
   });
 }
 
+/** First row of the turn row `index` belongs to. */
+function turnStartOf(events: readonly EventWithElapsed[], index: number): number {
+  let start = index;
+  while (start > 0 && events[start - 1].turnIndex === events[index].turnIndex) start -= 1;
+  return start;
+}
+
+/** Whole turns ending at `end`, reaching back until at least `rows` rows are in. A single turn
+ *  larger than that is sent whole. */
+function pageStart(events: readonly EventWithElapsed[], end: number, rows: number): number {
+  let start = end;
+  while (start > 0 && end - start < rows) start = turnStartOf(events, start - 1);
+  return start;
+}
+
+/** The slice a paged request asks for; null when it asked for the whole transcript. */
+function pageBounds(
+  events: readonly EventWithElapsed[],
+  params: QueryParams<'sessions.transcript'>,
+): { start: number; end: number } | null {
+  if (params.beforeRow !== undefined) {
+    const end = Math.min(params.beforeRow, events.length);
+    return { start: pageStart(events, end, params.pageRows ?? 1), end };
+  }
+  if (params.tailRows === undefined) return null;
+  return { start: pageStart(events, events.length, params.tailRows), end: events.length };
+}
+
 async function compactTranscript(
   deps: UiServiceDeps,
   params: QueryParams<'sessions.transcript'>,
@@ -498,8 +527,12 @@ async function compactTranscript(
   // Built only when it is going to be sent — assembling every row's DTO is the server-side cost a
   // delta exists to avoid, so the whole-transcript path must not run underneath it.
   if (delta) return { sessionId: params.sessionId, turns: [], pendingUserMessages, subagentSummaries, cursor, delta };
-  const base = sessionTranscript(deps, params.sessionId, events, pendingUserMessages, subagentSummaries);
-  return { ...base, cursor };
+  // A page is cut from the same resident stream; `elapsedMs` was already measured across all of it.
+  const bounds = pageBounds(events, params);
+  const rows = bounds ? events.slice(bounds.start, bounds.end) : events;
+  const base = sessionTranscript(deps, params.sessionId, rows, pendingUserMessages, subagentSummaries);
+  const page: TranscriptPage | undefined = bounds ? { startRow: bounds.start, hasMore: bounds.start > 0 } : undefined;
+  return { ...base, cursor, ...(page ? { page } : {}) };
 }
 
 export async function handleSessionsTranscript(

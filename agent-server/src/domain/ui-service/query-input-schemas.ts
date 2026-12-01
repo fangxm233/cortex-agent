@@ -13,6 +13,12 @@ export const sessionsTranscriptInput = z.object({
   compactSubagents: z.boolean().optional(),
   /** Cursor from a previous response. Asks for the rows that changed since it, not the transcript. */
   since: z.string().max(64).optional(),
+  /** Compact only. Send just the last whole turns, at least this many rows of them. */
+  tailRows: z.number().int().positive().optional(),
+  /** Compact only. Send the whole turns before this absolute row instead of the tail. */
+  beforeRow: z.number().int().nonnegative().optional(),
+  /** With `beforeRow`: at least this many rows of them (default: one turn). */
+  pageRows: z.number().int().positive().optional(),
 });
 
 export const sessionsSubagentTranscriptInput = z.object({

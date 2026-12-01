@@ -18,7 +18,7 @@ import { DeskAskCard, DeskPlanCard } from '@/features/session/interaction/Intera
 import { DecisionList } from '@/features/session/interaction/DecisionRows';
 import type { DecisionItem } from '@cortex-agent/ui-contract';
 import { PlanReadOverlay } from '@/features/session/interaction/PlanReadOverlay';
-import { rewindStats, regenNoteIndexes, messageTimeLabel, assistantTurnTargets, liveToolsIndex, systemOriginDisplay, systemOriginLabel, type TurnTarget } from './transcript-vm';
+import { rewindStats, regenNoteIndexes, messageTimeLabel, assistantTurnTargets, chatRowKey, liveToolsIndex, systemOriginDisplay, systemOriginLabel, type TurnTarget } from './transcript-vm';
 import { TurnActions } from './TurnActions';
 import { SelectionQuote } from './SelectionQuote';
 import { QuotedMessageText } from './QuotedMessageText';
@@ -545,15 +545,6 @@ export function ChatRows({ rows, interactionActions, edit, streamKey, turnCopy =
   const editingRow = editingIdx != null ? rows[editingIdx] : null;
   const editingValid = !!edit && !!editingRow && editingRow.kind === 'user' && !editingRow.systemOrigin && editingRow.turnIndex !== undefined;
 
-  const rowKey = (row: ChatRow, i: number): string | number => {
-    if (row.kind === 'interaction' && row.detail) return `int-${row.detail.id}`;
-    // Keyed by identity so the block keeps its expanded/collapsed state while it is still growing.
-    if (row.kind === 'subagent') return `sub-${row.id}`;
-    // Keyed by its first update so an open card stays open while the run grows.
-    if (row.kind === 'team-updates') return `team-${row.id}`;
-    return i;
-  };
-
   // Prompts mirror the nav rail's marks, which skip system-authored rows (see buildNavMarks); every
   // reply carries its index for the jump to an unseen one.
   const anchored = (row: ChatRow): boolean => row.kind === 'assistant' || (row.kind === 'user' && !row.systemOrigin);
@@ -562,7 +553,7 @@ export function ChatRows({ rows, interactionActions, edit, streamKey, turnCopy =
     const row = rows[i];
     return (
       <Row
-        key={rowKey(row, i)}
+        key={chatRowKey(row, i)}
         row={row}
         interactionActions={interactionActions}
         actions={withActions}
@@ -725,9 +716,12 @@ function usePublishBleedWidth(scrollRef: RefObject<HTMLDivElement>): void {
   }, [scrollRef]);
 }
 
-export function MessageStream({ rows, loading, fetched = !loading, readMark, interactionActions, edit, streamKey, live = false }: { rows: ChatRow[]; loading: boolean; interactionActions?: InteractionActions; edit?: MessageEditCtx; streamKey?: string;
+export function MessageStream({ rows, loading, fetched = !loading, readMark, interactionActions, edit, streamKey, live = false, hasMore = false, onLoadOlder }: { rows: ChatRow[]; loading: boolean; interactionActions?: InteractionActions; edit?: MessageEditCtx; streamKey?: string;
   /** The transcript has been fetched since the session was opened (a cached one shows first). */
   fetched?: boolean;
+  /** Older turns than the loaded rows exist; `onLoadOlder` puts the previous page above them. */
+  hasMore?: boolean;
+  onLoadOlder?: () => void;
   /** The reader's last view of the session, from the session list (see useUnseenJump). */
   readMark?: ReadMark;
   /** The foreground turn is running (not merely held open by background work). */
@@ -737,7 +731,10 @@ export function MessageStream({ rows, loading, fetched = !loading, readMark, int
   const contentRef = useRef<HTMLDivElement>(null);
   const nav = useNavRail(scrollRef, rows, loading);
   // Only the tail of a long transcript is mounted; scrolling toward the top mounts more.
-  const win = useTranscriptWindow({ total: rows.length, streamKey, settled: !loading, scrollRef });
+  const win = useTranscriptWindow({
+    total: rows.length, streamKey, settled: !loading, scrollRef, hasMore, onLoadOlder,
+    keyAt: (i) => chatRowKey(rows[i], i),
+  });
   // Pinned to the latest message while it streams; a scroll-up releases it, scrolling back re-pins.
   // The stream outlives a session switch (same pane, new rows), so another session re-pins too.
   const stick = useStickToBottom(scrollRef, contentRef, { streamKey, changes: [rows, loading] });

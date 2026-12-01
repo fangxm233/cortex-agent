@@ -17,7 +17,7 @@ import { SessionStateLine, TranscriptStatusProvider, WaitpointRow, WorkLog } fro
 import { copyHosts, itemIndexes, layoutTurns, type TurnItem } from '@/features/session/transcript/turn-layout';
 import { DecisionList } from '@/features/session/interaction/DecisionRows';
 import { fmt, useVocabOptional } from '@/i18n';
-import { assistantTurnCopyTargets, liveToolsIndex, regenNoteIndexes, systemOriginDisplay, systemOriginLabel, type ChatRow } from '@/features/session/transcript/transcript-vm';
+import { assistantTurnCopyTargets, chatRowKey, liveToolsIndex, regenNoteIndexes, systemOriginDisplay, systemOriginLabel, type ChatRow } from '@/features/session/transcript/transcript-vm';
 import { interactionView, emptyAskAnswers, type PlanCardModel } from '@/features/session/interaction/interaction-vm';
 import { MBackChevron, MC, M_NUM } from '@/mobile/ui/kit';
 import { MAskCard, MPlanCard } from './MInteractionCards';
@@ -577,15 +577,13 @@ export function MChatStream({ rows, start = 0, interactions, editing, onLongPres
     holdFor: (row, index) => (onLongPress && editingIdx == null && row.kind === 'user' && !row.systemOrigin
       ? longPressHandlers((anchorTop) => onLongPress(index, anchorTop)) : null),
   };
-  const rowKey = (row: ChatRow, i: number): string | number =>
-    row.kind === 'interaction' && row.detail ? `int-${row.detail.id}` : row.kind === 'team-updates' ? `team-${row.id}` : i;
   const dimmedAt = (i: number): boolean => editingIdx != null && i > editingIdx;
   if (!items) {
     return (
       <>
         {rows.slice(start).map((row, j) => {
           const i = start + j;
-          return <StreamRow key={rowKey(row, i)} row={row} index={i} dimmed={dimmedAt(i)} copyText={copies.get(i)} ctx={ctx} />;
+          return <StreamRow key={chatRowKey(row, i)} row={row} index={i} dimmed={dimmedAt(i)} copyText={copies.get(i)} ctx={ctx} />;
         })}
       </>
     );
@@ -600,14 +598,14 @@ export function MChatStream({ rows, start = 0, interactions, editing, onLongPres
     prev = item;
     if (item.kind === 'row') {
       const row = rows[item.index];
-      out.push(<StreamRow key={rowKey(row, item.index)} row={row} index={item.index} dimmed={dimmedAt(item.index)}
+      out.push(<StreamRow key={chatRowKey(row, item.index)} row={row} index={item.index} dimmed={dimmedAt(item.index)}
         copyText={copies.get(k)} ctx={ctx} background={item.role === 'pinned' && row.kind === 'subagent'} />);
       return;
     }
     out.push(
       <div key={item.key} style={dimmedAt(item.indexes[0]) ? DIM : undefined}>
         <WorkLog stats={item.stats} live={item.live} touch footer={<AssistantTurnCopyAction text={copies.get(k)} />}>
-          {item.indexes.map((i) => <StreamRow key={rowKey(rows[i], i)} row={rows[i]} index={i} dimmed={false} ctx={ctx} inWork />)}
+          {item.indexes.map((i) => <StreamRow key={chatRowKey(rows[i], i)} row={rows[i]} index={i} dimmed={false} ctx={ctx} inWork />)}
         </WorkLog>
       </div>,
     );

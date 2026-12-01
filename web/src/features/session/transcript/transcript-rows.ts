@@ -88,6 +88,8 @@ export function toolCallLabel(toolName: string, device?: string): string {
 interface RowSink {
   rows: ChatRow[];
   toolBuf: ToolCallEntry[];
+  /** Parallel to `toolBuf`: the key of the message each entry came from. */
+  toolKeys: string[];
 }
 
 /** Tools whose input is the path of the file they read. */
@@ -165,7 +167,8 @@ function dayStamp(ts: string): string {
   return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 }
 
-type FlatMessage = TranscriptMessageWithSpawns & { turnIndex?: number };
+/** `key`: the absolute row the message sits at (see ChatRow's `key`). */
+type FlatMessage = TranscriptMessageWithSpawns & { turnIndex?: number; key: string };
 
 interface SubagentBlockState {
   row: Extract<ChatRow, { kind: 'subagent' }>;
@@ -194,21 +197,34 @@ interface BuildState {
   team: TeamBuild;
 }
 
-/** The transcript, then the live tail, deduplicated by message key. */
-function flattenMessages(transcript: SessionTranscript, liveTail: LiveSessionMessage[]): FlatMessage[] {
+/** A live message the server will store as a transcript row of its own — what its expected row
+ *  counts. A subagent's own rows and reported ends are not rows of the session's transcript. */
+function landsAsRow(m: TranscriptMessageWithSpawns): boolean {
+  return !m.subagentEnded && (!m.subagentId || !!m.subagentSpawns?.length);
+}
+
+/** The transcript, then the live tail, deduplicated by message key. `nextRow` is the row the next
+ *  message is expected to land at. */
+function flattenMessages(transcript: SessionTranscript, liveTail: LiveSessionMessage[]): { flat: FlatMessage[]; nextRow: number } {
   const flat: FlatMessage[] = [];
   const seen = new Set<string>();
-  const push = (m: TranscriptMessageWithSpawns, turnIndex?: number): void => {
+  const push = (m: TranscriptMessageWithSpawns, key: string, turnIndex?: number): boolean => {
     const k = msgKey(m);
-    if (seen.has(k)) return;
+    if (seen.has(k)) return false;
     seen.add(k);
-    flat.push(turnIndex !== undefined ? { ...m, turnIndex } : m);
+    flat.push({ ...m, key, ...(turnIndex !== undefined ? { turnIndex } : {}) });
+    return true;
   };
+  let row = transcript.page?.startRow ?? 0;
   for (const turn of transcript.turns) {
-    for (const m of turn.messages) push(m, turn.turnIndex);
+    for (const m of turn.messages) push(m, String(row++), turn.turnIndex);
   }
-  for (const lm of liveTail) push({ ...liveToMessage(lm), liveTail: true });
-  return flat;
+  liveTail.forEach((lm, i) => {
+    const m: TranscriptMessageWithSpawns = { ...liveToMessage(lm), liveTail: true };
+    const lands = landsAsRow(m);
+    if (push(m, lands ? String(row) : `live-${i}`) && lands) row += 1;
+  });
+  return { flat, nextRow: row };
 }
 
 function createBuildState(transcript: SessionTranscript, flat: FlatMessage[]): BuildState {
@@ -217,7 +233,7 @@ function createBuildState(transcript: SessionTranscript, flat: FlatMessage[]): B
   for (const summary of transcript.subagentSummaries ?? []) summaries.set(summary.id, summary);
   return {
     rows,
-    top: { rows, toolBuf: [] },
+    top: { rows, toolBuf: [], toolKeys: [] },
     blocks: new Map(),
     summaries,
     summaryAuthority: transcript.subagentSummaries !== undefined,
@@ -232,26 +248,31 @@ function createBuildState(transcript: SessionTranscript, flat: FlatMessage[]): B
  */
 function flushTools(sink: RowSink): void {
   let calls: ToolCallEntry[] = [];
+  let keys: string[] = [];
   let images: boolean | undefined;
-  for (const call of sink.toolBuf) {
+  sink.toolBuf.forEach((call, i) => {
     if (!call.thinking && images !== undefined && images !== !!call.images) {
-      flushToolRun(sink.rows, calls);
+      flushToolRun(sink.rows, calls, keys);
       calls = [];
+      keys = [];
     }
     calls.push(call);
+    keys.push(sink.toolKeys[i]);
     if (!call.thinking) images = !!call.images;
-  }
-  flushToolRun(sink.rows, calls);
+  });
+  flushToolRun(sink.rows, calls, keys);
   sink.toolBuf = [];
+  sink.toolKeys = [];
 }
 
-function flushToolRun(rows: ChatRow[], calls: ToolCallEntry[]): void {
+/** A run is keyed by its first call; a run of thoughts alone becomes one row per thought. */
+function flushToolRun(rows: ChatRow[], calls: ToolCallEntry[], keys: string[]): void {
   const count = calls.filter((call) => !call.thinking).length;
   if (count > 0) {
-    rows.push({ kind: 'tools', count, calls });
+    rows.push({ kind: 'tools', count, calls, key: keys[0] });
     return;
   }
-  for (const call of calls) rows.push({ kind: 'thinking', text: call.input });
+  calls.forEach((call, i) => rows.push({ kind: 'thinking', text: call.input, key: keys[i] }));
 }
 
 function flushAll(state: BuildState): void {
@@ -344,7 +365,7 @@ function openBlock(state: BuildState, m: FlatMessage, id: string, spawn?: Subage
   const row = subagentRow(state, id, m, spawn, ended);
   state.rows.push(row);
   const entry: SubagentBlockState = {
-    row, sink: { rows: row.children, toolBuf: [] }, summary,
+    row, sink: { rows: row.children, toolBuf: [], toolKeys: [] }, summary,
     ended,
     ...(m.liveTail ? { liveOpen: true } : {}),
   };
@@ -490,7 +511,7 @@ function placeTeamMessage(state: BuildState, m: FlatMessage): boolean {
     const row = placeTeamAction(state.team, sink.rows, action, sink.toolBuf.length === 0);
     if (row) {
       flushTools(sink);
-      sink.rows.push(row);
+      sink.rows.push({ ...row, key: m.key });
     }
     return true;
   }
@@ -514,7 +535,7 @@ function placeBoardMessage(state: BuildState, m: FlatMessage): boolean {
   const action = boardActionOf(m);
   if (!action) return false;
   flushTools(state.top);
-  state.top.rows.push({ kind: 'board-action', action });
+  state.top.rows.push({ kind: 'board-action', action, key: m.key });
   return true;
 }
 
@@ -523,16 +544,16 @@ function placeWaitMessage(state: BuildState, m: FlatMessage): boolean {
   const wait = waitpointOf(m);
   if (!wait) return false;
   flushTools(state.top);
-  state.top.rows.push({ kind: 'waitpoint', wait });
+  state.top.rows.push({ kind: 'waitpoint', wait, key: m.key });
   return true;
 }
 
 /** The thought being written. Right after a tool run it is that run's next entry, where the thought
  *  lands once it is complete, so it does not first show apart from the run and then jump into it. */
-function appendThinkingPreview(rows: ChatRow[], text: string): void {
+function appendThinkingPreview(rows: ChatRow[], text: string, key: () => string): void {
   const last = rows.at(-1);
   if (last?.kind !== 'tools') {
-    rows.push({ kind: 'thinking', text, preview: true });
+    rows.push({ kind: 'thinking', text, preview: true, key: key() });
     return;
   }
   rows[rows.length - 1] = { ...last, calls: [...last.calls, { kind: 'thinking', input: text, thinking: true, preview: true }] };
@@ -551,63 +572,74 @@ function markStreaming(rows: ChatRow[]): void {
 /** A message the model has not read yet. Dated like a committed message, so one sent on a new day
  *  brings that day's divider with it instead of the divider landing above it once it commits. Only
  *  a parseable stamp dates it: older servers key these rows with an opaque value. */
-function appendPending(rows: ChatRow[], p: PendingUserMessage, team: TeamBuild, dated: DayDividers): void {
-  if (!Number.isNaN(Date.parse(p.ts))) dated(p.ts);
+function appendPending(rows: ChatRow[], p: PendingUserMessage, team: TeamBuild, dated: DayDividers, key: string): void {
+  if (!Number.isNaN(Date.parse(p.ts))) dated(p.ts, key);
   const update = p.systemOrigin ? parseWorkerMessage(p.systemOrigin, p.text, p.ts ?? null) : null;
   if (update) {
     addWorkerUpdate(team, rows, update, true);
     return;
   }
   rows.push({
-    kind: 'user', text: p.text, attachments: p.attachments, ts: p.ts, pending: true,
+    kind: 'user', text: p.text, attachments: p.attachments, ts: p.ts, pending: true, key,
     ...(p.unsent && p.id ? { unsent: true, pendingId: p.id } : {}),
     ...(p.systemOrigin ? { systemOrigin: p.systemOrigin } : {}),
   });
 }
 
 /** Rows after every persisted/live message: the in-flight block, the streaming flag, then the
- *  messages the model has not read yet. */
-function appendTail(rows: ChatRow[], opts: BuildOpts, team: TeamBuild, dated: DayDividers): void {
+ *  messages the model has not read yet. `key` hands out the rows they are expected to land at. */
+function appendTail(rows: ChatRow[], opts: BuildOpts, team: TeamBuild, dated: DayDividers, key: () => string): void {
   // The in-flight block, after every persisted/live message and after any tool row of this turn.
   // Flagged `preview`: this is the only row whose text is still arriving, so it is the only one the
-  // smooth reveal paces.
-  if (opts.thinkingText) appendThinkingPreview(rows, opts.thinkingText);
+  // smooth reveal paces. Its key is the one the message it becomes will carry.
+  if (opts.thinkingText) appendThinkingPreview(rows, opts.thinkingText, key);
   if (opts.streamingText) {
-    rows.push({ kind: 'assistant', text: opts.streamingText, streaming: true, preview: true });
+    rows.push({ kind: 'assistant', text: opts.streamingText, streaming: true, preview: true, key: key() });
   }
   if (opts.streaming) markStreaming(rows);
   // Last of all: the messages the model has not read yet. Everything above them — including the
   // block being written right now — was produced without them, so they cannot sit any higher.
-  for (const p of opts.pendingUser ?? []) appendPending(rows, p, team, dated);
+  for (const p of opts.pendingUser ?? []) appendPending(rows, p, team, dated, key());
 }
 
-/** Puts a divider in the top-level stream before the first row of each calendar day. */
-type DayDividers = (ts: string) => void;
+/** Puts a divider in the top-level stream before the first row of each calendar day; `key` is the
+ *  key of the message it dates. */
+type DayDividers = (ts: string, key: string) => void;
 
-function dayDividers(state: BuildState, opts: BuildOpts): DayDividers {
+/** `continued`: the rows start partway into the session. Their first day may have begun above them,
+ *  so it gets its divider once the rows above are loaded, not on top of the first loaded row. */
+function dayDividers(state: BuildState, opts: BuildOpts, continued: boolean): DayDividers {
   const now = opts.now ?? new Date();
   const format = opts.formatDivider ?? defaultDivider;
   let current: string | null = null;
-  return (ts) => {
+  let leading = continued;
+  return (ts, key) => {
     const day = dayStamp(ts);
     if (day === current) return;
+    current = day;
+    if (leading) {
+      leading = false;
+      return;
+    }
     // Dividers live only in the top-level stream. Flushing nested sinks here would split one
     // subagent tool run into multiple rows even though no divider appears inside its card.
     flushTools(state.top);
-    state.rows.push({ kind: 'divider', text: format(ts, now) });
-    current = day;
+    state.rows.push({ kind: 'divider', text: format(ts, now), key: `d${key}` });
   };
 }
 
 /** A thought or a tool call joins its sink's run of steps; false for anything else. */
 function bufferStep(route: MessageRoute, m: FlatMessage): boolean {
   if (m.type === 'thinking') {
-    if (m.text?.trim()) route.sink.toolBuf.push({ kind: 'thinking', input: m.text, thinking: true });
+    if (!m.text?.trim()) return true;
+    route.sink.toolBuf.push({ kind: 'thinking', input: m.text, thinking: true });
+    route.sink.toolKeys.push(m.key);
     return true;
   }
   if (m.type !== 'tool') return false;
   if (route.block && !route.block.summary) route.block.row.toolCount += 1;
   route.sink.toolBuf.push(toolEntry(m));
+  route.sink.toolKeys.push(m.key);
   return true;
 }
 
@@ -618,7 +650,7 @@ function placeMessage(state: BuildState, m: FlatMessage, stripScheduledPrefix: b
   if (!route.block && (placeTeamMessage(state, m) || placeBoardMessage(state, m) || placeWaitMessage(state, m))) return false;
   if (bufferStep(route, m)) return false;
   flushTools(route.sink);
-  route.sink.rows.push(messageRow(m, stripScheduledPrefix && m.type === 'user'));
+  route.sink.rows.push({ ...messageRow(m, stripScheduledPrefix && m.type === 'user'), key: m.key });
   return m.type === 'user';
 }
 
@@ -634,13 +666,13 @@ export function buildTranscriptRows(
   liveTail: LiveSessionMessage[],
   opts: BuildOpts = {},
 ): ChatRow[] {
-  const flat = flattenMessages(transcript, liveTail);
+  const { flat, nextRow } = flattenMessages(transcript, liveTail);
   const state = createBuildState(transcript, flat);
-  const dated = dayDividers(state, opts);
-  // Only the session's first user row loses the scheduled-run prefix.
-  let stripPrefix = opts.stripScheduledPrefix === true;
+  const dated = dayDividers(state, opts, transcript.page?.hasMore === true);
+  // Only the session's first user row loses the scheduled-run prefix — when it is loaded.
+  let stripPrefix = opts.stripScheduledPrefix === true && (transcript.page?.startRow ?? 0) === 0;
   for (const m of flat) {
-    dated(m.ts);
+    dated(m.ts, m.key);
     if (placeMessage(state, m, stripPrefix)) stripPrefix = false;
   }
   flushAll(state);
@@ -648,7 +680,8 @@ export function buildTranscriptRows(
   const sessionLive = opts.running ?? (opts.streaming === true || !!opts.streamingText || !!opts.thinkingText);
   if (!sessionLive) closeOpenBlocks(state.blocks);
   if (state.summaryAuthority) applySummaries(state.blocks, sessionLive);
-  appendTail(state.rows, opts, state.team, dated);
+  let row = nextRow;
+  appendTail(state.rows, opts, state.team, dated, () => String(row++));
   finishTeamRows(state.rows);
   return state.rows;
 }

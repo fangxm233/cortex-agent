@@ -47,7 +47,7 @@ describe('board rows in the chat', () => {
   it('lifts a board_open call out of the tool run into a row of its own', () => {
     const list = rows([msg({ type: 'user', text: 'go', ts: day(0) }), tool('Read', 1), opened('b1', 'Survey', true, 2), tool('Bash', 3), tool('Bash', 4)]);
     expect(list.map((r) => r.kind)).toEqual(['user', 'tools', 'board-action', 'tools']);
-    expect(list[2]).toEqual({ kind: 'board-action', action: { boardId: 'b1', title: 'Survey', created: true, ts: day(2) } });
+    expect(list[2]).toEqual({ kind: 'board-action', action: { boardId: 'b1', title: 'Survey', created: true, ts: day(2) }, key: '2' });
     expect((list[3] as Extract<ChatRow, { kind: 'tools' }>).count).toBe(2);
   });
 
