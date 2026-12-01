@@ -215,21 +215,21 @@ function policySummary(policy: UsageWindowPolicyView, L: ReturnType<typeof useVo
   return `${L.usageThrottleAt} ${policy.thresholdPercent}%${stop}`;
 }
 
-/** The collapsed throttle summary; it opens the editor below the reset line. */
+/** The throttle toggle: a bare chevron while collapsed; the summary shows once the editor is open. */
 function PolicySummary(props: { policy: UsageWindowPolicyView; open: boolean; onToggle: () => void }) {
   const L = useVocab();
   const { policy } = props;
   return (
     <button
       type="button" data-usage-policy-expand={usagePolicyTargetKey(policy.target)} aria-expanded={props.open}
-      title={L.usagePolicyTitle} onClick={props.onToggle}
+      title={L.usagePolicyTitle} aria-label={props.open ? undefined : L.usagePolicyTitle} onClick={props.onToggle}
       style={{
         ...META_TEXT, marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 5,
-        border: 0, background: 'transparent', padding: '2px 0', cursor: 'pointer',
+        border: 0, background: 'transparent', padding: props.open ? '2px 0' : '4px 2px 4px 8px', cursor: 'pointer',
         color: props.open ? 'var(--proto-ink)' : policy.enabled ? 'var(--proto-muted)' : 'var(--proto-muted-2)',
       }}
     >
-      {policySummary(policy, L)}
+      {props.open ? policySummary(policy, L) : null}
       <ChevronIcon open={props.open} />
     </button>
   );

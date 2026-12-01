@@ -295,7 +295,7 @@ describe('desktop Settings Usage panel', () => {
     }
   });
 
-  it('summarizes each row threshold and keeps its editor collapsed until expanded', () => {
+  it('shows each row threshold summary and editor only when expanded', () => {
     const renderer = mount();
     const fiveHour = targetKey('anthropic', 'five_hour');
     const fable = targetKey('anthropic', 'model_scoped', 'Fable');
@@ -303,16 +303,21 @@ describe('desktop Settings Usage panel', () => {
     const label = (key: string) => summary(key).children.filter((child) => typeof child === 'string').join('');
 
     expect(renderer.root.findAllByProps({ 'data-usage-threshold-input': fiveHour })).toHaveLength(0);
-    expect(label(fiveHour)).toBe('Throttle at 76%');
-    expect(label(fable)).toBe('No throttle');
+    expect(label(fiveHour)).toBe('');
+    expect(label(fable)).toBe('');
     expect(summary(fiveHour).props['aria-expanded']).toBe(false);
 
     expand(renderer, fiveHour);
     expect(summary(fiveHour).props['aria-expanded']).toBe(true);
+    expect(label(fiveHour)).toBe('Throttle at 76%');
     expect(thresholdInput(renderer, fiveHour).props.value).toBe('76');
     expect(renderer.root.findAllByProps({ 'data-usage-threshold-input': fable })).toHaveLength(0);
 
+    expand(renderer, fable);
+    expect(label(fable)).toBe('No throttle');
+
     expand(renderer, fiveHour);
+    expect(label(fiveHour)).toBe('');
     expect(renderer.root.findAllByProps({ 'data-usage-threshold-input': fiveHour })).toHaveLength(0);
   });
 
