@@ -1,6 +1,6 @@
 import { t } from '@core/i18n.js';
 import { DAEMON_CHILD_PID_FILE } from '@core/paths.js';
-import { clearThrottle } from '@domain/costs/rate-limit-throttle.js';
+import { releaseQuotaByKey } from '@domain/costs/quota-gate.js';
 import { usageService } from '@domain/costs/usage-service.js';
 import { redeemUsageReset } from '@domain/costs/account-reset.js';
 import {
@@ -26,7 +26,7 @@ export async function handleSystemClearRateLimit(
   args: MutateArgs<'system.clearRateLimit'>,
 ): Promise<Result<SystemClearRateLimitReturn>> {
   try {
-    const result = await clearThrottle(args.provider ?? null);
+    const result = await releaseQuotaByKey(args.provider ?? null);
     return { ok: true, data: result };
   } catch (error) {
     return {

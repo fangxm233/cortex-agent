@@ -84,6 +84,36 @@ function currentClaim(data: DeferredDeliveryData, batchId: string, attemptId: st
     batch.id === batchId && batch.state === 'inflight' && batch.attemptId === attemptId);
 }
 
+/** One session's deliveries still owed: unbatched items and those of batches waiting a retry. */
+export interface HeldDeliverySummary {
+  sessionId: string;
+  channel: string;
+  count: number;
+  /** Epoch milliseconds of the oldest held item. */
+  oldestAt: number;
+  origins: string[];
+}
+
+function heldItems(data: DeferredDeliveryData): DeferredDeliveryItem[] {
+  const byId = new Map(data.items.map(item => [item.id, item]));
+  const retrying = data.batches.filter(batch => batch.state === 'pending')
+    .flatMap(batch => batch.itemIds.map(id => byId.get(id)).filter((item): item is DeferredDeliveryItem => !!item));
+  return [...pendingItems(data), ...retrying];
+}
+
+function summarize(items: DeferredDeliveryItem[]): HeldDeliverySummary[] {
+  const sessions = new Map<string, HeldDeliverySummary>();
+  for (const item of items) {
+    const row = sessions.get(item.target.sessionId)
+      ?? { sessionId: item.target.sessionId, channel: item.target.channel, count: 0, oldestAt: item.createdAt, origins: [] };
+    row.count++;
+    row.oldestAt = Math.min(row.oldestAt, item.createdAt);
+    if (!row.origins.includes(item.origin)) row.origins.push(item.origin);
+    sessions.set(item.target.sessionId, row);
+  }
+  return [...sessions.values()];
+}
+
 export class DeferredDeliveryRepo {
   private readonly repo: JsonRepository<DeferredDeliveryData>;
 
@@ -193,6 +223,32 @@ export class DeferredDeliveryRepo {
   async listBatches(): Promise<DeferredDeliveryBatch[]> {
     const data = await this.repo.read();
     return data.batches.map(batch => materialize(data, batch));
+  }
+
+  async heldSummary(): Promise<HeldDeliverySummary[]> {
+    return summarize(heldItems(await this.repo.read()));
+  }
+
+  /** A person drops a session's held deliveries. They close as done, so a producer retry of the
+   *  same source is still recognised and not delivered again. Returns how many items closed. */
+  async discardSession(sessionId: string): Promise<number> {
+    return this.mutate(data => {
+      let count = 0;
+      for (const batch of data.batches) {
+        if (batch.target.sessionId !== sessionId || batch.state !== 'pending') continue;
+        batch.state = 'done';
+        batch.reason = 'Discarded by user';
+        count += batch.itemIds.length;
+      }
+      while (!blocked(data, sessionId)) {
+        const batch = freezeBatch(data, sessionId);
+        if (!batch) break;
+        batch.state = 'done';
+        batch.reason = 'Discarded by user';
+        count += batch.itemIds.length;
+      }
+      return count;
+    });
   }
 
   async markUncertainNotified(batchId: string): Promise<boolean> {

@@ -39,6 +39,8 @@ export interface ProviderRateLimitPolicyPatch {
   windowLabel?: string | null;
   /** The account a window policy is for; absent or null: the provider's default login. */
   account?: string | null;
+  /** Five-hour windows only. Absent keeps the current stop threshold; null removes it. */
+  stopThreshold?: number | null;
 }
 
 /** The `accounts` key a provider's default login is filed under. */
@@ -235,11 +237,20 @@ function normalizeProviderRateLimitPatch(patch: ProviderRateLimitPolicyPatch): P
   if (windowLabel && !windowType) throw new TypeError('windowLabel requires windowType');
   const account = normalizeAccount(patch.account);
   if (account && !windowType) throw new TypeError('account requires windowType');
+  validateStopPatch(patch.stopThreshold, windowType);
   return {
     provider, enabled: patch.enabled, threshold: patch.threshold,
     ...(windowType ? { windowType, account: account ?? DEFAULT_RATE_LIMIT_ACCOUNT } : {}),
     ...(windowLabel ? { windowLabel } : {}),
+    ...(patch.stopThreshold !== undefined ? { stopThreshold: patch.stopThreshold } : {}),
   };
+}
+
+function validateStopPatch(stop: number | null | undefined, windowType: string | undefined): void {
+  if (stop === undefined) return;
+  if (windowType !== 'five_hour') throw new TypeError('stopThreshold applies only to five_hour windows');
+  const error = stop === null ? null : validateThreshold(stop);
+  if (error) throw new TypeError(error);
 }
 
 function normalizeAccount(value: unknown): string | undefined {
@@ -522,16 +533,22 @@ function matchesWindow(
   return window.type === patch.windowType && window.label === patch.windowLabel;
 }
 
-/** The UI edits the soft pause only; a stop threshold set in settings.json survives the edit. */
+/** A patch without `stopThreshold` keeps the current one; null removes it. */
+function nextStopThreshold(patch: ProviderRateLimitPolicyPatch, current?: ProviderRateLimitWindowPolicyOverride): number | undefined {
+  if (patch.stopThreshold === null) return undefined;
+  return patch.stopThreshold ?? current?.stopThreshold ?? undefined;
+}
+
 function nextWindowPolicy(
   patch: ProviderRateLimitPolicyPatch, current?: ProviderRateLimitWindowPolicyOverride,
 ): ProviderRateLimitWindowPolicyOverride {
+  const stop = nextStopThreshold(patch, current);
   return {
     type: patch.windowType!,
     ...(patch.windowLabel ? { label: patch.windowLabel } : {}),
     enabled: patch.enabled,
     ...(patch.threshold !== null ? { threshold: patch.threshold } : {}),
-    ...(current?.stopThreshold !== undefined ? { stopThreshold: current.stopThreshold } : {}),
+    ...(stop !== undefined ? { stopThreshold: stop } : {}),
   };
 }
 
@@ -569,7 +586,8 @@ function applyProviderRateLimitPatch(
   const existing = accounts[account]?.windows.find((window) => matchesWindow(window, patch));
   const windows = accounts[account]?.windows.filter((window) => !matchesWindow(window, patch)) ?? [];
   const inherits = hasLegacyProviderOverride(next) || !!next.windows?.some((window) => matchesWindow(window, patch));
-  const mustKeep = patch.enabled && patch.threshold === null && (inherits || existing?.stopThreshold !== undefined);
+  const mustKeep = patch.enabled && patch.threshold === null
+    && (inherits || nextStopThreshold(patch, existing) !== undefined);
   if (!patch.enabled || patch.threshold !== null || mustKeep) windows.push(nextWindowPolicy(patch, existing));
   accounts[account] = { windows };
   next.accounts = accounts;

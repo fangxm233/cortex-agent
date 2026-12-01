@@ -645,7 +645,7 @@ test('each account follows its own window policy, else the provider-wide one', a
 
 test('the throttle holds from the lower of the soft and stop thresholds and releases below it', async (t) => {
   await updateSettings({ providerRateLimits: { anthropic: { accounts: {
-    work: { windows: [{ type: 'five_hour', enabled: false, stopThreshold: 0.97 }] },
+    work: { windows: [{ type: 'five_hour', enabled: true, threshold: 0.99, stopThreshold: 0.97 }] },
     school: { windows: [{ type: 'five_hour', enabled: true, threshold: 0.8, stopThreshold: 0.92 }] },
   } } } });
   const mod = await freshModuleWithCleanup(t);

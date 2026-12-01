@@ -50,3 +50,8 @@ test('an existing threshold warning stops an automatic origin even with the lega
   expect(shouldSkipAttempt(selection, { quotaPurpose: 'automatic', isUserInitiated: true })).toBe(true);
   expect(shouldSkipAttempt(selection, { quotaPurpose: 'human', isUserInitiated: true })).toBe(false);
 });
+test('a child declared a person\'s work passes the throttle like the turn that started it', async () => {
+  await home.initThrottle(['subscription']);
+  expect(shouldSkipAttempt(selection, { isUserInitiated: false, quotaPurpose: 'human' })).toBe(false);
+  expect(shouldSkipAttempt(selection, { isUserInitiated: false, quotaPurpose: 'automatic' })).toBe(true);
+});

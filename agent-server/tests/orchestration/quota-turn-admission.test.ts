@@ -11,7 +11,7 @@ function setup(origin = 'monitor') {
     context: async () => ({ target, selection }), ensureTarget: async () => target,
     pause: (_s, purpose) => purpose === 'human' ? null : pause,
     hasWaiting: async () => false, save: async item => { saved.push(item); },
-    holdHuman: async (_ctx, t) => { held.push(t); }, notify: async (_t, why) => { notices.push(why); },
+    holdHuman: async (_ctx, t) => { held.push(t); }, notify: async (_t, why) => { notices.push(why.kind); },
     retry: async () => {}, uncertain: async () => {},
   };
   return { ctx, deps, saved, held, notices };

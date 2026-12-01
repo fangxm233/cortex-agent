@@ -60,9 +60,20 @@ export interface AuthNoticeAction {
 /** A control the user can act on from a chat notice. Unlike AuthNoticeAction (an ephemeral
  *  live-tail hint) this is persisted with the message: the window it refers to can outlive a
  *  page reload by hours. */
+/** The window a quota-paused notice names, as it stood when the notice was written. */
+export interface QuotaNoticeWindow {
+  type: string;
+  label?: string;
+  utilization: number | null;
+  /** The threshold it crossed: the stop threshold while stopping, else the pause threshold. */
+  threshold: number | null;
+  /** Epoch seconds. */
+  resetsAt: number | null;
+}
+
 export type NoticeAction =
   | { kind: 'cancel-resume' }
-  | { kind: 'quota-paused'; reason: 'hard' | 'soft' }
+  | { kind: 'quota-paused'; reason: 'hard' | 'soft'; provider?: string; route?: string; window?: QuotaNoticeWindow }
   | { kind: 'delivery-uncertain'; batchId: string }
   /** The backend's Claude Code is older than the model needs; `required` is the minimum version. */
   | { kind: 'update-claude-code'; required?: string };

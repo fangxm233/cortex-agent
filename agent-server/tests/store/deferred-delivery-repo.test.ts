@@ -352,3 +352,31 @@ test('flush waits for enqueued writes to become durable', async () => {
   assert.deepEqual((await reopened.claimBatch(target.sessionId))?.itemIds, ['a', 'b']);
   assert.deepEqual(await Promise.all(writes), [true, true]);
 });
+
+test('held summary counts unbatched items and retrying batches per session, not in-flight or done ones', async () => {
+  const other = { ...target, sessionId: 'session-b', channel: 'channel-b' };
+  await repo.putIfAbsent({ ...item('a'), createdAt: 30, origin: 'monitor' });
+  await repo.putIfAbsent({ ...item('b'), createdAt: 20, origin: 'worker-result' });
+  await repo.putIfAbsent(item('c', other));
+  const first = await claim('session-b');
+  await repo.retryBatch(first.id, first.attemptId, 'quota');
+  assert.deepEqual(await repo.heldSummary(), [
+    { sessionId: 'session-a', channel: 'channel-a', count: 2, oldestAt: 20, origins: ['monitor', 'worker-result'] },
+    { sessionId: 'session-b', channel: 'channel-b', count: 1, oldestAt: 10, origins: ['notification'] },
+  ]);
+  await claim('session-a');
+  assert.deepEqual((await repo.heldSummary()).map((row) => row.sessionId), ['session-b']);
+});
+
+test('discarding a session closes its held items as done, so a producer retry is still recognised', async () => {
+  await repo.putIfAbsent(item('a'));
+  await repo.putIfAbsent(item('b'));
+  const batch = await claim();
+  await repo.retryBatch(batch.id, batch.attemptId, 'quota');
+  await repo.putIfAbsent(item('c'));
+  assert.equal(await repo.discardSession('session-a'), 3);
+  assert.deepEqual(await repo.heldSummary(), []);
+  assert.deepEqual(await repo.pendingTargets(), []);
+  assert.equal(await repo.putIfAbsent(item('a')), false);
+  assert.ok((await repo.listBatches()).every((row) => row.state === 'done' && row.reason === 'Discarded by user'));
+});

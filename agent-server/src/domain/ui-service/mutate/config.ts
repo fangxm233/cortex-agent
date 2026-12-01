@@ -121,6 +121,7 @@ export async function handleConfigSetProviderRateLimitPolicy(
       account: parsed.data.account ?? null,
       enabled: parsed.data.enabled,
       threshold: parsed.data.threshold ?? null,
+      ...(parsed.data.stopThreshold !== undefined ? { stopThreshold: parsed.data.stopThreshold } : {}),
     });
     const providerPolicy = getSettings().providerRateLimits[policy.provider] ?? null;
     return { ok: true, data: { written: true, policy, providerPolicy } };

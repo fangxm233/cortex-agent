@@ -25,7 +25,7 @@ import { downloadMessageFiles, type InboundFiles } from './routing/file-handler.
 import { acquireTurnMutationLock, type TurnMutationRelease } from './turn-mutation-lock.js';
 import { isRebuildHeld, refuseTurnForRebuild } from '@domain/system/rebuild-hold.js';
 import { admitOrDeferTurn, alreadyDeferredAutomatic, deferUnavailableTurn, persistQueuedAutomatic, retainRejectedTurn } from './quota-turn-admission.js';
-import { deferredDeliveries, deferredPrompt, deliveryPurpose } from './deferred-delivery.js';
+import { deferredDeliveries, deferredPrompt, deliveryPurpose, quotaGatePurpose } from './deferred-delivery.js';
 import type { DeferredDeliveryBatch, DeferredDeliveryTarget } from '@store/deferred-delivery-repo.js';
 import { orchestrationBus } from './runtime.js';
 
@@ -212,7 +212,7 @@ export class AgentRunner {
       mutationRelease,
       prepareRequest: (turnIds) => prepareConversationRequest({
         ids: turnIds, channel, session, userMessage: prompt,
-        quotaPurpose: deliveryPurpose(message),
+        quotaPurpose: quotaGatePurpose(message),
         files: turnFiles.files, failedFiles: turnFiles.failures,
         onPromptBuilt: debugPromptRecorder(session.sessionId, channel),
       }),

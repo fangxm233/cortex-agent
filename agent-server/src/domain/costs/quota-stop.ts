@@ -9,7 +9,8 @@ import { atomicWrite } from '@core/atomic-write.js';
 import { createLogger } from '@core/log.js';
 import { QUOTA_STOP_FILE } from '@core/paths.js';
 import { runRegistry, type RunningExecution } from '@core/run-registry.js';
-import { resolveProviderPolicy } from './quota-policy.js';
+import { resolveProviderPolicy, stopThresholdOf } from './quota-policy.js';
+import { quotaOverrideFor } from './quota-overrides.js';
 import { defaultQuotaRoute, epochMs } from './quota-window-evidence.js';
 import { handleRateLimitEvent, isProviderRateLimited } from './rate-limit-throttle.js';
 import type { ProviderUsage } from './usage-store.js';
@@ -51,8 +52,6 @@ interface StopState {
   now: () => number;
   readings: Map<string, QuotaStopReading>;
   routes: Record<string, QuotaStopEntry>;
-  /** Windows whose throttle the user cleared by hand: route → that window's reset. */
-  released: Map<string, number>;
   written: string | null;
   timer: ReturnType<typeof setTimeout> | null;
   unsubscribe: () => void;
@@ -88,7 +87,7 @@ export async function initQuotaStop(deps: QuotaStopDeps = PRODUCTION_DEPS): Prom
   disposeQuotaStop();
   const state: StopState = {
     deps, file: deps.file ?? QUOTA_STOP_FILE, now: deps.now ?? Date.now, readings: new Map(), routes: {},
-    released: new Map(), written: null, timer: null, unsubscribe: () => {},
+    written: null, timer: null, unsubscribe: () => {},
   };
   active = state;
   await rm(state.file, { force: true });
@@ -152,30 +151,26 @@ async function evaluate(state: StopState): Promise<void> {
   schedule(state);
 }
 
+/** A route a person released (a quota override) is not stopped while the release lasts. */
 function candidates(state: StopState): Array<[string, QuotaStopEntry]> {
   const now = state.now();
-  for (const [route, reset] of state.released) if (reset * 1000 <= now) state.released.delete(route);
   return [...state.readings.values()].flatMap((reading): Array<[string, QuotaStopEntry]> => {
     const entry = stopEntry(reading);
-    const live = entry && entry.resetsAt * 1000 > now && state.released.get(reading.route) !== entry.resetsAt;
+    const live = entry && entry.resetsAt * 1000 > now && !quotaOverrideFor(PROVIDER, reading.route);
     return live ? [[reading.route, entry]] : [];
   });
 }
 
 function stopEntry(reading: QuotaStopReading): QuotaStopEntry | null {
-  const threshold = resolveProviderPolicy(PROVIDER, reading.route, WINDOW).stopThreshold;
+  const threshold = stopThresholdOf(resolveProviderPolicy(PROVIDER, reading.route, WINDOW));
   if (threshold === null || reading.utilization < threshold) return null;
   return { provider: PROVIDER, window: WINDOW, utilization: reading.utilization, threshold, resetsAt: reading.resetsAt };
 }
 
-/** A route keeps stopping while its throttle stands; a new stop arms the throttle first. A throttle
- *  the user cleared by hand releases the stop until that window resets. */
+/** A stop arms the route's throttle first, and re-arms it if it was cleared while the stop stands:
+ *  a stopped turn resumes only through it. A person releases a stop with a quota override. */
 async function holds(state: StopState, route: string, entry: QuotaStopEntry): Promise<boolean> {
-  if (state.routes[route]?.resetsAt === entry.resetsAt) {
-    if (state.deps.throttleActive(route)) return true;
-    state.released.set(route, entry.resetsAt);
-    return false;
-  }
+  if (state.routes[route]?.resetsAt === entry.resetsAt && state.deps.throttleActive(route)) return true;
   try {
     await state.deps.activateThrottle(route, entry);
   } catch (error) {
@@ -222,6 +217,13 @@ export function personRunKeys(entries: readonly RunningExecution[]): string[] {
     : entry.quotaPurpose === 'human'));
   const keys = spared.flatMap((entry) => [entry.trackSessionId, entry.backendSessionId]);
   return [...new Set(keys.filter((key): key is string => !!key))].sort();
+}
+
+/** The routes stopped now, each with its stop entry. */
+export function quotaStopRoutes(): Record<string, QuotaStopEntry> {
+  const state = active;
+  if (!state) return {};
+  return Object.fromEntries(Object.entries(state.routes).filter(([, entry]) => entry.resetsAt * 1000 > state.now()));
 }
 
 /** Why a turn on `route` was stopped, while that route is stopped; null otherwise. */

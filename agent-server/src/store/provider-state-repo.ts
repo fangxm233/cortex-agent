@@ -8,6 +8,7 @@ import type { ResumeEntry } from '@domain/costs/resume-registry.js';
 import type { ProviderUsage } from '@domain/costs/usage-store.js';
 import type { HardQuotaBlock } from '@domain/costs/quota-admission.js';
 import type { QuotaWindowEvidence } from '@domain/costs/quota-window-evidence.js';
+import type { QuotaOverride } from '@domain/costs/quota-overrides.js';
 
 export const PROVIDER_STATE_FILE = path.join(STORE_DIR, 'provider-state.json');
 
@@ -19,6 +20,8 @@ export interface ProviderStateData {
   hardQuotaBlocks?: HardQuotaBlock[];
   /** Last valid per-window measurements; collection freshness cannot erase them. */
   quotaWindowEvidence?: QuotaWindowEvidence[];
+  /** Accounts a person released from their quota pause, each until its own time. */
+  quotaOverrides?: QuotaOverride[];
   /** Epoch seconds each provider's subscription was last signed out through Cortex. */
   subscriptionSignOuts?: Record<string, number>;
 }
@@ -160,6 +163,16 @@ export class ProviderStateRepo {
   async setQuotaWindowEvidence(evidence: QuotaWindowEvidence[]): Promise<void> {
     await this.repo.mutate((data) => ({
       next: { ...data, quotaWindowEvidence: evidence }, result: undefined,
+    }));
+  }
+
+  async getQuotaOverrides(): Promise<QuotaOverride[]> {
+    return (await this.repo.read()).quotaOverrides ?? [];
+  }
+
+  async setQuotaOverrides(overrides: QuotaOverride[]): Promise<void> {
+    await this.repo.mutate((data) => ({
+      next: { ...data, quotaOverrides: overrides }, result: undefined,
     }));
   }
 
