@@ -61,7 +61,7 @@ function PercentInput(props: {
   placeholder?: string;
   disabled: boolean;
   onChange: (value: string) => void;
-  onSubmit: () => void;
+  onCommit: () => void;
 }) {
   return (
     <div style={{ position: 'relative', width: 68, flex: 'none' }}>
@@ -78,7 +78,8 @@ function PercentInput(props: {
         placeholder={props.placeholder}
         disabled={props.disabled}
         onChange={(event) => props.onChange(event.target.value)}
-        onKeyDown={(event) => { if (event.key === 'Enter') props.onSubmit(); }}
+        onBlur={props.onCommit}
+        onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
         style={{ ...POLICY_INPUT, opacity: props.disabled ? 0.55 : 1 }}
       />
       <span style={{ position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)', fontSize: 13, color: MC.muted }}>%</span>
@@ -113,41 +114,28 @@ function EditorLabel({ title, hint }: { title: string; hint: string }) {
   );
 }
 
-/** The row's throttle editor: label and hint on the left, inputs in one column, one Save. */
+/** The row's throttle editor: label and hint on the left, inputs in one column. A field saves itself
+ *  when it loses focus. */
 function PolicyEditor(props: PolicyEditorProps) {
   const { policy, L } = props;
   const key = usagePolicyTargetKey(policy.target);
-  const pending = props.isPolicySaving(policy.target);
-  const editor = usePolicyEditor(policy, props.policyControlsState !== 'ready', pending, props.onSavePolicy);
+  const editor = usePolicyEditor(policy, props.policyControlsState !== 'ready', props.isPolicySaving(policy.target), props.onSavePolicy);
   return (
-    <div data-usage-policy-controls={key} style={{ marginTop: 6 }}>
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto 44px', alignItems: 'center', columnGap: 10, rowGap: 8 }}>
-        <EditorLabel title={L.usageThrottleAt} hint={L.usageThrottleHint} />
-        <PercentInput inputKey={{ 'data-usage-threshold-input': key }} label={L.usageThrottleAt} value={editor.threshold}
-          disabled={editor.disabled} onChange={editor.setThreshold} onSubmit={editor.save} />
-        <MSettingsToggle label={fmt(L.usageThrottleToggle, { key })} value={policy.enabled}
-          disabled={editor.disabled} onChange={editor.toggle} />
-        {policy.stoppable ? (
-          <>
-            <EditorLabel title={L.qgStopEdit} hint={L.qgStopHint} />
-            <PercentInput inputKey={{ 'data-usage-stop-input': key }} label={L.qgStopEdit} value={editor.stop}
-              placeholder={L.qgStopNone} disabled={editor.stopDisabled} onChange={editor.setStop} onSubmit={editor.save} />
-            <span />
-          </>
-        ) : null}
-      </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
-        {editor.canReset ? (
-          <button type="button" data-usage-threshold-reset={key} disabled={editor.disabled} onClick={editor.resetDefault}
-            style={{ fontSize: 13, border: 0, background: 'transparent', padding: '8px 0', color: 'var(--proto-accent)', cursor: 'pointer', opacity: editor.disabled ? 0.5 : 1 }}>
-            {fmt(L.usagePolicyResetDefault, { pct: `${policy.defaultThresholdPercent}%` })}
-          </button>
-        ) : null}
-        <MButton compact variant="outline" data-usage-threshold-save={key} disabled={editor.saveDisabled} onClick={editor.save}
-          style={{ flex: 'none', marginLeft: 'auto' }}>
-          {pending ? L.usagePolicySaving : L.usagePolicySave}
-        </MButton>
-      </div>
+    <div data-usage-policy-controls={key}
+      style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto 44px', alignItems: 'center', columnGap: 10, rowGap: 8, marginTop: 6 }}>
+      <EditorLabel title={L.usageThrottleAt} hint={L.usageThrottleHint} />
+      <PercentInput inputKey={{ 'data-usage-threshold-input': key }} label={L.usageThrottleAt} value={editor.threshold}
+        disabled={editor.inputsDisabled} onChange={editor.setThreshold} onCommit={editor.commit} />
+      <MSettingsToggle label={fmt(L.usageThrottleToggle, { key })} value={policy.enabled}
+        disabled={editor.toggleDisabled} onChange={editor.toggle} />
+      {policy.stoppable ? (
+        <>
+          <EditorLabel title={L.qgStopEdit} hint={L.qgStopHint} />
+          <PercentInput inputKey={{ 'data-usage-stop-input': key }} label={L.qgStopEdit} value={editor.stop}
+            placeholder={L.qgStopNone} disabled={editor.stopDisabled} onChange={editor.setStop} onCommit={editor.commit} />
+          <span />
+        </>
+      ) : null}
     </div>
   );
 }

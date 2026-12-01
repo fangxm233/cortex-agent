@@ -106,7 +106,7 @@ function PercentField(props: {
   placeholder?: string;
   disabled: boolean;
   onChange: (value: string) => void;
-  onSubmit: () => void;
+  onCommit: () => void;
 }) {
   return (
     <div style={{ position: 'relative', width: 84, flex: 'none' }}>
@@ -122,7 +122,8 @@ function PercentField(props: {
         placeholder={props.placeholder}
         disabled={props.disabled}
         onChange={(event) => props.onChange(event.target.value)}
-        onKeyDown={(event) => { if (event.key === 'Enter') props.onSubmit(); }}
+        onBlur={props.onCommit}
+        onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
         style={props.disabled ? POLICY_INPUT_DISABLED : POLICY_INPUT}
       />
       <span style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', fontSize: 12, fontWeight: 500, color: 'var(--proto-muted-2)' }}>%</span>
@@ -183,41 +184,27 @@ function PolicySummary(props: { policy: UsageWindowPolicyView; open: boolean; on
 }
 
 const EDITOR_LABEL: CSSProperties = { ...META_TEXT, color: 'var(--proto-muted)', whiteSpace: 'nowrap' };
-const RESET_LINK: CSSProperties = {
-  ...META_TEXT, border: 0, background: 'transparent', padding: 0, color: 'var(--proto-accent)', cursor: 'pointer',
-};
 
-/** The row's throttle editor, indented under the meter: one line of controls and one Save. */
+/** The row's throttle editor, indented under the meter. A field saves itself when it loses focus. */
 function PolicyEditor(props: PolicyEditorProps) {
   const L = useVocab();
   const { policy } = props;
   const key = usagePolicyTargetKey(policy.target);
-  const pending = props.isPolicySaving(policy.target);
-  const editor = usePolicyEditor(policy, props.controlsState !== 'ready', pending, props.onSavePolicy);
+  const editor = usePolicyEditor(policy, props.controlsState !== 'ready', props.isPolicySaving(policy.target), props.onSavePolicy);
   return (
     <div data-usage-policy-controls={key} style={{ marginTop: 10, paddingLeft: WINDOW_NAME_WIDTH + 12 }}>
       <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 8, rowGap: 6 }}>
-        <Toggle on={policy.enabled} onClick={editor.disabled ? undefined : editor.toggle}
-          ariaLabel={fmt(L.usageThrottleToggle, { key })} inert={editor.disabled} />
+        <Toggle on={policy.enabled} onClick={editor.toggleDisabled ? undefined : editor.toggle}
+          ariaLabel={fmt(L.usageThrottleToggle, { key })} inert={editor.toggleDisabled} />
         <span style={{ ...EDITOR_LABEL, marginLeft: 4 }} title={L.usageThrottleHint}>{L.usageThrottleAt}</span>
         <PercentField inputKey={{ 'data-usage-threshold-input': key }} label={L.usageThrottleAt} value={editor.threshold}
-          disabled={editor.disabled} onChange={editor.setThreshold} onSubmit={editor.save} />
+          disabled={editor.inputsDisabled} onChange={editor.setThreshold} onCommit={editor.commit} />
         {policy.stoppable ? (
           <>
             <span style={{ ...EDITOR_LABEL, marginLeft: 8 }} title={L.qgStopHint}>{L.qgStopEdit}</span>
             <PercentField inputKey={{ 'data-usage-stop-input': key }} label={L.qgStopEdit} value={editor.stop}
-              placeholder={L.qgStopNone} disabled={editor.stopDisabled} onChange={editor.setStop} onSubmit={editor.save} />
+              placeholder={L.qgStopNone} disabled={editor.stopDisabled} onChange={editor.setStop} onCommit={editor.commit} />
           </>
-        ) : null}
-        <SButton tone="neutral" data-usage-threshold-save={key} disabled={editor.saveDisabled} onClick={editor.save}
-          style={{ marginLeft: 4 }}>
-          {pending ? L.usagePolicySaving : L.usagePolicySave}
-        </SButton>
-        {editor.canReset ? (
-          <button type="button" data-usage-threshold-reset={key} disabled={editor.disabled} onClick={editor.resetDefault}
-            style={{ ...RESET_LINK, marginLeft: 4, opacity: editor.disabled ? 0.45 : 1 }}>
-            {fmt(L.usagePolicyResetDefault, { pct: `${policy.defaultThresholdPercent}%` })}
-          </button>
         ) : null}
         <span data-usage-policy-source={policy.source} style={{ ...META_TEXT, marginLeft: 'auto' }}>{L[SOURCE_LABEL[policy.source]]}</span>
       </div>

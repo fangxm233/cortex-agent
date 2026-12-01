@@ -223,14 +223,6 @@ function thresholdInput(renderer: ReactTestRenderer, key: string) {
   return renderer.root.findByProps({ 'data-usage-threshold-input': key });
 }
 
-function saveButton(renderer: ReactTestRenderer, key: string) {
-  return renderer.root.findByProps({ 'data-usage-threshold-save': key });
-}
-
-function resetButton(renderer: ReactTestRenderer, key: string) {
-  return renderer.root.findByProps({ 'data-usage-threshold-reset': key });
-}
-
 function expand(renderer: ReactTestRenderer, key: string) {
   act(() => renderer.root.findByProps({ 'data-usage-policy-expand': key }).props.onClick());
 }
@@ -317,7 +309,7 @@ describe('desktop Settings Usage panel', () => {
     expect(renderer.root.findAllByProps({ 'data-usage-threshold-input': fiveHour })).toHaveLength(0);
   });
 
-  it('saves exact row targets, clears legacy fallback, and caches the policy the server stored', async () => {
+  it('saves a row threshold when its field loses focus, clears legacy fallback, and caches the policy the server stored', async () => {
     const stored = {
       enabled: false,
       threshold: 0.82,
@@ -326,13 +318,10 @@ describe('desktop Settings Usage panel', () => {
     harness.storedPolicy = stored;
     const renderer = mount();
     const fiveHour = targetKey('anthropic', 'five_hour');
-    const overage = targetKey('anthropic', 'seven_day_overage_included');
     expand(renderer, fiveHour);
-    expand(renderer, overage);
 
     act(() => thresholdInput(renderer, fiveHour).props.onChange({ target: { value: '83' } }));
-    await act(async () => { await saveButton(renderer, fiveHour).props.onClick(); });
-    await act(async () => { await resetButton(renderer, overage).props.onClick(); });
+    await act(async () => { await thresholdInput(renderer, fiveHour).props.onBlur(); });
     await act(async () => {
       await renderer.root.findByProps({ 'data-usage-legacy-clear': 'anthropic' }).props.onClick();
     });
@@ -340,10 +329,6 @@ describe('desktop Settings Usage panel', () => {
     expect(harness.mutations).toContainEqual({
       kind: 'config.setProviderRateLimitPolicy',
       args: { provider: 'anthropic', windowType: 'five_hour', enabled: true, threshold: 0.83 },
-    });
-    expect(harness.mutations).toContainEqual({
-      kind: 'config.setProviderRateLimitPolicy',
-      args: { provider: 'anthropic', windowType: 'seven_day_overage_included', enabled: true },
     });
     expect(harness.mutations).toContainEqual({
       kind: 'config.setProviderRateLimitPolicy',
@@ -377,11 +362,12 @@ describe('desktop Settings Usage panel', () => {
 
     act(() => thresholdInput(renderer, fiveHour).props.onChange({ target: { value: '84' } }));
     await act(async () => {
-      saveButton(renderer, fiveHour).props.onClick();
+      thresholdInput(renderer, fiveHour).props.onBlur();
       await Promise.resolve();
     });
 
-    expect(saveButton(renderer, fiveHour).props.disabled).toBe(true);
+    expect(toggle(renderer, fiveHour).props['aria-disabled']).toBe(true);
+    expect(thresholdInput(renderer, fiveHour).props.disabled).toBe(false);
     expect(thresholdInput(renderer, sevenDay).props.disabled).toBe(false);
     act(() => renderer.root.findByProps({ 'data-usage-refresh': true }).props.onClick());
     expect(harness.mutations).toContainEqual({ kind: 'system.refreshUsage', args: {} });

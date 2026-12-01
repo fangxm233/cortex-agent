@@ -97,20 +97,16 @@ describe('MUsageView spend', () => {
 });
 
 describe('MUsageView policy controls', () => {
-  it('saves exact row targets, resets fallback rows to explicit defaults, and clears legacy fallback', () => {
+  it('saves exact row targets when a field loses focus, and clears legacy fallback', () => {
     const onSavePolicy = vi.fn();
     let renderer!: ReturnType<typeof create>;
     act(() => { renderer = create(view({ onSavePolicy: onSavePolicy as any })); });
 
     const fiveHour = targetKey('anthropic', 'five_hour');
-    const overage = targetKey('anthropic', 'seven_day_overage_included');
     expect(renderer.root.findAllByProps({ 'data-usage-threshold-input': fiveHour })).toHaveLength(0);
-    for (const key of [fiveHour, overage]) {
-      act(() => renderer.root.findByProps({ 'data-usage-policy-expand': key }).props.onClick());
-    }
+    act(() => renderer.root.findByProps({ 'data-usage-policy-expand': fiveHour }).props.onClick());
     act(() => renderer.root.findByProps({ 'data-usage-threshold-input': fiveHour }).props.onChange({ target: { value: '83' } }));
-    act(() => renderer.root.findByProps({ 'data-usage-threshold-save': fiveHour }).props.onClick());
-    act(() => renderer.root.findByProps({ 'data-usage-threshold-reset': overage }).props.onClick());
+    act(() => renderer.root.findByProps({ 'data-usage-threshold-input': fiveHour }).props.onBlur());
     act(() => renderer.root.findByProps({ 'data-usage-legacy-clear': 'anthropic' }).props.onClick());
 
     expect(onSavePolicy).toHaveBeenNthCalledWith(1,
@@ -118,16 +114,12 @@ describe('MUsageView policy controls', () => {
       { enabled: true, thresholdPercent: 83 },
     );
     expect(onSavePolicy).toHaveBeenNthCalledWith(2,
-      { provider: 'anthropic', account: null, windowType: 'seven_day_overage_included', windowLabel: null },
-      { enabled: true, thresholdPercent: null },
-    );
-    expect(onSavePolicy).toHaveBeenNthCalledWith(3,
       { provider: 'anthropic', account: null, windowType: null, windowLabel: null },
       { enabled: true, thresholdPercent: null },
     );
   });
 
-  it('saves both thresholds with one Save and removes the stop when its field is cleared', () => {
+  it('saves both thresholds on blur, reverts an invalid field, and removes the stop when its field is cleared', () => {
     const onSavePolicy = vi.fn();
     const withStop: ProviderRateLimits = {
       anthropic: { windows: [{ type: 'five_hour', enabled: true, threshold: 0.76, stopThreshold: 0.97 }] },
@@ -136,21 +128,24 @@ describe('MUsageView policy controls', () => {
     act(() => { renderer = create(view({ view: buildUsageView(status, withStop, NOW, 'en'), onSavePolicy: onSavePolicy as any })); });
     const fiveHour = targetKey('anthropic', 'five_hour');
     const field = (attr: string) => renderer.root.findByProps({ [attr]: fiveHour });
+    const type = (attr: string, value: string) => act(() => field(attr).props.onChange({ target: { value } }));
     act(() => field('data-usage-policy-expand').props.onClick());
 
     expect(field('data-usage-stop-input').props.value).toBe('97');
-    expect(field('data-usage-threshold-save').props.disabled).toBe(true);
-    act(() => field('data-usage-stop-input').props.onChange({ target: { value: '0' } }));
-    expect(field('data-usage-threshold-save').props.disabled).toBe(true);
+    type('data-usage-stop-input', '0');
+    act(() => field('data-usage-stop-input').props.onBlur());
+    expect(field('data-usage-stop-input').props.value).toBe('97');
+    expect(onSavePolicy).not.toHaveBeenCalled();
 
-    act(() => field('data-usage-threshold-input').props.onChange({ target: { value: '85' } }));
-    act(() => field('data-usage-stop-input').props.onChange({ target: { value: '95' } }));
-    act(() => field('data-usage-threshold-save').props.onClick());
-    act(() => field('data-usage-threshold-input').props.onChange({ target: { value: '76' } }));
-    act(() => field('data-usage-stop-input').props.onChange({ target: { value: '' } }));
-    act(() => field('data-usage-threshold-save').props.onClick());
+    type('data-usage-threshold-input', '85');
+    type('data-usage-stop-input', '95');
+    act(() => field('data-usage-stop-input').props.onBlur());
+    type('data-usage-threshold-input', '76');
+    type('data-usage-stop-input', '');
+    act(() => field('data-usage-stop-input').props.onBlur());
 
     const target = { provider: 'anthropic', account: null, windowType: 'five_hour', windowLabel: null };
+    expect(onSavePolicy).toHaveBeenCalledTimes(2);
     expect(onSavePolicy).toHaveBeenNthCalledWith(1, target, { enabled: true, thresholdPercent: 85, stopPercent: 95 });
     expect(onSavePolicy).toHaveBeenNthCalledWith(2, target, { enabled: true, thresholdPercent: 76, stopPercent: null });
   });

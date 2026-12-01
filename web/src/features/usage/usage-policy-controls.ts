@@ -21,28 +21,22 @@ function parseStopDraft(value: string): { valid: boolean; percent: number | null
   return { valid: percent !== null, percent };
 }
 
-function isSystemDefault(policy: UsageWindowPolicyView): boolean {
-  return policy.enabled && policy.thresholdPercent === policy.defaultThresholdPercent && !policy.usesLegacyFallback;
-}
-
 export interface UsagePolicyEditor {
   threshold: string;
   setThreshold: (value: string) => void;
   stop: string;
   setStop: (value: string) => void;
-  /** Controls not ready or a save in flight. */
-  disabled: boolean;
+  /** Controls not ready. Inputs stay editable while a save is in flight, so moving between them keeps focus. */
+  inputsDisabled: boolean;
   /** The stop applies only while the throttle is on. */
   stopDisabled: boolean;
-  saveDisabled: boolean;
-  /** The row carries its own threshold, so restoring the default changes something. */
-  canReset: boolean;
-  save: () => void;
-  resetDefault: () => void;
+  toggleDisabled: boolean;
+  /** Called when an input loses focus: saves what changed, and puts an invalid field back to the saved value. */
+  commit: () => void;
   toggle: () => void;
 }
 
-/** One row's throttle editor: both thresholds share one draft and one Save. */
+/** One row's throttle editor: both thresholds share one draft and save themselves on commit. */
 export function usePolicyEditor(
   policy: UsageWindowPolicyView,
   controlsDisabled: boolean,
@@ -54,17 +48,17 @@ export function usePolicyEditor(
   useEffect(() => { setThreshold(formatThresholdDraft(policy.thresholdPercent)); }, [policy.thresholdPercent]);
   useEffect(() => { setStop(formatThresholdDraft(policy.stopPercent)); }, [policy.stopPercent]);
 
-  const disabled = controlsDisabled || pending;
-  const stopDisabled = disabled || !policy.enabled;
-  const parsedThreshold = parseThresholdDraft(threshold);
-  const parsedStop = parseStopDraft(stop);
-  const thresholdChanged = parsedThreshold !== null && parsedThreshold !== policy.thresholdPercent;
-  const stopChanged = policy.stoppable && !stopDisabled && parsedStop.valid && parsedStop.percent !== policy.stopPercent;
-  const valid = parsedThreshold !== null && (!policy.stoppable || stopDisabled || parsedStop.valid);
-  const saveDisabled = disabled || !valid || !(thresholdChanged || stopChanged);
+  const stopDisabled = controlsDisabled || !policy.enabled;
 
-  const save = () => {
-    if (saveDisabled) return;
+  const commit = () => {
+    const parsedThreshold = parseThresholdDraft(threshold);
+    const parsedStop = parseStopDraft(stop);
+    // The draft, not the stored value, carries the other field, so a save still in flight is not undone.
+    const thresholdChanged = parsedThreshold !== null && parsedThreshold !== policy.thresholdPercent;
+    const stopChanged = policy.stoppable && !stopDisabled && parsedStop.valid && parsedStop.percent !== policy.stopPercent;
+    if (!thresholdChanged) setThreshold(formatThresholdDraft(policy.thresholdPercent));
+    if (!stopChanged) setStop(formatThresholdDraft(policy.stopPercent));
+    if (controlsDisabled || !(thresholdChanged || stopChanged)) return;
     onSave(policy.target, {
       enabled: policy.enabled,
       // Saving only the stop keeps a default threshold unpinned.
@@ -74,10 +68,12 @@ export function usePolicyEditor(
   };
 
   return {
-    threshold, setThreshold, stop, setStop, disabled, stopDisabled, saveDisabled,
-    canReset: !isSystemDefault(policy),
-    save,
-    resetDefault: () => { if (!disabled) onSave(policy.target, { enabled: true, thresholdPercent: null }); },
-    toggle: () => { if (!disabled) onSave(policy.target, { enabled: !policy.enabled, thresholdPercent: policy.thresholdPercent }); },
+    threshold, setThreshold, stop, setStop, stopDisabled, commit,
+    inputsDisabled: controlsDisabled,
+    toggleDisabled: controlsDisabled || pending,
+    toggle: () => {
+      if (controlsDisabled || pending) return;
+      onSave(policy.target, { enabled: !policy.enabled, thresholdPercent: parseThresholdDraft(threshold) ?? policy.thresholdPercent });
+    },
   };
 }
