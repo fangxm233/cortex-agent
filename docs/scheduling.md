@@ -83,7 +83,7 @@ Each schedule is stored as a JSON object in `~/.cortex/data/schedules.json`:
 | `runAt` | For `once` type: epoch milliseconds when to fire |
 | `nextRun` | Computed epoch ms of next scheduled fire |
 | `createdAt` | Epoch ms when the schedule was created |
-| `lastRun` | Epoch ms of the last fire handed to the runner, including one the runner then skipped because the previous run was still going or the selected engine was rate-limited. A `once` schedule is deleted when it fires and never records one |
+| `lastRun` | Epoch ms of the last fire handed to the runner, including one the runner then skipped because the previous run was still going or still held by a quota pause. A `once` schedule is deleted when it fires and never records one |
 | `lastSkipped` | Epoch ms of last skipped fire (preCheck failed) |
 | `isPaused` | Whether the schedule is currently paused |
 | `pausedAt` | Epoch ms when paused |
@@ -255,4 +255,4 @@ Ordinary schedule records use the `scheduled-task` runner, which opens a new ses
 
 ## Rate limits
 
-When the schedule’s selected engine is rate-limited, the fire is skipped with a warning notice. A recurring schedule keeps its timing and fires at its next scheduled time; a `once` schedule is deleted at fire time and is not retried. Other startup failures, such as a Claude connection that is not configured, also produce a notice. A run that hits a rate limit after starting is paused and resumed like any other session.
+A schedule fires on time whether or not its account is paused. On a paused account the new session's opening turn is held like other automatic input, and it starts when the pause lifts, when a person releases the account, or when a person sends it on from the held-work list ([Seeing and releasing a pause](./configuration.md#seeing-and-releasing-a-pause)). While an earlier fire of the same schedule is still held, a new fire is skipped with a notice, so a long pause leaves one waiting run, not a pile of them. A recurring schedule keeps its timing; a `once` schedule is deleted at fire time. Other startup failures, such as a Claude connection that is not configured, produce a notice. A run that hits a rate limit after starting is paused and resumed like any other session.

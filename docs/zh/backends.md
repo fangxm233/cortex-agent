@@ -225,9 +225,9 @@ Web 和移动端输入框的引擎选择器在根层列出收藏模型，显示�
 
 ## 用量限流与自动恢复 {#usage-limit-throttling-and-auto-resume}
 
-Cortex 按 provider 和账号跟踪滚动用量窗口。provider 标识是不透明字符串，因此限流器可以跟踪任意数量的 provider，无需固定的 provider 枚举。provider 的每个账号——默认登录、具名[账号](#accounts)或 key 连接——各自保有窗口类型和重置时间，因此一个账号达到限额时，只暂停跑在它上面的工作，也不会阻塞恰好使用同名连接的另一个 provider。provider 服务本身故障时，它的所有账号一起暂停。限流状态里每个受限的账号一行，清除某一行只解除这个账号。
+Cortex 按 provider 和账号跟踪滚动用量窗口。provider 标识是不透明字符串，因此限流器可以跟踪任意数量的 provider，无需固定的 provider 枚举。provider 的每个账号——默认登录、具名[账号](#accounts)或 key 连接——各自保有窗口类型和重置时间，因此一个账号达到限额时，只暂停跑在它上面的工作，也不会阻塞恰好使用同名连接的另一个 provider。provider 服务本身故障时，它的所有账号一起暂停。限流详情里每个账号一行，放行某一行只解除这个账号；见[查看与放行暂停](./configuration.md#seeing-and-releasing-a-pause)。
 
-这套策略在 [`config/settings.json`](./configuration.md#configsettingsjson) 中以 `providerRateLimits` 配置，它是一个以 provider id 为键的对象。每个 provider 可以有一个由 `{ type, label?, enabled, threshold? }` 条目组成的 `windows` 数组，因此 5 小时、weekly、含超额 weekly、Codex 主/次窗口以及带标签的模型窗口都能独立配置。这些条目作用于该 provider 的所有账号；以 connection id 为键的 `accounts` 对象（默认登录为 `subscription`）可以给单个账号设置自己的 `windows`，对该账号优先生效。`threshold` 是大于 `0` 且不超过 `1` 的比率；省略时，weekly 窗口（`seven_day`、`seven_day_overage_included`）使用 `0.95`，其他所有窗口（包括 `five_hour`）使用 `0.90`。精确窗口策略优先于可见且可清除的旧版 provider 回退。桌面端和移动端的用量页面按账号编辑这些行；只统计花费的 provider 不显示额度控件。
+这套策略在 [`config/settings.json`](./configuration.md#configsettingsjson) 中以 `providerRateLimits` 配置，它是一个以 provider id 为键的对象。每个 provider 可以有一个由 `{ type, label?, enabled, threshold?, stopThreshold? }` 条目组成的 `windows` 数组，因此 5 小时、weekly、含超额 weekly、Codex 主/次窗口以及带标签的模型窗口都能独立配置。这些条目作用于该 provider 的所有账号；以 connection id 为键的 `accounts` 对象（默认登录为 `subscription`）可以给单个账号设置自己的 `windows`，对该账号优先生效。`threshold` 是大于 `0` 且不超过 `1` 的比率；省略时，weekly 窗口（`seven_day`、`seven_day_overage_included`）使用 `0.95`，其他所有窗口（包括 `five_hour`）使用 `0.90`。`stopThreshold` 只作用于 `five_hour` 窗口，见 [5 小时停止阈值](./configuration.md#five-hour-stop-threshold)。精确窗口策略优先于可见且可清除的旧版 provider 回退。桌面端和移动端的用量页面按账号编辑这些行；只统计花费的 provider 不显示额度控件。
 
 ### 为什么限额信号是注入而不是流式发送 {#why-a-rate-limit-signal-is-injected-not-streamed}
 
@@ -235,9 +235,9 @@ Cortex 按 provider 和账号跟踪滚动用量窗口。provider 标识是不透
 
 被中断的对话会连同限制它的 provider 一起保存。某个 provider 完全恢复后，Cortex 只恢复该 provider 的工作；属于其他仍受限 provider 的条目继续排队。对话在原频道恢复，之前的上下文完整保留。恢复会错开启动，避免刚开放的窗口立刻再次耗尽。
 
-当前限流详情会显示每个 provider 正在等待的对话数，并保留同时生效的模型窗口的标签。provider key 是隔离边界：在同一 provider key 下上报的多个账号或额度池共享一条 provider 记录，类型与标签都相同的窗口保留较晚的重置时间。定时限流需要带重置时间的观测。Claude 实时账号用量拉取会提交所有上报的窗口，而过期的 PI 缓存读数从不重放；PI 响应头观测经其推送路径到达，每次用量采集对 OpenAI Codex 与 Claude 账号的读取见[下文](#account-usage-and-banked-resets)。
+限流详情按会话列出被拦下的工作，并保留同时生效的模型窗口的标签。provider key 是隔离边界：在同一 provider key 下上报的多个账号或额度池共享一条 provider 记录，类型与标签都相同的窗口保留较晚的重置时间。定时限流需要带重置时间的观测。Claude 实时账号用量拉取会提交所有上报的窗口，而过期的 PI 缓存读数从不重放；PI 响应头观测经其推送路径到达，每次用量采集对 OpenAI Codex 与 Claude 账号的读取见[下文](#account-usage-and-banked-resets)。
 
-策略改动只作用于未来的额度观测，不会改写已经生效的窗口。已生效的额度窗口或 outage 重试窗口会持续生效，直到其重置时间或被手动 **立即恢复** 清除；Codex 或 Claude 额度窗口在新的账号读数显示低于阈值时也会解除。outage 重试行为使用自己的 outage 窗口，不受额度策略阈值改动影响。
+策略改动只作用于未来的额度观测，不会改写已经生效的窗口。已生效的额度窗口或 outage 重试窗口会持续生效，直到其重置时间或有人放行该账号；Codex 或 Claude 额度窗口在新的账号读数显示低于阈值时也会解除。outage 重试行为使用自己的 outage 窗口，不受额度策略阈值改动影响。
 
 限流窗口与带 provider 归属的恢复条目持久化在 `data/provider-state.json` 中。启动时 Cortex 会重新装载仍有效的计时器，并立即恢复那些 provider 窗口在停机期间已到期的条目，即使另一个 provider 仍受限。旧数据中没有 provider 的条目会等到所有生效的 provider 都解除。已有活跃对话的频道会被跳过；仅凭已过去的时长不会丢弃工作。
 
