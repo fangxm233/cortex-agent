@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { fmt, useVocab } from '@/i18n';
 import {
   ROW_STYLE,
@@ -13,7 +13,9 @@ import {
   S_CONTROL_STYLE,
   Toggle,
 } from '@/features/settings/ui/settings-ui';
-import { policyActionState, usePolicyThresholdDraft } from '@/features/usage/usage-policy-controls';
+import {
+  formatThresholdDraft, parseThresholdDraft, policyActionState, usePolicyThresholdDraft,
+} from '@/features/usage/usage-policy-controls';
 import {
   resetAttemptFor, useUsage, type UsageResetAttempt, type UsageResetState,
 } from '@/features/usage/useUsage';
@@ -27,6 +29,7 @@ import {
   type UsageResetsView,
   type UsagePolicyTarget,
   usagePolicyTargetKey,
+  type UsagePolicySource,
   type UsageSeverity,
   type UsageWindowPolicyView,
   type UsageWindowView,
@@ -202,6 +205,16 @@ function PolicyError({ target, message }: { target: UsagePolicyTarget; message: 
   );
 }
 
+const SOURCE_LABEL: Record<UsagePolicySource, 'qgSourceAccount' | 'qgSourceProvider' | 'qgSourceDefault'> = {
+  account: 'qgSourceAccount', provider: 'qgSourceProvider', default: 'qgSourceDefault',
+};
+
+function policySummary(policy: UsageWindowPolicyView, L: ReturnType<typeof useVocab>): string {
+  if (!policy.enabled) return L.usageThrottleOff;
+  const stop = policy.stopPercent === null ? '' : ` · ${fmt(L.qgStopAt, { pct: `${policy.stopPercent}%` })}`;
+  return `${L.usageThrottleAt} ${policy.thresholdPercent}%${stop}`;
+}
+
 /** The collapsed throttle summary; it opens the editor below the reset line. */
 function PolicySummary(props: { policy: UsageWindowPolicyView; open: boolean; onToggle: () => void }) {
   const L = useVocab();
@@ -216,7 +229,7 @@ function PolicySummary(props: { policy: UsageWindowPolicyView; open: boolean; on
         color: props.open ? 'var(--proto-ink)' : policy.enabled ? 'var(--proto-muted)' : 'var(--proto-muted-2)',
       }}
     >
-      {policy.enabled ? `${L.usageThrottleAt} ${policy.thresholdPercent}%` : L.usageThrottleOff}
+      {policySummary(policy, L)}
       <ChevronIcon open={props.open} />
     </button>
   );
@@ -246,6 +259,43 @@ function PolicyEditor(props: PolicyEditorProps) {
       <ThresholdField disabled={state.disabled} target={props.policy.target} value={draft} onChange={setDraft}
         onSubmit={() => saveThreshold(buttons)} />
       <PolicyThresholdButtons {...buttons} />
+      <span data-usage-policy-source={props.policy.source} style={{ ...META_TEXT, marginLeft: 4 }}>{L[SOURCE_LABEL[props.policy.source]]}</span>
+    </div>
+  );
+}
+
+/** Five-hour windows: where running automatic turns stop at their next tool call. */
+function StopEditor(props: PolicyEditorProps) {
+  const L = useVocab();
+  const { policy } = props;
+  const key = usagePolicyTargetKey(policy.target);
+  const pending = props.isPolicySaving(policy.target);
+  const [draft, setDraft] = useState(formatThresholdDraft(policy.stopPercent));
+  useEffect(() => { setDraft(formatThresholdDraft(policy.stopPercent)); }, [policy.stopPercent]);
+  const parsed = parseThresholdDraft(draft);
+  const disabled = props.controlsState !== 'ready' || pending || !policy.enabled;
+  const save = (stopPercent: number | null) => props.onSavePolicy(policy.target, {
+    enabled: policy.enabled, thresholdPercent: policy.source === 'default' ? null : policy.thresholdPercent, stopPercent,
+  });
+  return (
+    <div data-usage-stop-controls={key} style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+      <span style={{ ...META_TEXT, width: 44, flex: 'none' }} />
+      <span style={META_TEXT}>{L.qgStopEdit}</span>
+      <div style={{ position: 'relative', width: 84, flex: 'none' }}>
+        <input data-usage-stop-input={key} aria-label={L.qgStopEdit} type="number" min={1} max={100} step="0.1" inputMode="decimal"
+          value={draft} placeholder={L.qgStopNone} disabled={disabled} onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => { if (event.key === 'Enter' && parsed !== null) save(parsed); }}
+          style={disabled ? POLICY_INPUT_DISABLED : POLICY_INPUT} />
+        <span style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', fontSize: 12, fontWeight: 500, color: 'var(--proto-muted-2)' }}>%</span>
+      </div>
+      <SButton tone="neutral" data-usage-stop-save={key} disabled={disabled || parsed === null || parsed === policy.stopPercent}
+        onClick={() => { if (parsed !== null) save(parsed); }}>
+        {pending ? L.usagePolicySaving : L.usagePolicySave}
+      </SButton>
+      {policy.stopPercent !== null ? (
+        <SButton tone="neutral" data-usage-stop-clear={key} disabled={disabled} onClick={() => save(null)}>{L.qgStopClear}</SButton>
+      ) : null}
+      <span style={{ ...META_TEXT, marginLeft: 4 }}>{L.qgStopHint}</span>
     </div>
   );
 }
@@ -269,7 +319,8 @@ function WindowLine(props: { window: UsageWindowView; open: boolean; onToggle: (
       <span style={WINDOW_METER}>
         {view.utilization === null ? null : (
           <SMeter percent={view.utilization * 100} tone={SEVERITY_FILL[view.severity]}
-            marker={view.policy?.enabled ? view.policy.thresholdPercent : undefined} />
+            marker={view.policy?.enabled ? view.policy.thresholdPercent : undefined}
+            stopMarker={view.policy?.enabled ? view.policy.stopPercent ?? undefined : undefined} />
         )}
       </span>
       <span style={WINDOW_PERCENT}>{view.utilizationLabel ?? L.usageUnavailable}</span>
@@ -289,8 +340,13 @@ function WindowRow(props: { window: UsageWindowView; usage: ReturnType<typeof us
     <div className="settings-usage-window" data-usage-window={view.type} data-usage-severity={view.severity}
       {...policyRowAttrs(policy)} style={{ padding: ROW_STYLE.padding }}>
       <WindowLine window={view} open={open} onToggle={() => setExpanded(!open)} />
+      {view.forecast ? <div data-usage-forecast style={{ ...META_TEXT, color: 'var(--proto-amber-fg)', marginTop: 2 }}>{view.forecast}</div> : null}
       {policy && open ? (
         <PolicyEditor policy={policy} controlsState={props.usage.policyControlsState}
+          isPolicySaving={props.usage.isPolicySaving} onSavePolicy={props.usage.savePolicy} />
+      ) : null}
+      {policy?.stoppable && open ? (
+        <StopEditor policy={policy} controlsState={props.usage.policyControlsState}
           isPolicySaving={props.usage.isPolicySaving} onSavePolicy={props.usage.savePolicy} />
       ) : null}
       {policy && error ? <PolicyError target={policy.target} message={error.message} /> : null}

@@ -5,23 +5,7 @@ import { RailRateLimitStatus } from './RateLimitStatus';
 import type { RateLimitView } from './rate-limit-vm';
 
 function status(): RateLimitView {
-  return {
-    lang: 'en',
-    label: 'OpenAI Codex · outage · 5m',
-    providers: [
-      {
-        key: 'openai-codex',
-        provider: 'openai-codex',
-        displayName: 'OpenAI Codex',
-        recoveryAt: 1_000,
-        recoveryCountdown: '5m',
-        waitingLabel: '1 session waiting',
-        windows: [
-          { type: 'outage', typeLabel: 'outage', resetsAt: 1_000, resetLabel: 'resets 00:16' },
-        ],
-      },
-    ],
-  };
+  return { lang: 'en', label: 'OpenAI Codex · outage · 5m', tone: 'waiting', accounts: [], held: [] };
 }
 
 describe('RailRateLimitStatus', () => {
@@ -34,5 +18,6 @@ describe('RailRateLimitStatus', () => {
     expect(html).toContain('aria-haspopup="dialog"');
     expect(html).toContain('data-state="closed"');
     expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('data-quota-banner="waiting"');
   });
 });

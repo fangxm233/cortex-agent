@@ -1,40 +1,87 @@
-import type { ConnectionView, SystemRateLimitStatus } from '@cortex-agent/ui-contract';
+import type {
+  QuotaAccountState, QuotaGateAccountInfo, QuotaGateWindow, QuotaHeldSession, SystemQuotaGate,
+} from '@cortex-agent/ui-contract';
 import type { Lang } from '@/i18n';
 import { fmt } from '@/i18n/fmt';
 import { pickVocab } from '@/i18n/lang';
-import { clockOrDate, formatSpanPrecise } from '@/i18n/time-format';
-import type { ConnectionNames } from '@/lib/model-selection';
+import type { Vocab } from '@/i18n/vocab';
+import { clockOrDate, formatSpanPrecise, relTime } from '@/i18n/time-format';
+import { windowLabel } from '@/features/usage/usage-vm';
 
-export interface RateLimitWindowView {
-  type: string;
-  typeLabel: string;
-  resetsAt: number;
-  /** Local wall-clock moment the window resets; the provider row already carries the countdown. */
-  resetLabel: string;
+/** Accounts the banner shows: anything holding or about to hold automatic work, and releases. */
+const SHOWN: ReadonlySet<QuotaAccountState> = new Set(['near', 'paused', 'stopping', 'exhausted', 'released', 'outage']);
+const BLOCKING: ReadonlySet<QuotaAccountState> = new Set(['paused', 'stopping', 'exhausted', 'outage']);
+const RANK: Record<QuotaAccountState, number> = { ok: 0, near: 1, released: 2, paused: 3, stopping: 4, exhausted: 5, outage: 6 };
+
+const STATE_LABEL: Record<Exclude<QuotaAccountState, 'ok'>, keyof Vocab> = {
+  near: 'qgStateNear', paused: 'qgStatePaused', stopping: 'qgStateStopping', exhausted: 'qgStateExhausted',
+  released: 'qgStateReleased', outage: 'qgStateOutage',
+};
+const SOURCE_LABEL: Record<QuotaGateWindow['policySource'], keyof Vocab> = {
+  account: 'qgSourceAccount', provider: 'qgSourceProvider', default: 'qgSourceDefault',
+};
+
+export interface QuotaWindowView {
+  key: string;
+  label: string;
+  utilization: number | null;
+  percentLabel: string;
+  /** Threshold markers, in percent. */
+  pausePercent: number | null;
+  stopPercent: number | null;
+  state: QuotaGateWindow['state'];
+  /** `pause 90% · stop 97% · account setting`, or `not throttled`. */
+  policyLabel: string;
+  resetLabel: string | null;
+  etaLabel: string | null;
 }
 
-export interface RateLimitProviderView {
-  /** `provider::route`, or the bare provider for a provider-wide outage: what a clear names. */
+export interface QuotaAccountView {
   key: string;
   provider: string;
-  /** The provider, and a named account's label when the row belongs to one. */
+  route: string | null;
   displayName: string;
-  recoveryAt: number;
-  recoveryCountdown: string;
-  waitingLabel: string;
-  windows: RateLimitWindowView[];
+  state: QuotaAccountState;
+  stateLabel: string;
+  /** Time until the gate lifts by itself; null without a known reset. */
+  countdown: string | null;
+  windows: QuotaWindowView[];
+  heldSessions: number;
+  heldReports: number;
+  /** The release button: until the blocking reset, else null (nothing to release). */
+  releaseUntilLabel: string | null;
+  /** The moment a release ends, and the line that says so. */
+  releasedAt: string | null;
+  releasedUntilLabel: string | null;
+  canRelease: boolean;
+  canRestore: boolean;
+  canClearOutage: boolean;
+}
+
+export interface QuotaHeldView {
+  sessionId: string;
+  projectId: string | null;
+  title: string;
+  accountName: string | null;
+  summary: string;
 }
 
 export interface RateLimitView {
   lang: Lang;
   label: string;
-  providers: RateLimitProviderView[];
+  /** `waiting` while something is held or blocked; `quiet` for near-limit warnings and releases. */
+  tone: 'waiting' | 'quiet';
+  accounts: QuotaAccountView[];
+  held: QuotaHeldView[];
 }
 
-function formatWindowType(type: string): string {
-  if (type === 'five_hour') return '5h';
-  if (type === 'seven_day' || type === 'seven_day_overage_included') return '7d';
-  return type.replaceAll('_', ' ');
+function percent(value: number): string {
+  return `${Math.round(value * 1000) / 10}%`;
+}
+
+function countdown(atSec: number | null, nowSec: number, lang: Lang): string | null {
+  if (atSec === null || atSec <= nowSec) return null;
+  return formatRateLimitCountdown(atSec - nowSec, lang);
 }
 
 /** Rounded up to the minute: `5m / 2h 5m / 3d 4h` · `5分钟 / 2小时5分 / 3天4小时`. */
@@ -42,86 +89,117 @@ export function formatRateLimitCountdown(seconds: number, lang: Lang): string {
   return formatSpanPrecise(Math.max(1, Math.ceil(seconds / 60)) * 60_000, lang);
 }
 
-function waitingLabel(sessions: number, lang: Lang): string {
+function policyLabel(window: QuotaGateWindow, L: Vocab): string {
+  if (window.pauseAt === null && window.stopAt === null) return L.qgOff;
+  const parts = [
+    ...(window.pauseAt === null ? [] : [fmt(L.qgPauseAt, { pct: percent(window.pauseAt) })]),
+    ...(window.stopAt === null ? [] : [fmt(L.qgStopAt, { pct: percent(window.stopAt) })]),
+  ];
+  return [...parts, L[SOURCE_LABEL[window.policySource]]].join(' · ');
+}
+
+function etaLabel(window: QuotaGateWindow, nowSec: number, lang: Lang, L: Vocab): string | null {
+  const at = (when: number) => clockOrDate(when * 1000, nowSec * 1000, lang);
+  if (window.state === 'ok' || window.state === 'near') {
+    if (window.pauseEta !== null) return fmt(L.qgEtaPause, { at: at(window.pauseEta) });
+  }
+  if (window.state !== 'stopping' && window.stopEta !== null) return fmt(L.qgEtaStop, { at: at(window.stopEta) });
+  return null;
+}
+
+function buildWindow(window: QuotaGateWindow, nowSec: number, lang: Lang): QuotaWindowView {
   const L = pickVocab(lang);
-  return fmt(sessions === 1 ? L.rlWaitingOne : L.rlWaitingMany, { n: sessions });
-}
-
-type RawRateLimitWindow = SystemRateLimitStatus['providers'][number]['windows'][number];
-
-function buildWindow(window: RawRateLimitWindow, nowSec: number, lang: Lang): RateLimitWindowView {
   return {
-    type: window.type,
-    typeLabel: window.label ?? formatWindowType(window.type),
-    resetsAt: window.resetsAt,
-    resetLabel: fmt(pickVocab(lang).rlResetsAt, { at: clockOrDate(window.resetsAt * 1000, nowSec * 1000, lang) }),
+    key: `${window.type}:${window.label ?? ''}`,
+    label: windowLabel(window, lang),
+    utilization: window.utilization,
+    percentLabel: window.utilization === null ? '—' : percent(window.utilization),
+    pausePercent: window.pauseAt === null ? null : window.pauseAt * 100,
+    stopPercent: window.stopAt === null ? null : window.stopAt * 100,
+    state: window.state,
+    policyLabel: policyLabel(window, L),
+    resetLabel: window.resetsAt !== null && window.resetsAt > nowSec
+      ? fmt(L.rlResetsAt, { at: clockOrDate(window.resetsAt * 1000, nowSec * 1000, lang) }) : null,
+    etaLabel: etaLabel(window, nowSec, lang, L),
   };
 }
 
-type RawRateLimitProvider = SystemRateLimitStatus['providers'][number];
-
-/** Named accounts' labels by the key their rate-limit row carries, `provider::id`: a Claude account
- *  is limited under `anthropic`, a PI account under its provider. An id alone is unique only within
- *  its backend. */
-export function accountLimitNames(views: readonly ConnectionView[] | null | undefined): ConnectionNames {
-  return Object.fromEntries((views ?? []).filter((view) => view.kind === 'account')
-    .map((view) => [`${view.backend === 'claude' ? 'anthropic' : view.provider}::${view.id}`, view.label]));
-}
-
-function displayName(raw: RawRateLimitProvider, names: ConnectionNames, lang: Lang): string {
-  const account = raw.key && Object.hasOwn(names, raw.key) ? names[raw.key] : null;
-  return account ? fmt(pickVocab(lang).accountsAccountName, { provider: raw.displayName, account }) : raw.displayName;
-}
-
-function buildProvider(
-  raw: RawRateLimitProvider,
-  nowSec: number,
-  lang: Lang,
-  names: ConnectionNames,
-): RateLimitProviderView | null {
-  const windows = raw.windows
-    .filter((window) => window.resetsAt > nowSec)
-    .sort((a, b) => a.resetsAt - b.resetsAt
-      || a.type.localeCompare(b.type)
-      || (a.label ?? '').localeCompare(b.label ?? ''))
-    .map((window) => buildWindow(window, nowSec, lang));
-  if (windows.length === 0) return null;
-  const recoveryAt = Math.max(...windows.map((window) => window.resetsAt));
-  const waitingSessions = raw.waitingSessions ?? 0;
+function buildAccount(raw: QuotaGateAccountInfo, nowSec: number, lang: Lang): QuotaAccountView | null {
+  if (raw.state === 'ok') return null;
+  const L = pickVocab(lang);
+  const at = (sec: number) => clockOrDate(sec * 1000, nowSec * 1000, lang);
+  const releasable = raw.route !== null && (raw.state === 'paused' || raw.state === 'stopping' || raw.state === 'near');
+  const releasedAt = raw.releasedUntil === null ? null : at(raw.releasedUntil);
   return {
-    key: raw.key ?? raw.provider, provider: raw.provider, displayName: displayName(raw, names, lang), recoveryAt,
-    recoveryCountdown: formatRateLimitCountdown(recoveryAt - nowSec, lang),
-    waitingLabel: waitingLabel(waitingSessions, lang), windows,
+    key: raw.key, provider: raw.provider, route: raw.route, displayName: raw.displayName, state: raw.state,
+    stateLabel: L[STATE_LABEL[raw.state]],
+    countdown: countdown(raw.releasedUntil ?? raw.blockedUntil, nowSec, lang),
+    windows: raw.windows.filter((window) => window.utilization !== null || window.state !== 'ok')
+      .map((window) => buildWindow(window, nowSec, lang)),
+    heldSessions: raw.heldSessions, heldReports: raw.heldReports,
+    releaseUntilLabel: releasable && raw.blockedUntil !== null ? fmt(L.qgRelease, { at: at(raw.blockedUntil) }) : null,
+    releasedAt, releasedUntilLabel: releasedAt === null ? null : fmt(L.qgReleasedUntil, { at: releasedAt }),
+    canRelease: releasable, canRestore: raw.state === 'released', canClearOutage: raw.state === 'outage',
   };
 }
 
-function singleProviderLabel(provider: RateLimitProviderView): string {
-  return `${provider.displayName} · ${provider.recoveryCountdown}`;
+function heldSummary(row: QuotaHeldSession, nowSec: number, lang: Lang): string {
+  const L = pickVocab(lang);
+  return [
+    ...(row.reports > 0 ? [fmt(L.qgHeldReports, { n: row.reports })] : []),
+    ...(row.resume ? [L.qgHeldResume] : []),
+    ...(row.unsent > 0 ? [fmt(L.qgHeldUnsent, { n: row.unsent })] : []),
+    ...(row.oldestAt !== null ? [fmt(L.qgHeldOldest, { ago: relTime(row.oldestAt, nowSec * 1000, lang) })] : []),
+  ].join(' · ');
 }
 
-function aggregateLabel(count: number, countdown: string, lang: Lang): string {
-  return fmt(pickVocab(lang).rlAggregate, { count, countdown });
-}
-
-/** `names` labels named accounts by their row key (see accountLimitNames). */
-export function buildRateLimitView(
-  status: SystemRateLimitStatus | null | undefined,
-  nowSec: number,
-  lang: Lang,
-  names: ConnectionNames = {},
-): RateLimitView | null {
-  const providers = (status?.providers ?? [])
-    .map((provider) => buildProvider(provider, nowSec, lang, names))
-    .filter((provider): provider is RateLimitProviderView => provider !== null)
-    .sort((a, b) => a.displayName.localeCompare(b.displayName) || a.key.localeCompare(b.key));
-  if (providers.length === 0) return null;
-  const firstRecoveryAt = Math.min(...providers.map((provider) => provider.recoveryAt));
-  const firstCountdown = formatRateLimitCountdown(firstRecoveryAt - nowSec, lang);
+function buildHeld(row: QuotaHeldSession, names: Map<string, string>, nowSec: number, lang: Lang): QuotaHeldView {
   return {
-    lang,
-    providers,
-    label: providers.length === 1
-      ? singleProviderLabel(providers[0])
-      : aggregateLabel(providers.length, firstCountdown, lang),
+    sessionId: row.sessionId, projectId: row.projectId, title: row.label || pickVocab(lang).qgUntitled,
+    accountName: row.key ? names.get(row.key) ?? null : null, summary: heldSummary(row, nowSec, lang),
   };
+}
+
+function worstWindow(account: QuotaAccountView): QuotaWindowView | undefined {
+  const order = { ok: 0, near: 1, paused: 2, stopping: 3, exhausted: 4 };
+  return [...account.windows].sort((a, b) => order[b.state] - order[a.state] || (b.utilization ?? 0) - (a.utilization ?? 0))[0];
+}
+
+function singleLabel(account: QuotaAccountView, lang: Lang): string {
+  const L = pickVocab(lang);
+  const window = worstWindow(account);
+  if (account.state === 'released') return fmt(L.qgBannerReleased, { name: account.displayName, at: account.releasedAt ?? '' });
+  if (account.state === 'near' && window) return fmt(L.qgBannerNear, { name: account.displayName, window: window.label, pct: window.percentLabel });
+  if (!window) return [account.displayName, account.stateLabel, account.countdown].filter(Boolean).join(' · ');
+  return fmt(L.qgBannerWindow, { name: account.displayName, window: window.label, pct: window.percentLabel, countdown: account.countdown ?? account.stateLabel });
+}
+
+function bannerLabel(accounts: QuotaAccountView[], heldItems: number, lang: Lang): string {
+  const blocking = accounts.filter((account) => BLOCKING.has(account.state));
+  const lead = blocking.length > 1
+    ? fmt(pickVocab(lang).rlAggregate, { count: blocking.length, countdown: blocking.map((a) => a.countdown).find(Boolean) ?? '—' })
+    : singleLabel(blocking[0] ?? accounts[0], lang);
+  return heldItems > 0 ? fmt(pickVocab(lang).qgBannerHeld, { label: lead, n: heldItems }) : lead;
+}
+
+/** The banner and its details: accounts that hold or are about to hold work, and the held work. */
+export function buildRateLimitView(status: SystemQuotaGate | null | undefined, nowSec: number, lang: Lang): RateLimitView | null {
+  const accounts = (status?.accounts ?? []).filter((account) => SHOWN.has(account.state))
+    .map((account) => buildAccount(account, nowSec, lang))
+    .filter((account): account is QuotaAccountView => account !== null)
+    .sort((a, b) => RANK[b.state] - RANK[a.state] || a.displayName.localeCompare(b.displayName));
+  const names = new Map((status?.accounts ?? []).map((account) => [account.key, account.displayName]));
+  const held = (status?.held ?? []).map((row) => buildHeld(row, names, nowSec, lang));
+  if (accounts.length === 0 && held.length === 0) return null;
+  const heldItems = (status?.held ?? []).reduce((sum, row) => sum + row.reports + (row.resume ? 1 : 0) + row.unsent, 0);
+  const label = accounts.length ? bannerLabel(accounts, heldItems, lang) : fmt(pickVocab(lang).qgBannerHeld, { label: pickVocab(lang).qgHeldTitle, n: heldItems });
+  const tone = heldItems > 0 || accounts.some((account) => BLOCKING.has(account.state)) ? 'waiting' : 'quiet';
+  return { lang, label, tone, accounts, held };
+}
+
+/** Release presets offered beside "until the reset": one and three hours. */
+export const RELEASE_PRESETS_SEC = [3600, 3 * 3600] as const;
+
+export function releasePresetLabel(seconds: number, lang: Lang): string {
+  return formatSpanPrecise(seconds * 1000, lang);
 }

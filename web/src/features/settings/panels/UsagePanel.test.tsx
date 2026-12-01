@@ -103,6 +103,9 @@ vi.mock('@/lib/trpc', () => ({
       redeemUsageReset: {
         mutationOptions: (options: object) => ({ __kind: 'system.redeemUsageReset', ...options }),
       },
+      quotaGate: {
+        queryOptions: () => ({ __kind: 'system.quotaGate', queryKey: ['system.quotaGate', {}] }),
+      },
     },
     config: {
       get: {
@@ -119,6 +122,7 @@ vi.mock('@/lib/trpc', () => ({
 vi.mock('@tanstack/react-query', async importOriginal => ({
   ...await importOriginal<typeof import('@tanstack/react-query')>(),
   useQuery: (options: any) => {
+    if (options.__kind === 'system.quotaGate') return { data: { accounts: [], held: [] }, isLoading: false, isError: false };
     if (options.__kind === 'config.get') {
       return {
         data: harness.configError || harness.configLoading ? undefined : currentConfig,

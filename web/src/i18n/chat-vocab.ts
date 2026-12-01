@@ -2,6 +2,10 @@
 export const chatEn = {
   noticeQuotaPausedHard: 'Quota exhausted — new requests are waiting for reset or confirmed recovery. Human input is retained unsent without automatic retry; automatic reports stay queued. Active tools and external jobs continue.',
   noticeQuotaPausedSoft: 'Automatic turns are paused at the configured quota threshold. Reports are durably queued; active work continues.',
+  noticeQuotaPausedSoftDetail: 'Automatic turns paused: {account} {window} is at {pct}, past its {threshold} line. It resets {at}. Reports wait here; running work continues.',
+  noticeQuotaPausedHardDetail: '{account} {window} is used up and the provider refuses requests until {at}. Your messages stay unsent; reports stay queued.',
+  noticeQuotaRelease: 'Release account',
+  noticeResumeNow: 'Resume now',
   noticeDeliveryUncertain: 'Delivery acknowledgement is ambiguous after an interruption. Content is retained under batch {batchId} and will not be automatically replayed. You can inspect it and decide what to do.',
   chatThinking: 'Thinking',
   chatThinkingLive: 'Thinking…',
@@ -154,6 +158,10 @@ export const chatEn = {
 export const chatZh: Record<keyof typeof chatEn, string> = {
   noticeQuotaPausedHard: '配额已耗尽，新请求需等待重置或确认恢复。人工输入保留为未发送，不会自动重试；自动报告保留在队列中。运行中的工具和外部任务继续执行。',
   noticeQuotaPausedSoft: '已达到配置的配额阈值，自动轮次已暂停。报告已持久排队，正在进行的工作继续执行。',
+  noticeQuotaPausedSoftDetail: '自动回合已暂停：{account} 的{window}额度 {pct}，已过 {threshold} 线，{at} 重置。报告在此暂存，正在进行的工作不受影响。',
+  noticeQuotaPausedHardDetail: '{account} 的{window}额度已用尽，provider 在 {at} 前拒绝请求。你的消息保留为未发送，报告保留在队列中。',
+  noticeQuotaRelease: '放行此账号',
+  noticeResumeNow: '立即续跑',
   noticeDeliveryUncertain: '中断后无法确认交付回执。内容已保留在批次 {batchId} 下，不会自动重放。你可以检查内容并决定如何处理。',
   chatThinking: '思考',
   chatThinkingLive: '思考中…',

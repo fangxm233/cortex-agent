@@ -22,6 +22,7 @@ export interface HeldSession {
   sessionId: string;
   channel: string;
   label: string | null;
+  projectId: string | null;
   /** The account the session runs on, `provider::route`; null when it cannot be resolved. */
   key: string | null;
   /** Automatic reports and other held deliveries. */
@@ -45,25 +46,28 @@ function resumeSession(entry: ResumeEntry): string | null {
   return entry.trackSessionId ?? sessionOf(entry.channel);
 }
 
-async function sessionKey(sessionId: string, channel: string): Promise<{ label: string | null; key: string | null }> {
+type SessionFacts = Pick<HeldSession, 'label' | 'projectId' | 'key'>;
+
+async function sessionFacts(sessionId: string, channel: string): Promise<SessionFacts> {
   const session = await sessionStore.getById(sessionId).catch(() => null);
-  if (!session) return { label: null, key: null };
+  if (!session) return { label: null, projectId: null, key: null };
+  const own = { label: session.label ?? null, projectId: session.projectId ?? null };
   try {
     const selection = resolveRunSelection({ channel, session });
-    return { label: session.label ?? null, key: `${resolveRateLimitProvider(selection)}::${routeName(selection)}` };
+    return { ...own, key: `${resolveRateLimitProvider(selection)}::${routeName(selection)}` };
   } catch {
-    return { label: session.label ?? null, key: null };
+    return { ...own, key: null };
   }
 }
 
-function emptyRow(sessionId: string, channel: string): Omit<HeldSession, 'label' | 'key'> {
+function emptyRow(sessionId: string, channel: string): Omit<HeldSession, keyof SessionFacts> {
   return { sessionId, channel, reports: 0, oldestAt: null, origins: [], resume: false, unsent: 0 };
 }
 
 function mergeRows(
   deliveries: HeldDeliverySummary[], resumes: ResumeEntry[], unsent: Array<{ sessionId: string; channel: string }>,
-): Map<string, Omit<HeldSession, 'label' | 'key'>> {
-  const rows = new Map<string, Omit<HeldSession, 'label' | 'key'>>();
+): Map<string, Omit<HeldSession, keyof SessionFacts>> {
+  const rows = new Map<string, Omit<HeldSession, keyof SessionFacts>>();
   const row = (sessionId: string, channel: string) => rows.get(sessionId) ?? rows.set(sessionId, emptyRow(sessionId, channel)).get(sessionId)!;
   for (const item of deliveries) Object.assign(row(item.sessionId, item.channel), { reports: item.count, oldestAt: item.oldestAt, origins: item.origins });
   for (const entry of resumes) {
@@ -78,7 +82,7 @@ export async function listHeldSessions(): Promise<HeldSession[]> {
   const unsent = (await pendingInjectionRepo.listAll()).filter((record) => !!record.unsentAt);
   const rows = mergeRows(await deferredDeliveryRepo.heldSummary(), pendingResumes(), unsent);
   const held: HeldSession[] = [];
-  for (const row of rows.values()) held.push({ ...row, ...await sessionKey(row.sessionId, row.channel) });
+  for (const row of rows.values()) held.push({ ...row, ...await sessionFacts(row.sessionId, row.channel) });
   return held.sort((a, b) => (a.oldestAt ?? Infinity) - (b.oldestAt ?? Infinity) || a.sessionId.localeCompare(b.sessionId));
 }
 

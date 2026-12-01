@@ -2,7 +2,8 @@ import type { CSSProperties } from 'react';
 import { MENU_FOCUS } from '@/design/MenuChrome';
 import type { AuthNoticeAction, ChatNoticeLevel, NoticeAction } from '@cortex-agent/ui-contract';
 import { useOptionalLoginFlow } from '@/features/auth/LoginFlowProvider';
-import { fmt, useVocab, useVocabOptional, type Vocab } from '@/i18n';
+import { fmt, useLangOptional, useVocab, useVocabOptional, type Lang, type Vocab } from '@/i18n';
+import { QuotaNoticeActions, SendHeldButton, quotaNoticeText } from './QuotaNoticeActions';
 import { ClaudeUpdateNoticeButton } from '@/features/claude-code-update/ClaudeUpdateNoticeButton';
 
 export interface NoticeTone {
@@ -47,6 +48,10 @@ export interface ChatNoticeProps {
   onNoticeAction?: (action: NoticeAction) => void;
   /** Set once the action has been taken — the control stays visible but inert. */
   noticeActionDone?: boolean;
+  /** The session the notice belongs to: quota notices act on its held work. */
+  sessionId?: string;
+  /** Opens the usage settings; absent where there is none. */
+  onAdjustQuota?: () => void;
 }
 
 function actionButtonStyle(color: string, disabled: boolean): CSSProperties {
@@ -58,28 +63,42 @@ function actionButtonStyle(color: string, disabled: boolean): CSSProperties {
   };
 }
 
-function NoticeActionButton({
-  action, tone, done, onAction,
-}: {
+interface NoticeActionProps {
   action: NoticeAction;
   tone: NoticeTone;
   done: boolean;
   onAction?: (action: NoticeAction) => void;
-}) {
+  sessionId?: string;
+  onAdjustQuota?: () => void;
+}
+
+function CancelResumeButtons({ action, tone, done, onAction, sessionId }: NoticeActionProps) {
   const L = useVocab();
+  return (
+    <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 6, alignSelf: 'center' }}>
+      {sessionId && !done ? <SendHeldButton sessionId={sessionId} color={tone.fg} label={L.noticeResumeNow} /> : null}
+      {onAction ? (
+        <button
+          type="button" className={MENU_FOCUS} data-notice-action={action.kind} disabled={done}
+          onClick={() => onAction(action)}
+          style={actionButtonStyle(tone.fg, done)}
+        >
+          {done ? L.noticeCancelResumeDone : L.noticeCancelResume}
+        </button>
+      ) : null}
+    </span>
+  );
+}
+
+function NoticeActionButton(props: NoticeActionProps) {
+  const { action, tone } = props;
   if (action.kind === 'update-claude-code') {
     return <ClaudeUpdateNoticeButton required={action.required} style={(disabled) => actionButtonStyle(tone.fg, disabled)} />;
   }
-  if (action.kind !== 'cancel-resume' || !onAction) return null;
-  return (
-    <button
-      type="button" className={MENU_FOCUS} data-notice-action={action.kind} disabled={done}
-      onClick={() => onAction(action)}
-      style={actionButtonStyle(tone.fg, done)}
-    >
-      {done ? L.noticeCancelResumeDone : L.noticeCancelResume}
-    </button>
-  );
+  if (action.kind === 'quota-paused') {
+    return <QuotaNoticeActions action={action} sessionId={props.sessionId} color={tone.fg} onAdjust={props.onAdjustQuota} />;
+  }
+  return action.kind === 'cancel-resume' ? <CancelResumeButtons {...props} /> : null;
 }
 
 function AuthActionButton({ action }: { action: AuthNoticeAction }) {
@@ -96,10 +115,11 @@ function AuthActionButton({ action }: { action: AuthNoticeAction }) {
   );
 }
 
-function localizedNoticeText(text: string, action: NoticeAction | undefined, vocab: Vocab): string {
+function localizedNoticeText(text: string, action: NoticeAction | undefined, vocab: Vocab, lang: Lang): string {
   switch (action?.kind) {
     case 'cancel-resume': return vocab.noticeRateLimitAutoResume;
-    case 'quota-paused': return action.reason === 'hard' ? vocab.noticeQuotaPausedHard : vocab.noticeQuotaPausedSoft;
+    case 'quota-paused': return quotaNoticeText(action, vocab, lang)
+      ?? (action.reason === 'hard' ? vocab.noticeQuotaPausedHard : vocab.noticeQuotaPausedSoft);
     case 'delivery-uncertain': return fmt(vocab.noticeDeliveryUncertain, { batchId: action.batchId });
     default: return text;
   }
@@ -107,10 +127,10 @@ function localizedNoticeText(text: string, action: NoticeAction | undefined, voc
 
 export function ChatNotice({
   level, text, authAction,
-  noticeAction, onNoticeAction, noticeActionDone = false,
+  noticeAction, onNoticeAction, noticeActionDone = false, sessionId, onAdjustQuota,
 }: ChatNoticeProps): JSX.Element {
   const tone = TONES[level];
-  const localizedText = localizedNoticeText(text, noticeAction, useVocabOptional());
+  const localizedText = localizedNoticeText(text, noticeAction, useVocabOptional(), useLangOptional());
   const style: CSSProperties = {
     display: 'flex', alignItems: 'flex-start', gap: 9, width: '100%',
     margin: '0 auto', padding: '9px 12px', boxSizing: 'border-box', borderRadius: 'var(--r-card)',
@@ -136,6 +156,7 @@ export function ChatNotice({
       {noticeAction ? (
         <NoticeActionButton
           action={noticeAction} tone={tone} done={noticeActionDone} onAction={onNoticeAction}
+          sessionId={sessionId} onAdjustQuota={onAdjustQuota}
         />
       ) : null}
     </div>

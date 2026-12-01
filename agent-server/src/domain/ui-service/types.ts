@@ -1634,6 +1634,7 @@ export interface QuotaHeldSession {
   sessionId: string;
   channel: string;
   label: string | null;
+  projectId: string | null;
   /** The account the session runs on, `provider::route`; null when it cannot be resolved. */
   key: string | null;
   reports: number;

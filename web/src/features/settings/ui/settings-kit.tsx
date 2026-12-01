@@ -367,11 +367,22 @@ export function SLinkAction({ onClick, tone = 'accent', disabled, children, clas
 // ── Meter ───────────────────────────────────────────────────────────────────
 /** A thin spend/quota bar. The track is a line tint so it reads as recessed on glass. An optional
  *  marker draws a thin tick at a percentage, e.g. where a limit kicks in. */
-export function SMeter({ percent, tone = 'var(--proto-accent)', height = 4, marker }: {
+function MeterMarker({ at, color, data }: { at: number; color: string; data: string }) {
+  return (
+    <span {...{ [data]: '' }} aria-hidden="true" style={{
+      position: 'absolute', top: -2, bottom: -2, width: 2, borderRadius: 1,
+      left: `calc(${Math.max(0, Math.min(100, at))}% - 1px)`, background: color, opacity: 0.7,
+    }} />
+  );
+}
+
+/** A thin usage bar; `marker` marks a threshold, `stopMarker` a second, harder one. */
+export function SMeter({ percent, tone = 'var(--proto-accent)', height = 4, marker, stopMarker }: {
   percent: number;
   tone?: string;
   height?: number;
   marker?: number;
+  stopMarker?: number;
 }) {
   const width = Math.max(0, Math.min(100, percent));
   const track = (
@@ -379,14 +390,12 @@ export function SMeter({ percent, tone = 'var(--proto-accent)', height = 4, mark
       <div style={{ width: `${width}%`, height: '100%', borderRadius: 'var(--r-pill)', background: tone, transition: 'width .2s' }} />
     </div>
   );
-  if (marker == null) return track;
+  if (marker == null && stopMarker == null) return track;
   return (
     <div style={{ position: 'relative' }}>
       {track}
-      <span data-meter-marker aria-hidden="true" style={{
-        position: 'absolute', top: -2, bottom: -2, width: 2, borderRadius: 1,
-        left: `calc(${Math.max(0, Math.min(100, marker))}% - 1px)`, background: 'var(--proto-muted-2)', opacity: 0.7,
-      }} />
+      {marker == null ? null : <MeterMarker at={marker} color="var(--proto-muted-2)" data="data-meter-marker" />}
+      {stopMarker == null ? null : <MeterMarker at={stopMarker} color="var(--proto-danger)" data="data-meter-stop-marker" />}
     </div>
   );
 }

@@ -503,7 +503,8 @@ const ROW_RENDERERS: { [K in ChatRow['kind']]: RowRenderer<K> } = {
   notice: ({ row, dimmed, copyText, ctx }) => (
     <Dimmable dimmed={dimmed} copyText={copyText}>
       <ChatNotice level={row.level} text={row.text} authAction={row.authAction} noticeAction={row.noticeAction}
-        onNoticeAction={ctx.interactions?.onCancelResume} noticeActionDone={ctx.interactions?.resumeCancelled} />
+        onNoticeAction={ctx.interactions?.onCancelResume} noticeActionDone={ctx.interactions?.resumeCancelled}
+        sessionId={ctx.streamKey} />
     </Dimmable>
   ),
   interaction: ({ row, dimmed, copyText, ctx }) => (

@@ -1,12 +1,11 @@
-import { forwardRef, type ButtonHTMLAttributes, type CSSProperties } from 'react';
+import { forwardRef, type ButtonHTMLAttributes } from 'react';
 import '@/design/content-surfaces.css';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useTRPC } from '@/lib/trpc';
 import { Popover } from '@/design/Popover';
 import { MBottomSheet } from '@/design';
 import { MC, MONO } from '@/design/mobile-tokens';
 import { useVocab } from '@/i18n';
-import type { RateLimitProviderView, RateLimitView } from './rate-limit-vm';
+import type { RateLimitView } from './rate-limit-vm';
+import { RateLimitDetails, type QuotaDetailsProps } from './QuotaGateDetails';
 
 interface StatusProps {
   status: RateLimitView | null;
@@ -16,12 +15,12 @@ interface StatusProps {
 // into this element — they MUST be spread onto the real <button> or the popover never opens.
 //
 // Rail banner trigger — the left rail stacks throttle and approvals in one attention zone above the
-// footer, so this keeps the approvals banner's SHAPE (full-width row, pulsing dot, label) while
-// carrying the waiting tokens, which is what distinguishes "wait it out" from "act on it".
+// footer, so this keeps the approvals banner's SHAPE (full-width row, pulsing dot, label). A quiet
+// banner (near a limit, or released) drops the fill so held work still stands out.
 const RailBannerTrigger = forwardRef<
   HTMLButtonElement,
-  { label: string } & ButtonHTMLAttributes<HTMLButtonElement>
->(function RailBannerTrigger({ label, ...triggerProps }, ref) {
+  { label: string; quiet: boolean } & ButtonHTMLAttributes<HTMLButtonElement>
+>(function RailBannerTrigger({ label, quiet, ...triggerProps }, ref) {
   const L = useVocab();
   return (
     <button
@@ -31,13 +30,14 @@ const RailBannerTrigger = forwardRef<
       className={`content-surface ${triggerProps.className ?? ''}`}
       aria-label={L.rlStatusAria}
       title={label}
+      data-quota-banner={quiet ? 'quiet' : 'waiting'}
       style={{
         width: '100%',
         // Same fixed height as the approvals banner stacked beneath it (LeftRail attention zone).
         height: 34,
         padding: '0 12px',
         border: '1px solid var(--pill-waiting-bg)',
-        background: 'var(--pill-waiting-bg)',
+        background: quiet ? 'transparent' : 'var(--pill-waiting-bg)',
         color: 'var(--pill-waiting-fg)',
         borderRadius: 'var(--r-control)',
         display: 'flex',
@@ -51,13 +51,7 @@ const RailBannerTrigger = forwardRef<
     >
       <span
         aria-hidden="true"
-        style={{
-          width: 7,
-          height: 7,
-          borderRadius: '50%',
-          background: 'var(--pill-waiting-fg)',
-          flex: 'none',
-        }}
+        style={{ width: 7, height: 7, borderRadius: '50%', background: 'var(--pill-waiting-fg)', flex: 'none', opacity: quiet ? 0.5 : 1 }}
       />
       <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
         {label}
@@ -66,11 +60,13 @@ const RailBannerTrigger = forwardRef<
   );
 });
 
-export function RailRateLimitStatus({ status }: StatusProps): JSX.Element | null {
+export function RailRateLimitStatus({
+  status, onAdjust, onOpenSession,
+}: StatusProps & Pick<QuotaDetailsProps, 'onAdjust' | 'onOpenSession'>): JSX.Element | null {
   if (!status) return null;
   return (
-    <Popover trigger={<RailBannerTrigger label={status.label} />} side="top" align="center">
-      <RateLimitDetails status={status} />
+    <Popover trigger={<RailBannerTrigger label={status.label} quiet={status.tone === 'quiet'} />} side="top" align="center">
+      <RateLimitDetails status={status} onAdjust={onAdjust} onOpenSession={onOpenSession} />
     </Popover>
   );
 }
@@ -90,7 +86,7 @@ export function MobileRateLimitStatus({
       onClick={onOpen}
       style={{
         border: `1px solid ${MC.amberBorder}`,
-        background: MC.amberBg,
+        background: status.tone === 'quiet' ? 'transparent' : MC.amberBg,
         color: MC.amberText,
         borderRadius: 'var(--r-pill)',
         padding: '3px 7px',
@@ -107,86 +103,7 @@ export function MobileRateLimitStatus({
   );
 }
 
-function clearButtonStyle(mobile: boolean, busy: boolean): CSSProperties {
-  const border = mobile ? MC.amberBorder : 'var(--pill-waiting-bg)';
-  return {
-    border: `1px solid ${border}`, background: 'transparent',
-    color: mobile ? MC.amberText : 'var(--pill-waiting-fg)', borderRadius: 'var(--r-pill)',
-    padding: '2px 8px', font: "600 11px 'IBM Plex Mono',monospace",
-    cursor: busy ? 'progress' : 'pointer', opacity: busy ? 0.6 : 1,
-  };
-}
-
-/** Lifts one row's throttle early via system.clearRateLimit (its `provider::route` key); refreshes
- *  the status query. */
-function ClearRateLimitButton({ target, mobile = false }: { target: string; mobile?: boolean }): JSX.Element {
-  const L = useVocab();
-  const trpc = useTRPC();
-  const queryClient = useQueryClient();
-  const clearMut = useMutation(trpc.system.clearRateLimit.mutationOptions({
-    onSuccess: () => void queryClient.invalidateQueries(trpc.system.rateLimitStatus.queryFilter()),
-  }));
-  const busy = clearMut.isPending;
-  return (
-    <button
-      type="button" disabled={busy}
-      title={L.rlClearTitle}
-      onClick={() => clearMut.mutate({ provider: target })}
-      style={clearButtonStyle(mobile, busy)}
-    >
-      {busy ? L.rlClearing : L.rlClear}
-    </button>
-  );
-}
-
-function ProviderWindows(props: { provider: RateLimitProviderView; muted: string }) {
-  return props.provider.windows.map((window) => (
-    <div
-      key={`${window.type}:${window.typeLabel}:${window.resetsAt}`}
-      style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginTop: 6, color: props.muted }}
-    >
-      <span style={{ font: `600 11px ${MONO}` }}>{window.typeLabel}</span>
-      <span style={{ marginLeft: 'auto', font: `500 11px ${MONO}` }}>
-        {window.resetLabel}
-      </span>
-    </div>
-  ));
-}
-
-function ProviderDetails(props: {
-  provider: RateLimitProviderView; index: number; mobile: boolean;
-}) {
-  const { provider, index, mobile } = props;
-  const muted = mobile ? MC.muted : 'var(--proto-muted)';
-  const line = mobile ? MC.hairline : 'var(--proto-line)';
-  const amber = mobile ? MC.amberText : 'var(--pill-waiting-fg)';
-  return (
-    <div style={{ borderTop: index > 0 ? `1px solid ${line}` : 'none', paddingTop: index > 0 ? 9 : 0, marginTop: index > 0 ? 9 : 0 }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 8 }}>
-        <span style={{ fontSize: 11, fontWeight: 700 }}>{provider.displayName}</span>
-        <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
-          <ClearRateLimitButton target={provider.key} mobile={mobile} />
-          <span style={{ font: `600 11px ${MONO}`, color: amber }}>{provider.recoveryCountdown}</span>
-        </span>
-      </div>
-      <div style={{ marginTop: 4, color: muted, font: `500 11px ${MONO}` }}>{provider.waitingLabel}</div>
-      <ProviderWindows provider={provider} muted={muted} />
-    </div>
-  );
-}
-
-export function RateLimitDetails({ status, mobile = false }: { status: RateLimitView; mobile?: boolean }): JSX.Element {
-  const L = useVocab();
-  const ink = mobile ? MC.ink : 'var(--proto-ink)';
-  return (
-    <div className="content-surface" style={{ minWidth: mobile ? 0 : 230, color: ink }}>
-      <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8 }}>{L.rlDetailsTitle}</div>
-      {status.providers.map((provider, index) => (
-        <ProviderDetails key={provider.key} provider={provider} index={index} mobile={mobile} />
-      ))}
-    </div>
-  );
-}
+export { RateLimitDetails };
 
 export function MobileRateLimitSheet({
   status,
