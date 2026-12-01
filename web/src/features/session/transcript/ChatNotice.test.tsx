@@ -38,7 +38,7 @@ describe('ChatNotice', () => {
             <ChatNotice level="warning" text="server fallback" noticeAction={action} onNoticeAction={onAction} />
           </LangProvider>,
         );
-        expect(renderer.root.findAllByType('span')[1].children).toEqual([expected]);
+        expect(renderer.root.findAllByType('span')[2].children).toEqual([expected]);
         expect(renderer.root.findAllByType('button')).toHaveLength(0);
         expect(onAction).not.toHaveBeenCalled();
 
@@ -106,7 +106,7 @@ describe('ChatNotice quota detail', () => {
       window: { type: 'seven_day', utilization: 1, threshold: null, resetsAt: null },
     };
     const renderer = create(<LangProvider><ChatNotice level="warning" text="server fallback" noticeAction={action} /></LangProvider>);
-    expect(renderer.root.findAllByType('span')[1].children).toEqual([
+    expect(renderer.root.findAllByType('span')[2].children).toEqual([
       'Anthropic (school) 7 days is used up and the provider refuses requests until —. Your messages stay unsent; reports stay queued.',
     ]);
     expect(renderer.root.findAllByType('button')).toHaveLength(0);

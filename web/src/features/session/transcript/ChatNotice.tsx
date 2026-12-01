@@ -149,16 +149,19 @@ export function ChatNotice({
       >
         {tone.icon}
       </span>
-      <span style={{ flex: 1 }}>{localizedText}</span>
-      {authAction ? (
-        <AuthActionButton action={authAction} />
-      ) : null}
-      {noticeAction ? (
-        <NoticeActionButton
-          action={noticeAction} tone={tone} done={noticeActionDone} onAction={onNoticeAction}
-          sessionId={sessionId} onAdjustQuota={onAdjustQuota}
-        />
-      ) : null}
+      {/* The controls sit beside the text while both fit and drop below it on a narrow screen. */}
+      <span style={{ flex: 1, minWidth: 0, display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 9, rowGap: 7 }}>
+        <span style={{ flex: '1 1 240px', minWidth: 0 }}>{localizedText}</span>
+        {authAction ? (
+          <AuthActionButton action={authAction} />
+        ) : null}
+        {noticeAction ? (
+          <NoticeActionButton
+            action={noticeAction} tone={tone} done={noticeActionDone} onAction={onNoticeAction}
+            sessionId={sessionId} onAdjustQuota={onAdjustQuota}
+          />
+        ) : null}
+      </span>
     </div>
   );
 }
