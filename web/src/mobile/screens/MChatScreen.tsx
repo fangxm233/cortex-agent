@@ -24,7 +24,7 @@ import { normalizeMobilePath } from '../mobile-route-manifest';
 import { SAME_SCREEN_STATE } from '../MobileAnimatedOutlet';
 import { MChatView } from './MChatView';
 import { UnsentActionsProvider } from '@/features/session/transcript/UnsentActionsProvider';
-import { awaitsModel } from '@/features/session/transcript/transcript-vm';
+import { awaitsModel, fillPreviews, previewSlot } from '@/features/session/transcript/transcript-vm';
 import {
   buildMobileChatRows, mobileRunStatus,
   type ChatHeaderStatus, type SelectionSheetRow, type PendingAttachmentVM,
@@ -154,13 +154,21 @@ export function MChatScreen(): JSX.Element {
   const chat = useChatSession(sessionId, active, {
     isDraft, projectId: route.projectId ?? 'general', scheduledRuns: route.scheduledSessions,
   });
-  const rows = useMemo(
+  // Built with the previews as slots (see fillPreviews): a streamed delta then fills one row instead
+  // of rebuilding the whole transcript.
+  const streamSlot = previewSlot(chat.streamingText);
+  const thoughtSlot = previewSlot(chat.thinkingText);
+  const baseRows = useMemo(
     () => buildMobileChatRows(chat.transcript, chat.liveTail, {
-      streaming: chat.streaming, running: chat.running, streamingText: chat.streamingText, thinkingText: chat.thinkingText,
+      streaming: chat.streaming, running: chat.running, streamingText: streamSlot, thinkingText: thoughtSlot,
       pendingUser: chat.pendingUser, stripScheduledPrefix: !!active?.scheduleId || chat.isScheduledRun, lang,
     }),
-    [chat.transcript, chat.liveTail, chat.streaming, chat.running, chat.streamingText, chat.thinkingText, chat.pendingUser,
+    [chat.transcript, chat.liveTail, chat.streaming, chat.running, streamSlot, thoughtSlot, chat.pendingUser,
       active?.scheduleId, chat.isScheduledRun, lang],
+  );
+  const rows = useMemo(
+    () => fillPreviews(baseRows, chat.streamingText, chat.thinkingText),
+    [baseRows, chat.streamingText, chat.thinkingText],
   );
 
   const [systemLines, setSystemLines] = useState<string[]>([]);

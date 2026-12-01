@@ -15,6 +15,7 @@ import {
 import type { PendingUserMessage } from './pending-user';
 import { boardActionOf } from './board-rows';
 import { waitpointOf } from './wait-rows';
+import { memoByString } from './string-memo';
 import {
   addWorkerUpdate, createTeamBuild, finishTeamRows, parseWorkerMessage, placeTeamAction, progressUpdate,
   teamActionOf, type TeamBuild,
@@ -118,7 +119,19 @@ function isSubagentSpawnTool(toolName: string | null | undefined): boolean {
   return toolName === 'Agent' || toolName === 'Task' || toolName === 'agent';
 }
 
+// Transcript messages are immutable query data, handed to every build as the same objects.
+const msgKeys = new WeakMap<TranscriptMessageWithSpawns, string>();
+
 function msgKey(m: TranscriptMessageWithSpawns): string {
+  let key = msgKeys.get(m);
+  if (key === undefined) {
+    key = computeMsgKey(m);
+    msgKeys.set(m, key);
+  }
+  return key;
+}
+
+function computeMsgKey(m: TranscriptMessageWithSpawns): string {
   if (m.type === 'thinking' && m.blockId) return `thinking|${m.blockId}`;
   // Interaction entities have a stable id — key on it so a status change (pending → approved)
   // REPLACES the row instead of duplicating it.
@@ -162,10 +175,10 @@ export function messageTimeLabel(ts: string | undefined, now: Date = new Date())
   return `${d.getFullYear() === now.getFullYear() ? date : `${d.getFullYear()}-${date}`} ${time}`;
 }
 
-function dayStamp(ts: string): string {
+const dayStamp = memoByString((ts: string): string => {
   const d = new Date(ts);
   return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
-}
+}, 20000);
 
 /** `key`: the absolute row the message sits at (see ChatRow's `key`). */
 type FlatMessage = TranscriptMessageWithSpawns & { turnIndex?: number; key: string };
@@ -684,4 +697,39 @@ export function buildTranscriptRows(
   appendTail(state.rows, opts, state.team, dated, () => String(row++));
   finishTeamRows(state.rows);
   return state.rows;
+}
+
+// A streamed block changes several times a second, and each change used to rebuild every row of
+// the transcript. The rows depend only on WHETHER a preview exists, so a surface builds with
+// `previewSlot` in place of the texts — memoized across a block's deltas — and puts the texts in
+// with `fillPreviews`, which copies the row list and replaces just the preview rows.
+
+const PREVIEW_SLOT = '…';
+
+/** A preview's text as a memoizable build takes it: a fixed slot while it exists, else null. */
+export function previewSlot(text: string | null | undefined): string | null {
+  return text ? PREVIEW_SLOT : null;
+}
+
+/** The rows of a build made with `previewSlot`, with the previews' real texts in their slots. */
+export function fillPreviews(rows: ChatRow[], streamingText?: string | null, thinkingText?: string | null): ChatRow[] {
+  let text = streamingText || null;
+  let thought = thinkingText || null;
+  if (!text && !thought) return rows;
+  const out = rows.slice();
+  // Previews are appended after every message, so they are found from the end.
+  for (let i = out.length - 1; i >= 0 && (text || thought); i--) {
+    const r = out[i];
+    if (text && r.kind === 'assistant' && r.preview) {
+      out[i] = { ...r, text };
+      text = null;
+    } else if (thought && r.kind === 'thinking' && r.preview) {
+      out[i] = { ...r, text: thought };
+      thought = null;
+    } else if (thought && r.kind === 'tools' && r.calls.at(-1)?.preview) {
+      out[i] = { ...r, calls: [...r.calls.slice(0, -1), { ...r.calls.at(-1)!, input: thought }] };
+      thought = null;
+    }
+  }
+  return out;
 }

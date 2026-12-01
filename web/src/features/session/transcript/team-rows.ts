@@ -1,6 +1,7 @@
 import type { SystemTurnOrigin, TranscriptMessage } from '@cortex-agent/ui-contract';
 import type { ChatRow } from './chat-row';
 import { systemOriginBody } from './system-origin';
+import { memoByString } from './string-memo';
 
 // Team mode in a lead's transcript. The lead's worker tools (spawn / send / answer / stop) leave the
 // tool-chip run and become rows of their own, and everything its workers send back — reports,
@@ -208,7 +209,7 @@ const HEADER = /^\[Worker (\S+) · ([^·\]]+?)(?: · request_id=([^\s·\]]+))?(?
 const INSTRUCTION = /^(Answer with worker_answer\(|Approve or reject with worker_answer\(|The user may also answer on the worker's own card)/;
 
 /** Plain text of a Markdown snippet, on one line — for clamped previews, not for reading. */
-export function plainLine(text: string): string {
+export const plainLine = memoByString((text: string): string => {
   return text
     .replace(/```[\s\S]*?```/g, ' ')
     .split('\n')
@@ -218,7 +219,7 @@ export function plainLine(text: string): string {
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\s+/g, ' ')
     .trim();
-}
+});
 
 function planTitle(body: string): string {
   const lines = body.split('\n').map((l) => l.trim()).filter(Boolean);
@@ -229,7 +230,15 @@ function planTitle(body: string): string {
 /** A worker's report or request, out of the text the lead received. Null when the header is not
  *  the one the server writes — the row then keeps its plain hint form. */
 export function parseWorkerMessage(origin: SystemTurnOrigin, text: string, ts: string | null): WorkerUpdate | null {
-  if (origin !== 'worker-result' && origin !== 'worker-question') return null;
+  const parsed = origin === 'worker-result' ? parseReport(text) : origin === 'worker-question' ? parseRequest(text) : null;
+  // A fresh object every time: an answer is written onto the request it answers (placeTeamAction).
+  return parsed && { ...parsed, ts };
+}
+
+const parseReport = memoByString((text) => parseWorkerText('worker-result', text));
+const parseRequest = memoByString((text) => parseWorkerText('worker-question', text));
+
+function parseWorkerText(origin: 'worker-result' | 'worker-question', text: string): WorkerUpdate | null {
   const lines = systemOriginBody(text).split('\n');
   const head = HEADER.exec(lines[0]?.trim() ?? '');
   if (!head) return null;
@@ -240,7 +249,7 @@ export function parseWorkerMessage(origin: SystemTurnOrigin, text: string, ts: s
     const body = rest.join('\n').trim();
     const status = what.trim();
     return {
-      kind: 'report', worker, sessionId: null, body, line: plainLine(body), ts,
+      kind: 'report', worker, sessionId: null, body, line: plainLine(body), ts: null,
       ...(status === 'failed' || status === 'stopped' ? { outcome: status } : {}),
     };
   }
@@ -251,13 +260,13 @@ export function parseWorkerMessage(origin: SystemTurnOrigin, text: string, ts: s
     const body = rest.join('\n').trim();
     const first = rest.map((l) => l.trim()).find((l) => /^Q\d+:/.test(l)) ?? rest.find((l) => l.trim()) ?? '';
     return {
-      kind: 'question', worker, sessionId: null, body, line: plainLine(first.replace(/^Q\d+:\s*/, '')), ts,
+      kind: 'question', worker, sessionId: null, body, line: plainLine(first.replace(/^Q\d+:\s*/, '')), ts: null,
       ...(requestId ? { requestId } : {}),
     };
   }
   const body = rest.filter((l) => !l.startsWith('Plan file: ')).join('\n').trim();
   return {
-    kind: 'plan', worker, sessionId: null, body, line: planTitle(body), ts,
+    kind: 'plan', worker, sessionId: null, body, line: planTitle(body), ts: null,
     ...(requestId ? { requestId } : {}),
   };
 }

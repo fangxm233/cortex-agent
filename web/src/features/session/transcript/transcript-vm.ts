@@ -21,7 +21,7 @@ export {
   type ToolCallEntry, type TurnTarget,
 } from './chat-row';
 export {
-  buildTranscriptRows, capsDayDivider, messageTimeLabel, toolCallLabel, type BuildOpts,
+  buildTranscriptRows, capsDayDivider, fillPreviews, messageTimeLabel, previewSlot, toolCallLabel, type BuildOpts,
 } from './transcript-rows';
 export {
   headlineUpdate, openRequest, updateCounts, type TeamActionRow, type TeamActionView, type TeamChatRow,
