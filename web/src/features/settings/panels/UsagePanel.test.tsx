@@ -295,7 +295,7 @@ describe('desktop Settings Usage panel', () => {
     }
   });
 
-  it('shows each row threshold summary and editor only when expanded', () => {
+  it('uses a bare chevron toggle and keeps each row editor collapsed until expanded', () => {
     const renderer = mount();
     const fiveHour = targetKey('anthropic', 'five_hour');
     const fable = targetKey('anthropic', 'model_scoped', 'Fable');
@@ -309,15 +309,11 @@ describe('desktop Settings Usage panel', () => {
 
     expand(renderer, fiveHour);
     expect(summary(fiveHour).props['aria-expanded']).toBe(true);
-    expect(label(fiveHour)).toBe('Throttle at 76%');
+    expect(label(fiveHour)).toBe('');
     expect(thresholdInput(renderer, fiveHour).props.value).toBe('76');
     expect(renderer.root.findAllByProps({ 'data-usage-threshold-input': fable })).toHaveLength(0);
 
-    expand(renderer, fable);
-    expect(label(fable)).toBe('No throttle');
-
     expand(renderer, fiveHour);
-    expect(label(fiveHour)).toBe('');
     expect(renderer.root.findAllByProps({ 'data-usage-threshold-input': fiveHour })).toHaveLength(0);
   });
 

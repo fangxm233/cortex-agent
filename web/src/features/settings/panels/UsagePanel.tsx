@@ -209,27 +209,20 @@ const SOURCE_LABEL: Record<UsagePolicySource, 'qgSourceAccount' | 'qgSourceProvi
   account: 'qgSourceAccount', provider: 'qgSourceProvider', default: 'qgSourceDefault',
 };
 
-function policySummary(policy: UsageWindowPolicyView, L: ReturnType<typeof useVocab>): string {
-  if (!policy.enabled) return L.usageThrottleOff;
-  const stop = policy.stopPercent === null ? '' : ` · ${fmt(L.qgStopAt, { pct: `${policy.stopPercent}%` })}`;
-  return `${L.usageThrottleAt} ${policy.thresholdPercent}%${stop}`;
-}
-
-/** The throttle toggle: a bare chevron while collapsed; the summary shows once the editor is open. */
+/** The throttle toggle: a bare chevron that opens the editor below the reset line. */
 function PolicySummary(props: { policy: UsageWindowPolicyView; open: boolean; onToggle: () => void }) {
   const L = useVocab();
   const { policy } = props;
   return (
     <button
       type="button" data-usage-policy-expand={usagePolicyTargetKey(policy.target)} aria-expanded={props.open}
-      title={L.usagePolicyTitle} aria-label={props.open ? undefined : L.usagePolicyTitle} onClick={props.onToggle}
+      title={L.usagePolicyTitle} aria-label={L.usagePolicyTitle} onClick={props.onToggle}
       style={{
-        ...META_TEXT, marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 5,
-        border: 0, background: 'transparent', padding: props.open ? '2px 0' : '4px 2px 4px 8px', cursor: 'pointer',
+        ...META_TEXT, marginLeft: 'auto', display: 'inline-flex', alignItems: 'center',
+        border: 0, background: 'transparent', padding: '4px 2px 4px 8px', cursor: 'pointer',
         color: props.open ? 'var(--proto-ink)' : policy.enabled ? 'var(--proto-muted)' : 'var(--proto-muted-2)',
       }}
     >
-      {props.open ? policySummary(policy, L) : null}
       <ChevronIcon open={props.open} />
     </button>
   );
