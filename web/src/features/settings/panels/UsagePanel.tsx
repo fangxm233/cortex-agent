@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import { fmt, useVocab } from '@/i18n';
 import {
   ROW_STYLE,
@@ -13,9 +13,7 @@ import {
   S_CONTROL_STYLE,
   Toggle,
 } from '@/features/settings/ui/settings-ui';
-import {
-  formatThresholdDraft, parseThresholdDraft, policyActionState, usePolicyThresholdDraft,
-} from '@/features/usage/usage-policy-controls';
+import { usePolicyEditor } from '@/features/usage/usage-policy-controls';
 import {
   resetAttemptFor, useUsage, type UsageResetAttempt, type UsageResetState,
 } from '@/features/usage/useUsage';
@@ -48,8 +46,9 @@ const META_TEXT: CSSProperties = {
 // A quota window is one line: name · meter · percent · reset · throttle, in fixed slots so the
 // meters of a provider line up.
 const WINDOW_LINE: CSSProperties = { display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 12, rowGap: 4 };
+const WINDOW_NAME_WIDTH = 104;
 const WINDOW_NAME: CSSProperties = {
-  width: 104, flex: 'none', fontSize: 13, fontWeight: 500, color: 'var(--proto-ink)', overflowWrap: 'anywhere',
+  width: WINDOW_NAME_WIDTH, flex: 'none', fontSize: 13, fontWeight: 500, color: 'var(--proto-ink)', overflowWrap: 'anywhere',
 };
 const WINDOW_METER: CSSProperties = { flex: '1 1 120px', minWidth: 80 };
 const WINDOW_PERCENT: CSSProperties = {
@@ -99,25 +98,28 @@ function ResetLine({ window }: { window: UsageWindowView }) {
   );
 }
 
-function ThresholdField(props: {
-  disabled: boolean;
-  target: UsagePolicyTarget;
+/** A percent input; the `%` suffix is painted over the field. */
+function PercentField(props: {
+  inputKey: Record<string, string>;
+  label: string;
   value: string;
+  placeholder?: string;
+  disabled: boolean;
   onChange: (value: string) => void;
   onSubmit: () => void;
 }) {
-  const L = useVocab();
   return (
     <div style={{ position: 'relative', width: 84, flex: 'none' }}>
       <input
-        data-usage-threshold-input={usagePolicyTargetKey(props.target)}
-        aria-label={L.usagePolicyThreshold}
+        {...props.inputKey}
+        aria-label={props.label}
         type="number"
         min={1}
         max={100}
         step="0.1"
         inputMode="decimal"
         value={props.value}
+        placeholder={props.placeholder}
         disabled={props.disabled}
         onChange={(event) => props.onChange(event.target.value)}
         onKeyDown={(event) => { if (event.key === 'Enter') props.onSubmit(); }}
@@ -133,29 +135,11 @@ type SavePolicyHandler = ReturnType<typeof useUsage>['savePolicy'];
 type PendingPolicyGetter = ReturnType<typeof useUsage>['isPolicySaving'];
 type PolicyErrorGetter = ReturnType<typeof useUsage>['getPolicyError'];
 
-interface PolicyThresholdButtonsProps {
-  policy: UsageWindowPolicyView;
-  pending: boolean;
-  saveDisabled: boolean;
-  resetDisabled: boolean;
-  parsedThreshold: number | null;
-  onSavePolicy: SavePolicyHandler;
-}
-
 interface PolicyEditorProps {
   policy: UsageWindowPolicyView;
   controlsState: ReturnType<typeof useUsage>['policyControlsState'];
   isPolicySaving: PendingPolicyGetter;
   onSavePolicy: SavePolicyHandler;
-}
-
-function ResetIcon() {
-  return (
-    <svg width={12} height={12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
-      <path d="M3 3v5h5" />
-    </svg>
-  );
 }
 
 function ChevronIcon({ open }: { open: boolean }) {
@@ -164,36 +148,6 @@ function ChevronIcon({ open }: { open: boolean }) {
       style={{ flex: 'none', transform: open ? 'rotate(180deg)' : undefined, transition: 'transform .15s' }}>
       <path d="m6 9 6 6 6-6" />
     </svg>
-  );
-}
-
-function saveThreshold(props: PolicyThresholdButtonsProps): void {
-  if (props.saveDisabled || props.parsedThreshold === null) return;
-  props.onSavePolicy(props.policy.target, {
-    enabled: props.policy.enabled, thresholdPercent: props.parsedThreshold,
-  });
-}
-
-function resetThreshold(props: PolicyThresholdButtonsProps): void {
-  props.onSavePolicy(props.policy.target, { enabled: true, thresholdPercent: null });
-}
-
-function PolicyThresholdButtons(props: PolicyThresholdButtonsProps) {
-  const L = useVocab();
-  const key = usagePolicyTargetKey(props.policy.target);
-  return (
-    <>
-      <SButton tone="neutral" data-usage-threshold-save={key}
-        disabled={props.saveDisabled} onClick={() => saveThreshold(props)}>
-        {props.pending ? L.usagePolicySaving : L.usagePolicySave}
-      </SButton>
-      <SButton tone="neutral" data-usage-threshold-reset={key}
-        style={{ width: 40, paddingLeft: 0, paddingRight: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
-        aria-label={L.usagePolicyResetDefault} title={L.usagePolicyResetDefault}
-        disabled={props.resetDisabled} onClick={() => resetThreshold(props)}>
-        <ResetIcon />
-      </SButton>
-    </>
   );
 }
 
@@ -228,67 +182,46 @@ function PolicySummary(props: { policy: UsageWindowPolicyView; open: boolean; on
   );
 }
 
-function PolicyEditor(props: PolicyEditorProps) {
-  const L = useVocab();
-  const key = usagePolicyTargetKey(props.policy.target);
-  const toggleLabel = fmt(L.usageThrottleToggle, { key });
-  const pending = props.isPolicySaving(props.policy.target);
-  const { draft, parsedThreshold, setDraft } = usePolicyThresholdDraft(props.policy);
-  const state = policyActionState(props.controlsState !== 'ready', pending, parsedThreshold, props.policy);
-  const buttons: PolicyThresholdButtonsProps = {
-    policy: props.policy, pending, parsedThreshold,
-    saveDisabled: state.saveDisabled, resetDisabled: state.resetDisabled, onSavePolicy: props.onSavePolicy,
-  };
-  const onToggle = state.disabled
-    ? undefined
-    : () => props.onSavePolicy(props.policy.target, {
-        enabled: !props.policy.enabled,
-        thresholdPercent: props.policy.thresholdPercent,
-      });
-  return (
-    <div data-usage-policy-controls={key} style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
-      <Toggle on={props.policy.enabled} onClick={onToggle} ariaLabel={toggleLabel} inert={state.disabled} />
-      <span style={{ ...META_TEXT, marginLeft: 4 }}>{L.usagePolicyThreshold}</span>
-      <ThresholdField disabled={state.disabled} target={props.policy.target} value={draft} onChange={setDraft}
-        onSubmit={() => saveThreshold(buttons)} />
-      <PolicyThresholdButtons {...buttons} />
-      <span data-usage-policy-source={props.policy.source} style={{ ...META_TEXT, marginLeft: 4 }}>{L[SOURCE_LABEL[props.policy.source]]}</span>
-    </div>
-  );
-}
+const EDITOR_LABEL: CSSProperties = { ...META_TEXT, color: 'var(--proto-muted)', whiteSpace: 'nowrap' };
+const RESET_LINK: CSSProperties = {
+  ...META_TEXT, border: 0, background: 'transparent', padding: 0, color: 'var(--proto-accent)', cursor: 'pointer',
+};
 
-/** Five-hour windows: where running automatic turns stop at their next tool call. */
-function StopEditor(props: PolicyEditorProps) {
+/** The row's throttle editor, indented under the meter: one line of controls and one Save. */
+function PolicyEditor(props: PolicyEditorProps) {
   const L = useVocab();
   const { policy } = props;
   const key = usagePolicyTargetKey(policy.target);
   const pending = props.isPolicySaving(policy.target);
-  const [draft, setDraft] = useState(formatThresholdDraft(policy.stopPercent));
-  useEffect(() => { setDraft(formatThresholdDraft(policy.stopPercent)); }, [policy.stopPercent]);
-  const parsed = parseThresholdDraft(draft);
-  const disabled = props.controlsState !== 'ready' || pending || !policy.enabled;
-  const save = (stopPercent: number | null) => props.onSavePolicy(policy.target, {
-    enabled: policy.enabled, thresholdPercent: policy.source === 'default' ? null : policy.thresholdPercent, stopPercent,
-  });
+  const editor = usePolicyEditor(policy, props.controlsState !== 'ready', pending, props.onSavePolicy);
   return (
-    <div data-usage-stop-controls={key} style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
-      <span style={{ ...META_TEXT, width: 44, flex: 'none' }} />
-      <span style={META_TEXT}>{L.qgStopEdit}</span>
-      <div style={{ position: 'relative', width: 84, flex: 'none' }}>
-        <input data-usage-stop-input={key} aria-label={L.qgStopEdit} type="number" min={1} max={100} step="0.1" inputMode="decimal"
-          value={draft} placeholder={L.qgStopNone} disabled={disabled} onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event) => { if (event.key === 'Enter' && parsed !== null) save(parsed); }}
-          style={disabled ? POLICY_INPUT_DISABLED : POLICY_INPUT} />
-        <span style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', fontSize: 12, fontWeight: 500, color: 'var(--proto-muted-2)' }}>%</span>
+    <div data-usage-policy-controls={key} style={{ marginTop: 10, paddingLeft: WINDOW_NAME_WIDTH + 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 8, rowGap: 6 }}>
+        <Toggle on={policy.enabled} onClick={editor.disabled ? undefined : editor.toggle}
+          ariaLabel={fmt(L.usageThrottleToggle, { key })} inert={editor.disabled} />
+        <span style={{ ...EDITOR_LABEL, marginLeft: 4 }} title={L.usageThrottleHint}>{L.usageThrottleAt}</span>
+        <PercentField inputKey={{ 'data-usage-threshold-input': key }} label={L.usageThrottleAt} value={editor.threshold}
+          disabled={editor.disabled} onChange={editor.setThreshold} onSubmit={editor.save} />
+        {policy.stoppable ? (
+          <>
+            <span style={{ ...EDITOR_LABEL, marginLeft: 8 }} title={L.qgStopHint}>{L.qgStopEdit}</span>
+            <PercentField inputKey={{ 'data-usage-stop-input': key }} label={L.qgStopEdit} value={editor.stop}
+              placeholder={L.qgStopNone} disabled={editor.stopDisabled} onChange={editor.setStop} onSubmit={editor.save} />
+          </>
+        ) : null}
+        <SButton tone="neutral" data-usage-threshold-save={key} disabled={editor.saveDisabled} onClick={editor.save}
+          style={{ marginLeft: 4 }}>
+          {pending ? L.usagePolicySaving : L.usagePolicySave}
+        </SButton>
+        {editor.canReset ? (
+          <button type="button" data-usage-threshold-reset={key} disabled={editor.disabled} onClick={editor.resetDefault}
+            style={{ ...RESET_LINK, marginLeft: 4, opacity: editor.disabled ? 0.45 : 1 }}>
+            {fmt(L.usagePolicyResetDefault, { pct: `${policy.defaultThresholdPercent}%` })}
+          </button>
+        ) : null}
+        <span data-usage-policy-source={policy.source} style={{ ...META_TEXT, marginLeft: 'auto' }}>{L[SOURCE_LABEL[policy.source]]}</span>
       </div>
-      <SButton tone="neutral" data-usage-stop-save={key} disabled={disabled || parsed === null || parsed === policy.stopPercent}
-        onClick={() => { if (parsed !== null) save(parsed); }}>
-        {pending ? L.usagePolicySaving : L.usagePolicySave}
-      </SButton>
-      {policy.stopPercent !== null ? (
-        <SButton tone="neutral" data-usage-stop-clear={key} disabled={disabled} onClick={() => save(null)}>{L.qgStopClear}</SButton>
-      ) : null}
-      <span style={{ ...META_TEXT, marginLeft: 4 }}>{L.qgStopHint}</span>
+      {policy.stoppable ? <div style={{ ...META_TEXT, marginTop: 4 }}>{L.qgStopHint}</div> : null}
     </div>
   );
 }
@@ -336,10 +269,6 @@ function WindowRow(props: { window: UsageWindowView; usage: ReturnType<typeof us
       {view.forecast ? <div data-usage-forecast style={{ ...META_TEXT, color: 'var(--proto-amber-fg)', marginTop: 2 }}>{view.forecast}</div> : null}
       {policy && open ? (
         <PolicyEditor policy={policy} controlsState={props.usage.policyControlsState}
-          isPolicySaving={props.usage.isPolicySaving} onSavePolicy={props.usage.savePolicy} />
-      ) : null}
-      {policy?.stoppable && open ? (
-        <StopEditor policy={policy} controlsState={props.usage.policyControlsState}
           isPolicySaving={props.usage.isPolicySaving} onSavePolicy={props.usage.savePolicy} />
       ) : null}
       {policy && error ? <PolicyError target={policy.target} message={error.message} /> : null}

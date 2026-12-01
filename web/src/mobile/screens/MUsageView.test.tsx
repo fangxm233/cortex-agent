@@ -127,6 +127,34 @@ describe('MUsageView policy controls', () => {
     );
   });
 
+  it('saves both thresholds with one Save and removes the stop when its field is cleared', () => {
+    const onSavePolicy = vi.fn();
+    const withStop: ProviderRateLimits = {
+      anthropic: { windows: [{ type: 'five_hour', enabled: true, threshold: 0.76, stopThreshold: 0.97 }] },
+    };
+    let renderer!: ReturnType<typeof create>;
+    act(() => { renderer = create(view({ view: buildUsageView(status, withStop, NOW, 'en'), onSavePolicy: onSavePolicy as any })); });
+    const fiveHour = targetKey('anthropic', 'five_hour');
+    const field = (attr: string) => renderer.root.findByProps({ [attr]: fiveHour });
+    act(() => field('data-usage-policy-expand').props.onClick());
+
+    expect(field('data-usage-stop-input').props.value).toBe('97');
+    expect(field('data-usage-threshold-save').props.disabled).toBe(true);
+    act(() => field('data-usage-stop-input').props.onChange({ target: { value: '0' } }));
+    expect(field('data-usage-threshold-save').props.disabled).toBe(true);
+
+    act(() => field('data-usage-threshold-input').props.onChange({ target: { value: '85' } }));
+    act(() => field('data-usage-stop-input').props.onChange({ target: { value: '95' } }));
+    act(() => field('data-usage-threshold-save').props.onClick());
+    act(() => field('data-usage-threshold-input').props.onChange({ target: { value: '76' } }));
+    act(() => field('data-usage-stop-input').props.onChange({ target: { value: '' } }));
+    act(() => field('data-usage-threshold-save').props.onClick());
+
+    const target = { provider: 'anthropic', account: null, windowType: 'five_hour', windowLabel: null };
+    expect(onSavePolicy).toHaveBeenNthCalledWith(1, target, { enabled: true, thresholdPercent: 85, stopPercent: 95 });
+    expect(onSavePolicy).toHaveBeenNthCalledWith(2, target, { enabled: true, thresholdPercent: 76, stopPercent: null });
+  });
+
   it('hides row policy controls while config is unavailable without hiding quota or spend', () => {
     const renderer = create(view({
       view: buildUsageView(status, null, NOW, 'en'),
