@@ -172,6 +172,8 @@ export const systemRateLimitStatusInput = z.object({});
 
 export const systemUsageStatusInput = z.object({});
 
+export const systemQuotaGateInput = z.object({});
+
 export const systemNoticesInput = z.object({ limit: z.number().int().positive().max(50).optional() });
 
 export const systemUpdateStatusInput = z.object({});
@@ -604,7 +606,12 @@ export const configSetProviderRateLimitPolicyInput = z.object({
     .refine((value) => !FORBIDDEN_PROVIDER_KEYS.has(value), 'account key is reserved').nullish(),
   enabled: z.boolean(),
   threshold: z.union([z.number().finite().gt(0).lte(1), z.null()]).optional(),
+  /** Five-hour windows only. Absent keeps the current stop threshold; null removes it. */
+  stopThreshold: z.union([z.number().finite().gt(0).lte(1), z.null()]).optional(),
 }).superRefine((value, ctx) => {
+  if (value.stopThreshold !== undefined && value.windowType !== 'five_hour') {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['stopThreshold'], message: 'stopThreshold applies only to five_hour windows' });
+  }
   if (value.windowLabel && !value.windowType) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['windowType'], message: 'windowType is required when windowLabel is set' });
   }
@@ -864,6 +871,21 @@ export const systemClearRateLimitInput = z.object({
 
 export const systemRefreshUsageInput = z.object({});
 
+const quotaKey = z.string().trim().min(1).max(MAX_PROVIDER_KEY_LENGTH);
+
+/** Release an account's quota pause until `until` (epoch seconds), or until its blocking windows
+ *  reset when absent. A null route clears a provider-wide outage. */
+export const systemQuotaReleaseInput = z.object({
+  provider: quotaKey,
+  route: quotaKey.nullable(),
+  until: z.number().int().positive().nullish(),
+});
+
+export const systemQuotaRestoreInput = z.object({ provider: quotaKey, route: quotaKey });
+
+/** A session's held work: send it on now, or drop it. */
+export const systemQuotaHeldInput = z.object({ sessionId: z.string().trim().min(1) });
+
 export const systemRedeemUsageResetInput = z.object({
   provider: z.enum(RESET_PROVIDERS),
   /** One of the provider's accounts; absent or null, its default login. */
@@ -955,6 +977,7 @@ export const queryInputSchemas = {
   'environments.get': environmentsGetInput,
   'system.daemonStatus': systemDaemonStatusInput,
   'system.rateLimitStatus': systemRateLimitStatusInput,
+  'system.quotaGate': systemQuotaGateInput,
   'system.usageStatus': systemUsageStatusInput,
   'system.notices': systemNoticesInput,
   'system.updateStatus': systemUpdateStatusInput,
@@ -1044,6 +1067,10 @@ export const mutateInputSchemas = {
   'environments.savePrompt': environmentsSavePromptInput,
   'system.restart': systemRestartInput,
   'system.clearRateLimit': systemClearRateLimitInput,
+  'system.quotaRelease': systemQuotaReleaseInput,
+  'system.quotaRestore': systemQuotaRestoreInput,
+  'system.quotaHeldSend': systemQuotaHeldInput,
+  'system.quotaHeldDiscard': systemQuotaHeldInput,
   'system.refreshUsage': systemRefreshUsageInput,
   'system.redeemUsageReset': systemRedeemUsageResetInput,
   'system.checkUpdate': systemCheckUpdateInput,

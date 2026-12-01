@@ -1,97 +1,80 @@
 import { describe, expect, it } from 'vitest';
-import type { SystemRateLimitStatus } from '@cortex-agent/ui-contract';
-import { accountLimitNames, buildRateLimitView } from './rate-limit-vm';
-
-type RawProvider = SystemRateLimitStatus['providers'][number];
+import type { QuotaGateAccountInfo, QuotaGateWindow, QuotaHeldSession, SystemQuotaGate } from '@cortex-agent/ui-contract';
+import { buildRateLimitView } from './rate-limit-vm';
 
 const NOW = 1_800_000_000;
 
-function window(type: string, seconds: number, utilization = 0.96, label?: string) {
-  return { type, ...(label ? { label } : {}), utilization, resetsAt: NOW + seconds, activatedAt: (NOW - 30) * 1000 };
+function window(fields: Partial<QuotaGateWindow> & Pick<QuotaGateWindow, 'type'>): QuotaGateWindow {
+  return {
+    utilization: 0.5, resetsAt: NOW + 3600, observedAt: NOW * 1000, pauseAt: 0.9, stopAt: null, enabled: true,
+    policySource: 'default', state: 'ok', pauseEta: null, stopEta: null, ratePerHour: null, ...fields,
+  };
 }
 
-function provider(fields: Pick<RawProvider, 'provider' | 'displayName' | 'windows'> & { waitingSessions?: number }): RawProvider {
-  return { waitingSessions: 0, ...fields } as RawProvider;
+function account(fields: Partial<QuotaGateAccountInfo>): QuotaGateAccountInfo {
+  return {
+    provider: 'anthropic', route: 'subscription', key: 'anthropic::subscription', state: 'ok', windows: [],
+    releasedUntil: null, blockedUntil: null, displayName: 'Anthropic', heldSessions: 0, heldReports: 0, ...fields,
+  };
+}
+
+function held(fields: Partial<QuotaHeldSession>): QuotaHeldSession {
+  return {
+    sessionId: 's1', channel: 'web:s1', label: 'Experiment', projectId: 'p1', key: 'anthropic::subscription',
+    reports: 0, oldestAt: null, origins: [], resume: false, unsent: 0, ...fields,
+  };
+}
+
+function gate(accounts: QuotaGateAccountInfo[], rows: QuotaHeldSession[] = []): SystemQuotaGate {
+  return { accounts, held: rows };
 }
 
 describe('buildRateLimitView', () => {
-  it('hides the control for empty or fully expired records', () => {
-    expect(buildRateLimitView({ providers: [] }, NOW, 'en')).toBeNull();
-    expect(buildRateLimitView({
-      providers: [provider({
-        provider: 'anthropic', displayName: 'Anthropic',
-        windows: [{ ...window('seven_day', -1), resetsAt: NOW - 1 }],
-      })],
-    }, NOW, 'en')).toBeNull();
+  it('stays hidden while every account is clear and nothing is held', () => {
+    expect(buildRateLimitView(gate([account({ windows: [window({ type: 'five_hour' })] })]), NOW, 'en')).toBeNull();
   });
 
-  it('uses earliest provider recovery for aggregate copy, not the earliest individual window', () => {
-    const vm = buildRateLimitView({
-      providers: [
-        provider({
-          provider: 'anthropic', displayName: 'Anthropic',
-          windows: [window('five_hour', 5 * 60), window('seven_day', 60 * 60)],
-        }),
-        provider({
-          provider: 'openai-codex', displayName: 'OpenAI',
-          windows: [window('five_hour', 42 * 60)],
-        }),
-      ],
-    }, NOW, 'en');
-
-    expect(vm?.label).toBe('2 connections limited · first 42m');
+  it('names the blocking window, its countdown and the held work', () => {
+    const vm = buildRateLimitView(gate([account({
+      state: 'paused', blockedUntil: NOW + 9 * 3600, heldSessions: 1, heldReports: 3,
+      windows: [window({ type: 'seven_day', utilization: 0.97, pauseAt: 0.95, state: 'paused', resetsAt: NOW + 9 * 3600, policySource: 'account' })],
+    })], [held({ reports: 3, oldestAt: (NOW - 7200) * 1000 })]), NOW, 'en');
+    expect(vm?.label).toBe('Anthropic · 7 days 97% · 9h · 3 held');
+    expect(vm?.tone).toBe('waiting');
+    expect(vm?.accounts[0]).toMatchObject({ canRelease: true, canRestore: false, countdown: '9h' });
+    expect(vm?.accounts[0].windows[0]).toMatchObject({ policyLabel: 'pause 95% · account setting', pausePercent: 95 });
+    expect(vm?.accounts[0].releaseUntilLabel).toMatch(/^Release until /);
+    expect(vm?.held[0]).toMatchObject({ title: 'Experiment', accountName: 'Anthropic', summary: '3 reports · oldest 2h' });
   });
 
-  it('retains distinct reset times and deterministically orders providers and windows', () => {
-    const vm = buildRateLimitView({
-      providers: [
-        provider({ provider: 'z', displayName: 'Zulu', windows: [window('seven_day', 900)] }),
-        provider({
-          provider: 'a', displayName: 'Alpha',
-          windows: [window('seven_day', 600), window('five_hour', 300)],
-        }),
-      ],
-    }, NOW, 'en');
-
-    expect(vm?.providers.map((provider) => provider.displayName)).toEqual(['Alpha', 'Zulu']);
-    expect(vm?.providers[0].windows.map((item) => [item.typeLabel, item.resetsAt])).toEqual([
-      ['5h', NOW + 300], ['7d', NOW + 600],
-    ]);
+  it('shows a near-limit account quietly, with the time it reaches its pause line', () => {
+    const vm = buildRateLimitView(gate([account({
+      state: 'near', windows: [window({ type: 'five_hour', utilization: 0.86, state: 'near', pauseEta: NOW + 1200, stopAt: 0.97 })],
+    })]), NOW, 'en');
+    expect(vm?.tone).toBe('quiet');
+    expect(vm?.label).toBe('Anthropic near pause · 5 hours 86%');
+    expect(vm?.accounts[0].windows[0].policyLabel).toBe('pause 90% · stop 97% · default');
+    expect(vm?.accounts[0].windows[0].etaLabel).toMatch(/reaches pause around/);
   });
 
-  it('labels only the sessions waiting on recovery', () => {
-    const raw = (waitingSessions: number) => ({
-      providers: [provider({ provider: 'a', displayName: 'Alpha', waitingSessions, windows: [window('five_hour', 300)] })],
-    });
-    expect(buildRateLimitView(raw(1), NOW, 'en')?.providers[0].waitingLabel).toBe('1 session waiting');
-    expect(buildRateLimitView(raw(3), NOW, 'en')?.providers[0].waitingLabel).toBe('3 sessions waiting');
-    expect(buildRateLimitView(raw(2), NOW, 'zh')?.providers[0].waitingLabel).toBe('2 个会话等待恢复');
+  it('offers to take a release back, and offers nothing to release on an exhausted account', () => {
+    const vm = buildRateLimitView(gate([
+      account({ state: 'released', releasedUntil: NOW + 600, windows: [window({ type: 'five_hour', state: 'paused', utilization: 0.92 })] }),
+      account({ route: 'school', key: 'anthropic::school', displayName: 'Anthropic (school)', state: 'exhausted',
+        blockedUntil: NOW + 60, windows: [window({ type: 'five_hour', state: 'exhausted', utilization: 1 })] }),
+    ]), NOW, 'en');
+    const [exhausted, released] = vm!.accounts;
+    expect(exhausted).toMatchObject({ state: 'exhausted', canRelease: false, canRestore: false });
+    expect(released).toMatchObject({ state: 'released', canRestore: true, canRelease: false });
+    expect(released.releasedUntilLabel).toMatch(/^released until /);
   });
 
-  it('keeps a row per account, names a named account by its label, and keys each row for its own clear', () => {
-    const vm = buildRateLimitView({
-      providers: [
-        { ...provider({ provider: 'anthropic', displayName: 'Anthropic', windows: [window('five_hour', 600)] }), route: 'school', key: 'anthropic::school' },
-        { ...provider({ provider: 'anthropic', displayName: 'Anthropic', windows: [window('five_hour', 300)] }), route: 'subscription', key: 'anthropic::subscription' },
-        provider({ provider: 'openai-codex', displayName: 'OpenAI Codex', windows: [window('outage', 300)] }),
-      ],
-    }, NOW, 'en', accountLimitNames([
-      { id: 'school', backend: 'claude', provider: null, kind: 'account', label: 'School' },
-      // The same id on the other backend is another account.
-      { id: 'school', backend: 'pi', provider: 'openai', kind: 'account', label: 'Other school' },
-    ] as never));
-
-    expect(vm?.providers.map((row) => [row.key, row.displayName])).toEqual([
-      ['anthropic::subscription', 'Anthropic'],
-      ['anthropic::school', 'Anthropic (School)'],
-      ['openai-codex', 'OpenAI Codex'],
-    ]);
-    const codex = buildRateLimitView({ providers: [
-      { ...provider({ provider: 'openai-codex', displayName: 'OpenAI Codex', windows: [window('five_hour', 300)] }), route: 'codex-lab', key: 'openai-codex::codex-lab' },
-      { ...provider({ provider: 'openai-codex', displayName: 'OpenAI Codex', windows: [window('five_hour', 300)] }), route: 'openai-codex', key: 'openai-codex' },
-    ] }, NOW, 'en', accountLimitNames([{ id: 'codex-lab', backend: 'pi', provider: 'openai-codex', kind: 'account', label: 'Lab' }] as never));
-    expect(codex?.providers.map((row) => row.displayName)).toEqual(['OpenAI Codex', 'OpenAI Codex (Lab)']);
-    // Two accounts of one provider are two limited connections.
-    expect(vm?.label).toBe('3 connections limited · first 5m');
+  it('counts several blocked accounts in one line', () => {
+    const vm = buildRateLimitView(gate([
+      account({ state: 'paused', blockedUntil: NOW + 3600, windows: [window({ type: 'five_hour', state: 'paused', utilization: 0.95 })] }),
+      account({ route: 'school', key: 'anthropic::school', state: 'stopping', blockedUntil: NOW + 600,
+        windows: [window({ type: 'five_hour', state: 'stopping', utilization: 0.98 })] }),
+    ]), NOW, 'en');
+    expect(vm?.label).toBe('2 connections limited · first 10m');
   });
 });

@@ -34,6 +34,7 @@ export const uimsgEn = {
   'ui.schedule.delayRequired': 'delay is required for type=once',
   // system
   'ui.system.clearRateLimitFailed': 'Failed to clear rate limit: ${error}',
+  'ui.system.quotaActionFailed': 'Quota action failed: ${error}',
   'ui.system.refreshUsageFailed': 'Failed to refresh usage: ${error}',
   'ui.system.redeemUsageResetFailed': 'Failed to use the usage reset: ${error}',
   'ui.system.restartSignalSent': 'Restart signal sent — daemon will drain and respawn app.js when idle.',
@@ -128,6 +129,7 @@ export const uimsgZh: Record<keyof typeof uimsgEn, string> = {
   'ui.schedule.dayOfWeekRequired': '每周类型需要选择星期几（dayOfWeek）。',
   'ui.schedule.delayRequired': '一次性类型需要填写延迟（delay）。',
   'ui.system.clearRateLimitFailed': '清除限流失败：${error}',
+  'ui.system.quotaActionFailed': '额度操作失败：${error}',
   'ui.system.refreshUsageFailed': '刷新用量失败：${error}',
   'ui.system.redeemUsageResetFailed': '使用用量重置失败：${error}',
   'ui.system.restartSignalSent': '已发送重启信号——daemon 会在空闲时排空任务并重新拉起 app.js。',

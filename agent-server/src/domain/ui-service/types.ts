@@ -23,6 +23,7 @@ import type {
   StatsQuotaWindows, StatsQuotaWindowsQuery, StatsTools, StatsToolsQuery, StatsUsage, StatsUsageQuery,
 } from '@domain/stats/index.js';
 import type { ProviderUsage } from '@domain/costs/usage-store.js';
+import type { QuotaGateAccount } from '@domain/costs/quota-gate.js';
 export type {
   ProviderUsage, UsageBilling, UsageFreshness, UsageResetCredit, UsageResetCredits, UsageWindow,
 } from '@domain/costs/usage-store.js';
@@ -1622,6 +1623,51 @@ export interface SystemRateLimitStatus {
   providers: RateLimitProviderInfo[];
 }
 
+// ── system.quotaGate DTO ──────────────────────────────────────────
+
+export type {
+  QuotaGateAccount, QuotaGateWindow, QuotaGateState, QuotaAccountState,
+} from '@domain/costs/quota-gate.js';
+
+/** Work a quota pause holds in one session. */
+export interface QuotaHeldSession {
+  sessionId: string;
+  channel: string;
+  label: string | null;
+  projectId: string | null;
+  /** The account the session runs on, `provider::route`; null when it cannot be resolved. */
+  key: string | null;
+  reports: number;
+  /** Epoch milliseconds of the oldest held item. */
+  oldestAt: number | null;
+  origins: string[];
+  /** An interrupted turn waiting to continue. */
+  resume: boolean;
+  /** Messages a person sent that a hard block kept unsent. */
+  unsent: number;
+}
+
+export interface QuotaGateAccountInfo extends QuotaGateAccount {
+  displayName: string;
+  /** Sessions held on this account and the reports among them. */
+  heldSessions: number;
+  heldReports: number;
+}
+
+export interface SystemQuotaGate {
+  accounts: QuotaGateAccountInfo[];
+  held: QuotaHeldSession[];
+}
+
+export interface SystemQuotaReleaseReturn {
+  /** Epoch seconds the release lasts until; null for a cleared outage. */
+  until: number | null;
+}
+
+export interface SystemQuotaRestoreReturn { restored: boolean }
+export interface SystemQuotaHeldSendReturn { outcome: 'started' | 'busy' | 'nothing' }
+export interface SystemQuotaHeldDiscardReturn { discarded: number; resumeCancelled: boolean }
+
 // ── system usage DTOs ─────────────────────────────────────────────
 
 export type SystemUsageStatus = ProviderUsage[];
@@ -1853,6 +1899,7 @@ export interface QueryReturnMap {
   'environments.get': EnvironmentDetail;
   'system.daemonStatus': SystemDaemonStatus;
   'system.rateLimitStatus': SystemRateLimitStatus;
+  'system.quotaGate': SystemQuotaGate;
   'system.usageStatus': SystemUsageStatus;
   'system.notices': SystemNotices;
   'system.updateStatus': SystemUpdateStatus;
@@ -1946,6 +1993,10 @@ export interface MutateReturnMap {
   'environments.savePrompt': EnvironmentsSavePromptReturn;
   'system.restart': SystemRestartReturn;
   'system.clearRateLimit': SystemClearRateLimitReturn;
+  'system.quotaRelease': SystemQuotaReleaseReturn;
+  'system.quotaRestore': SystemQuotaRestoreReturn;
+  'system.quotaHeldSend': SystemQuotaHeldSendReturn;
+  'system.quotaHeldDiscard': SystemQuotaHeldDiscardReturn;
   'system.refreshUsage': SystemRefreshUsageReturn;
   'system.redeemUsageReset': SystemRedeemUsageResetReturn;
   'system.checkUpdate': SystemUpdateCheckResult;
@@ -2074,6 +2125,13 @@ export interface UiServiceDeps {
    * (layer safety / depcruise).
    */
   cancelSessionRun: (opts: { channel: string }) => Promise<number>;
+  /** The work quota pauses hold, by session, and the two things a person does with it. Wired in
+   *  the entry layer to orchestration; absent in a domain-only host, which then holds nothing. */
+  quotaHeld?: {
+    list(): Promise<QuotaHeldSession[]>;
+    send(sessionId: string): Promise<SystemQuotaHeldSendReturn['outcome']>;
+    discard(sessionId: string): Promise<SystemQuotaHeldDiscardReturn>;
+  };
   /** Delete a session (a lead with its workers); refused while any of them is in use. */
   deleteSession: (sessionId: string) => Promise<
     | { ok: true; deletedIds: string[] }

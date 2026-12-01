@@ -10,6 +10,7 @@ import {
   QUOTA_TYPES, type QuotaWindowEvidence,
 } from './quota-window-evidence.js';
 import { isWeeklyQuotaWindow, modelMatches, pauseThreshold, resolveProviderPolicy, sameWindowIdentity } from './quota-policy.js';
+import { quotaOverrideFor } from './quota-overrides.js';
 
 export interface QuotaPause {
   kind: 'soft' | 'hard';
@@ -349,7 +350,9 @@ function hardPause(state: AdmissionState, provider: string, route: string, model
   return windows.length ? pause('hard', provider, route, windows) : null;
 }
 
+/** A person's release of the account lifts every soft window; the hard latch is checked first. */
 function softPause(state: AdmissionState, provider: string, route: string, model: string, weeklyOnly = false): QuotaPause | null {
+  if (quotaOverrideFor(provider, route)) return null;
   const windows = blockingQuotaEvidence(state.evidence, state.pendingEvidence).filter(window =>
     window.provider === provider && window.route === route && (!weeklyOnly || isWeeklyQuotaWindow(window))
       && softWindow(state, window, model));
@@ -361,6 +364,22 @@ function softPause(state: AdmissionState, provider: string, route: string, model
 
 function pause(kind: QuotaPause['kind'], provider: string, route: string, windows: QuotaPause['windows']): QuotaPause {
   return { kind, provider, route, windows: windows.map(({ type, label, resetsAt }) => ({ type, ...(label ? { label } : {}), resetsAt })) };
+}
+
+export interface QuotaAdmissionSnapshot {
+  /** Retained window measurements, pending ones included. */
+  evidence: QuotaWindowEvidence[];
+  hardBlocks: HardQuotaBlock[];
+}
+
+/** What admission currently holds, for display. */
+export function quotaAdmissionSnapshot(): QuotaAdmissionSnapshot {
+  const state = active;
+  if (!state) return { evidence: [], hardBlocks: [] };
+  return {
+    evidence: mergeQuotaEvidence(state.evidence, [...state.pendingEvidence]),
+    hardBlocks: retainedBlocks(state, false),
+  };
 }
 
 /** Await already queued persistence, useful for shutdown and deterministic tests. */

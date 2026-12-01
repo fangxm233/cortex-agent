@@ -633,6 +633,21 @@ describe.sequential('core settings', () => {
     assert.deepEqual(stored.anthropic.accounts.school.windows, [{ type: 'five_hour', enabled: true, stopThreshold: 0.92 }]);
   });
 
+  test('the UI sets and removes a five-hour stopThreshold', async () => {
+    await setProviderRateLimitPolicy({ provider: 'anthropic', account: 'school', windowType: 'five_hour', enabled: true, threshold: null, stopThreshold: 0.95 });
+    let stored = JSON.parse(await fs.readFile(SETTINGS_FILE, 'utf8')).providerRateLimits;
+    assert.deepEqual(stored.anthropic.accounts.school.windows, [{ type: 'five_hour', enabled: true, stopThreshold: 0.95 }]);
+
+    await setProviderRateLimitPolicy({ provider: 'anthropic', account: 'school', windowType: 'five_hour', enabled: true, threshold: 0.8, stopThreshold: null });
+    stored = JSON.parse(await fs.readFile(SETTINGS_FILE, 'utf8')).providerRateLimits;
+    assert.deepEqual(stored.anthropic.accounts.school.windows, [{ type: 'five_hour', enabled: true, threshold: 0.8 }]);
+
+    await assert.rejects(
+      setProviderRateLimitPolicy({ provider: 'anthropic', account: 'school', windowType: 'seven_day', enabled: true, threshold: null, stopThreshold: 0.95 }),
+      /stopThreshold applies only to five_hour windows/,
+    );
+  });
+
   test('account policies are validated like window policies', async () => {
     await assert.rejects(
       updateSettings({ providerRateLimits: { anthropic: { accounts: { work: { windows: {} } } } } } as any),

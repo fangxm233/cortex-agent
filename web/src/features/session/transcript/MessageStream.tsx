@@ -457,6 +457,7 @@ function Row({ row, interactionActions, actions = false, turn, onStartEdit, edit
             noticeAction={row.noticeAction}
             onNoticeAction={interactionActions?.cancelResume}
             noticeActionDone={interactionActions?.resumeCancelled}
+            sessionId={streamKey}
           />
           <TurnActions turn={turn} />
         </div>

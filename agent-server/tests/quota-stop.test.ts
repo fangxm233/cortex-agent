@@ -9,6 +9,9 @@ import {
   disposeQuotaStop, flushQuotaStop, initQuotaStop, noteQuotaStopReading, observeQuotaStopRateLimit,
   observeQuotaStopUsage, personRunKeys, quotaStopMessage, refreshQuotaStop, type QuotaStopEntry,
 } from '../src/domain/costs/quota-stop.js';
+import {
+  disposeQuotaOverrides, grantQuotaOverride, initQuotaOverrides, revokeQuotaOverride,
+} from '../src/domain/costs/quota-overrides.js';
 
 const NOW = 1_800_000_000_000;
 const RESET = NOW / 1000 + 3600;
@@ -54,6 +57,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   disposeQuotaStop();
+  disposeQuotaOverrides();
   resetSettingsForTests();
   rmSync(path.join(CONFIG_DIR, 'settings.json'), { force: true });
   rmSync(QUOTA_STOP_FILE, { force: true });
@@ -108,16 +112,36 @@ test('the exemption list follows the live runs while a stop holds', async () => 
   expect(stored().exempt).toEqual(['track-new']);
 });
 
-test('a throttle the user cleared ends the stop for that window only', async () => {
+test('a released account is not stopped, and the stop returns when the release is taken back', async () => {
+  let saved: unknown[] = [];
+  await initQuotaOverrides({ persistence: { load: async () => [], save: async (items) => { saved = items; } }, now: () => now });
   await reading(0.98);
-  active.delete('subscription');
+  expect(stored()?.routes.subscription).toBeDefined();
+  await grantQuotaOverride('anthropic', 'subscription', RESET);
+  expect(saved).toHaveLength(1);
   await refreshQuotaStop();
   expect(stored()).toBeNull();
   await reading(0.99);
   expect(stored()).toBeNull();
-  now = RESET * 1000 + 1000;
-  await reading(0.98, 'subscription', RESET + 18_000);
-  expect(stored()?.routes.subscription.resetsAt).toBe(RESET + 18_000);
+  await revokeQuotaOverride('anthropic', 'subscription');
+  await refreshQuotaStop();
+  expect(stored()?.routes.subscription.utilization).toBe(0.99);
+});
+
+test('a throttle cleared while the stop stands is armed again', async () => {
+  await reading(0.98);
+  active.delete('subscription');
+  await refreshQuotaStop();
+  expect(active.has('subscription')).toBe(true);
+  expect(stored()?.routes.subscription).toBeDefined();
+});
+
+test('a window whose switch is off has no stop', async () => {
+  await updateSettings({ providerRateLimits: { anthropic: { accounts: {
+    subscription: { windows: [{ type: 'five_hour', enabled: false, stopThreshold: 0.9 }] },
+  } } } });
+  await reading(0.99);
+  expect(stored()).toBeNull();
 });
 
 test('no stop is published when the throttle cannot be armed', async () => {

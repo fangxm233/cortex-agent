@@ -17,11 +17,15 @@ export function sameWindowIdentity(
   return candidate.type === type && (type !== 'model_scoped' || candidate.label === label);
 }
 
+export type PolicySource = 'account' | 'provider' | 'default';
+
 export interface WindowPolicy {
   enabled: boolean;
   threshold: number | null;
   /** Set only on a five_hour window: where a running automatic turn stops. */
   stopThreshold: number | null;
+  /** Where the policy came from: the account's own entry, the provider's, or the built-in default. */
+  source: PolicySource;
 }
 
 /** Account window policy, provider window policy, legacy provider switch, then defaults. */
@@ -30,21 +34,32 @@ export function resolveProviderPolicy(
 ): WindowPolicy {
   const override = getSettings().providerRateLimits[provider];
   const matches = (candidate: { type: string; label?: string }) => sameWindowIdentity(type, label, candidate);
-  const window = override?.accounts?.[rateLimitPolicyAccount(provider, route)]?.windows.find(matches)
-    ?? override?.windows?.find(matches);
-  if (window) return { enabled: window.enabled, threshold: window.threshold ?? null, stopThreshold: window.stopThreshold ?? null };
-  if (typeof override?.enabled === 'boolean') {
-    return { enabled: override.enabled, threshold: override.threshold ?? null, stopThreshold: null };
+  const own = override?.accounts?.[rateLimitPolicyAccount(provider, route)]?.windows.find(matches);
+  const window = own ?? override?.windows?.find(matches);
+  if (window) {
+    return {
+      enabled: window.enabled, threshold: window.threshold ?? null, stopThreshold: window.stopThreshold ?? null,
+      source: own ? 'account' : 'provider',
+    };
   }
-  return { enabled: true, threshold: null, stopThreshold: null };
+  if (typeof override?.enabled === 'boolean') {
+    return { enabled: override.enabled, threshold: override.threshold ?? null, stopThreshold: null, source: 'provider' };
+  }
+  return { enabled: true, threshold: null, stopThreshold: null, source: 'default' };
 }
 
-/** Where new automatic work stops being admitted: the enabled soft threshold or the stop threshold,
- *  whichever is lower. A stopped turn has to find its window paused, or it could not resume. */
+/** The stop threshold in force: none while the window's switch is off. */
+export function stopThresholdOf(policy: WindowPolicy): number | null {
+  return policy.enabled ? policy.stopThreshold : null;
+}
+
+/** Where new automatic work stops being admitted: the soft threshold or the stop threshold,
+ *  whichever is lower. A stopped turn has to find its window paused, or it could not resume.
+ *  A window whose switch is off pauses nothing and stops nothing. */
 export function pauseThreshold(type: string, policy: WindowPolicy): number | null {
-  const soft = policy.enabled ? thresholdFor(type, policy.threshold) : null;
-  if (soft === null || policy.stopThreshold === null) return soft ?? policy.stopThreshold;
-  return Math.min(soft, policy.stopThreshold);
+  if (!policy.enabled) return null;
+  const soft = thresholdFor(type, policy.threshold);
+  return policy.stopThreshold === null ? soft : Math.min(soft, policy.stopThreshold);
 }
 
 export function isWeeklyQuotaWindow(window: { type: string }): boolean {

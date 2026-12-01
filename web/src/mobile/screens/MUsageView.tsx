@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import type {
   ProviderLegacyFallbackView,
   UsageResetAttempt,
@@ -14,7 +14,9 @@ import type {
   UsageWindowView,
 } from '@/features/usage';
 import { resetAttemptFor, resetOutcomeView, usagePolicyTargetKey } from '@/features/usage';
-import { policyActionState, usePolicyThresholdDraft } from '@/features/usage/usage-policy-controls';
+import {
+  formatThresholdDraft, parseThresholdDraft, policyActionState, usePolicyThresholdDraft,
+} from '@/features/usage/usage-policy-controls';
 import { fmt, useVocab, type Vocab } from '@/i18n';
 import { MButton, MC } from '@/mobile/ui/kit';
 import { MSET_INSET, MSettingsHeader as MDrillHeader,
@@ -190,6 +192,42 @@ function PolicyEditor(props: PolicyEditorProps) {
   );
 }
 
+/** Five-hour windows: where running automatic turns stop at their next tool call. */
+function StopEditor(props: PolicyEditorProps) {
+  const { policy, L } = props;
+  const pending = props.isPolicySaving(policy.target);
+  const [draft, setDraft] = useState(formatThresholdDraft(policy.stopPercent));
+  useEffect(() => { setDraft(formatThresholdDraft(policy.stopPercent)); }, [policy.stopPercent]);
+  const parsed = parseThresholdDraft(draft);
+  const disabled = props.policyControlsState !== 'ready' || pending || !policy.enabled;
+  const save = (stopPercent: number | null) => props.onSavePolicy(policy.target, {
+    enabled: policy.enabled, thresholdPercent: policy.source === 'default' ? null : policy.thresholdPercent, stopPercent,
+  });
+  return (
+    <div data-usage-stop-controls={usagePolicyTargetKey(policy.target)} style={{ marginTop: 6 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <span style={META}>{L.qgStopEdit}</span>
+        <div style={{ position: 'relative', width: 68, flex: 'none', marginLeft: 'auto' }}>
+          <input data-usage-stop-input={usagePolicyTargetKey(policy.target)} aria-label={L.qgStopEdit} type="number" min={1} max={100}
+            step="0.1" inputMode="decimal" enterKeyHint="done" value={draft} placeholder={L.qgStopNone} disabled={disabled}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => { if (event.key === 'Enter' && parsed !== null) save(parsed); }}
+            style={{ ...POLICY_INPUT, opacity: disabled ? 0.55 : 1 }} />
+          <span style={{ position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)', fontSize: 13, color: MC.muted }}>%</span>
+        </div>
+        <MButton compact variant="outline" disabled={disabled || parsed === null || parsed === policy.stopPercent}
+          onClick={() => { if (parsed !== null) save(parsed); }} style={{ flex: 'none' }}>
+          {pending ? L.usagePolicySaving : L.usagePolicySave}
+        </MButton>
+        {policy.stopPercent !== null
+          ? <MButton compact disabled={disabled} onClick={() => save(null)} style={{ flex: 'none' }}>{L.qgStopClear}</MButton>
+          : null}
+      </div>
+      <div style={{ ...META, marginTop: 3 }}>{L.qgStopHint}</div>
+    </div>
+  );
+}
+
 /** The collapsed throttle summary; it opens the editor below the reset line. */
 function PolicySummary(props: { policy: UsageWindowPolicyView; L: Vocab; open: boolean; onToggle: () => void }) {
   const { policy, L } = props;
@@ -203,7 +241,9 @@ function PolicySummary(props: { policy: UsageWindowPolicyView; L: Vocab; open: b
         color: props.open ? MC.ink : policy.enabled ? MC.sub : MC.muted,
       }}
     >
-      {policy.enabled ? `${L.usageThrottleAt} ${policy.thresholdPercent}%` : L.usageThrottleOff}
+      {policy.enabled
+        ? `${L.usageThrottleAt} ${policy.thresholdPercent}%${policy.stopPercent === null ? '' : ` · ${fmt(L.qgStopAt, { pct: `${policy.stopPercent}%` })}`}`
+        : L.usageThrottleOff}
       <ChevronIcon open={props.open} />
     </button>
   );
@@ -224,6 +264,7 @@ function WindowPolicy(props: PolicyEditorProps & { reset: string | null }) {
         <PolicySummary policy={policy} L={props.L} open={open} onToggle={() => setExpanded(!open)} />
       </div>
       {open ? <PolicyEditor {...props} /> : null}
+      {open && policy.stoppable ? <StopEditor {...props} /> : null}
       {error ? <div data-usage-policy-error={usagePolicyTargetKey(policy.target)} style={{ ...META, color: MC.fail, marginTop: 6 }}>{error.message}</div> : null}
     </div>
   );
@@ -235,6 +276,7 @@ interface WindowRowProps extends Omit<PolicyEditorProps, 'policy'> {
 
 function WindowMeter({ window }: { window: UsageWindowView }) {
   const marker = window.policy?.enabled ? Math.max(0, Math.min(100, window.policy.thresholdPercent)) : null;
+  const stop = window.policy?.enabled && window.policy.stopPercent !== null ? Math.max(0, Math.min(100, window.policy.stopPercent)) : null;
   return (
     <div style={{ position: 'relative', marginTop: 6 }}>
       <div style={{ height: 5, borderRadius: 'var(--r-pill)', background: 'var(--proto-line-2)', overflow: 'hidden' }}>
@@ -243,6 +285,9 @@ function WindowMeter({ window }: { window: UsageWindowView }) {
       {marker === null
         ? null
         : <span data-meter-marker aria-hidden="true" style={{ position: 'absolute', top: -2, bottom: -2, width: 2, borderRadius: 1, left: `calc(${marker}% - 1px)`, background: MC.muted, opacity: 0.7 }} />}
+      {stop === null
+        ? null
+        : <span data-meter-stop-marker aria-hidden="true" style={{ position: 'absolute', top: -2, bottom: -2, width: 2, borderRadius: 1, left: `calc(${stop}% - 1px)`, background: MC.fail, opacity: 0.7 }} />}
     </div>
   );
 }
@@ -258,6 +303,7 @@ function WindowRow(props: WindowRowProps) {
         <span style={{ marginLeft: 'auto', fontSize: 14, fontWeight: 600, color: MC.ink, fontVariantNumeric: 'tabular-nums' }}>{props.window.utilizationLabel ?? props.L.usageUnavailable}</span>
       </div>
       <WindowMeter window={props.window} />
+      {props.window.forecast ? <div data-usage-forecast style={{ ...META, color: MC.amberText, marginTop: 4 }}>{props.window.forecast}</div> : null}
       {props.window.policy
         ? <WindowPolicy {...props} policy={props.window.policy} reset={reset} />
         : reset ? <div style={{ ...META, marginTop: 5 }}>{reset}</div> : null}

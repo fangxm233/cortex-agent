@@ -9,6 +9,7 @@ import {
   disposeQuotaAdmission, flushQuotaAdmission, initQuotaAdmission, observeQuotaUsage,
   quotaPauseFor, recordQuotaRejection, type HardQuotaBlock,
 } from '../src/domain/costs/quota-admission.js';
+import { disposeQuotaOverrides, grantQuotaOverride, initQuotaOverrides, revokeQuotaOverride } from '../src/domain/costs/quota-overrides.js';
 
 const NOW = 1_800_000_000_000;
 const selection: EngineSelection = {
@@ -45,6 +46,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   disposeQuotaAdmission();
+  disposeQuotaOverrides();
   resetSettingsForTests();
   rmSync(path.join(CONFIG_DIR, 'settings.json'), { force: true });
   vi.useRealTimers();
@@ -72,16 +74,45 @@ test('account overrides apply dynamically while stale and metered rows cannot er
   expect(pause()?.kind).toBe('soft');
 });
 
-test('a stop threshold also pauses automatic work when the soft pause is off', async () => {
+test('a window whose switch is off pauses nothing, its stop threshold included', async () => {
   await updateSettings({ providerRateLimits: { anthropic: { accounts: {
     work: { windows: [{ type: 'five_hour', enabled: false, stopThreshold: 0.95 }] },
   } } } });
-  observeQuotaUsage([usage()]);
+  observeQuotaUsage([usage({ windows: [{ type: 'five_hour', utilization: 0.96, resetsAt: NOW / 1000 + 300 }] })]);
   expect(pause()).toBeNull();
+});
+
+test('a stop threshold below the soft threshold pauses automatic work from the stop threshold', async () => {
+  await updateSettings({ providerRateLimits: { anthropic: { accounts: {
+    work: { windows: [{ type: 'five_hour', enabled: true, threshold: 0.99, stopThreshold: 0.95 }] },
+  } } } });
   observeQuotaUsage([usage({ windows: [{ type: 'five_hour', utilization: 0.96, resetsAt: NOW / 1000 + 300 }] })]);
   expect(pause()?.kind).toBe('soft');
   expect(pause('human')).toBeNull();
   expect(pause('cache-refresh')).toBeNull();
+});
+
+test('a released account passes the soft pause until it is taken back, never a hard rejection', async () => {
+  await initQuotaOverrides({ persistence: { load: async () => [], save: async () => {} } });
+  observeQuotaUsage([usage()]);
+  expect(pause()?.kind).toBe('soft');
+  await grantQuotaOverride('anthropic', 'work', NOW / 1000 + 300);
+  expect(pause()).toBeNull();
+  expect(pause('automatic', { ...selection, connection: 'other' })).toBeNull();
+  await revokeQuotaOverride('anthropic', 'work');
+  expect(pause()?.kind).toBe('soft');
+  await grantQuotaOverride('anthropic', 'work', NOW / 1000 + 300);
+  await reject('five_hour');
+  expect(pause()?.kind).toBe('hard');
+});
+
+test('a release ends by itself at its time', async () => {
+  await initQuotaOverrides({ persistence: { load: async () => [], save: async () => {} } });
+  observeQuotaUsage([usage()]);
+  await grantQuotaOverride('anthropic', 'work', NOW / 1000 + 60);
+  expect(pause()).toBeNull();
+  await vi.advanceTimersByTimeAsync(61_000);
+  expect(pause()?.kind).toBe('soft');
 });
 
 test('model-scoped windows only pause matching models', async () => {

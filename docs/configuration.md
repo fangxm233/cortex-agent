@@ -829,7 +829,7 @@ Unknown keys are ignored.
 | `statusNewqButton` | boolean | `false` | Show the "New (quiet)" button on status messages (`=!newq`, which skips the pre-close hook) | `CORTEX_STATUS_NEWQ_BUTTON` |
 | `autoResume` | boolean | `true` | When a usage-limit window resets, automatically continue the conversations the limit interrupted, injecting a note to pick up where they left off. A conversation that has since completed another turn is not resumed. Set to `false` to leave interrupted work paused for manual continuation | `CORTEX_AUTO_RESUME` |
 | `accountFailover` | boolean | `false` | While the login a conversation runs on is rate-limited, runs it on another signed-in login of the same provider: the provider's default login or one of its accounts, billed the same way (a subscription never moves to an API key), able to run the model, and not rate-limited itself. Key connections are never used. A run that ends on a rate limit continues at once on such a login, or, when every login is limited, as soon as any of them frees; the web chat says which login it moved to the first time it moves. The session keeps its own selection and goes back to its login once that login recovers. The first reply after a switch is sent without the prompt cache, so it costs more. `autoResume` is separate: it waits for the same login's limit to reset. Also on **Settings → Advanced** | — |
-| `providerRateLimits` | object | `{}` | Per-provider, per-account, per-quota-window throttle policy. Provider entries contain a `windows` array of `{ type, label?, enabled, threshold?, stopThreshold? }` and an `accounts` object of per-account `{ windows }`; `threshold` and `stopThreshold` are ratios greater than `0` and at most `1`, and `stopThreshold` is accepted only on `five_hour` windows | — |
+| `providerRateLimits` | object | `{}` | Per-provider, per-account, per-quota-window throttle policy. Provider entries contain a `windows` array of `{ type, label?, enabled, threshold?, stopThreshold? }` and an `accounts` object of per-account `{ windows }`; `threshold` and `stopThreshold` are ratios greater than `0` and at most `1`, and `stopThreshold` is accepted only on `five_hour` windows. `enabled: false` switches a window off: it neither pauses nor stops | — |
 | `showThinking` | boolean | `true` | Capture model-provided thinking for Web and mobile chat. Disable to stop capturing new thinking; saved rows remain visible. Claude requests a thinking summary; PI displays the text the provider returns | `CORTEX_SHOW_THINKING` |
 | `streamDeltas` | boolean | `true` | Stream assistant text and captured thinking token by token. Disable to deliver only complete blocks | `CORTEX_STREAM_DELTAS` |
 | `bgContinuation` | boolean | `true` | Forward the output of background tasks back into the conversation when they finish | `CORTEX_BG_CONTINUATION` |
@@ -904,15 +904,17 @@ non-default, appear in Usage with an action to clear them.
 Desktop and mobile Usage show one card per account, and every policy edit on a
 card is written to that account's own entry, so it never changes another
 account of the same provider. Usage places separate controls on every displayed 5-hour,
-weekly, weekly-overage, Codex primary/secondary, and labeled model row. Leaving
-`threshold` out uses the row default: `0.95` for `seven_day` and
-`seven_day_overage_included`, `0.90` for other rows. Spend-only cards have no
-quota controls. Model policy identity follows the reported display label; if a
-provider renames that label, the old entry stops matching. Automatic-turn admission
-compares retained per-window usage evidence against the current policy. A CLI threshold
-warning can also hold automatic input before the usage reader catches up. An active
-legacy throttle or outage window retains its own reset/manual **Resume now** lifecycle;
-clearing it does not clear a confirmed hard quota rejection. The Codex and Anthropic
+weekly, weekly-overage, Codex primary/secondary, and labeled model row; a 5-hour row
+also edits its stop threshold, and removing the stop there deletes `stopThreshold` from
+the entry. Leaving `threshold` out uses the row default: `0.95` for `seven_day` and
+`seven_day_overage_included`, `0.90` for other rows. Each row names where its policy
+comes from (the account's entry, the provider-wide entry, or the default), marks the
+stop threshold on its bar, and, while usage is rising, says when the last hour's rate
+reaches the pause and stop lines. Spend-only cards have no quota controls. Model policy
+identity follows the reported display label; if a provider renames that label, the old
+entry stops matching. Automatic-turn admission compares retained per-window usage
+evidence against the current policy. A CLI threshold warning can also hold automatic
+input before the usage reader catches up. The Codex and Anthropic
 cards also show the account's banked resets and a confirmed **Reset** action; see
 [Account usage and banked resets](./backends.md#account-usage-and-banked-resets).
 
@@ -962,15 +964,55 @@ subject to `autoResume`; the resume adds a short note and does not repeat the or
 input. A turn opened by deferred reports keeps its batch for continuation, without
 re-sending reports it already consumed. In the meantime the pause holds new automatic
 turns: a window with a `stopThreshold` pauses automatic work from the lower of its two
-thresholds, even when its soft pause is disabled. Cache refreshes keep running, since they
-make no tool calls and bypass five-hour pauses.
+thresholds. A window with `enabled: false` is off altogether and neither pauses nor
+stops. Cache refreshes keep running, since they make no tool calls and bypass five-hour
+pauses.
 
 Turns a person opened are exempt, together with the subagents running under such a turn.
 An automatic turn becomes a person's turn when a person's message is injected into it. A
 turn opened by a monitor, waitpoint, schedule, report or resume stops, whatever the earlier
-history of its session. Clicking **Resume now** on the account's throttle notice releases
-the stop until that window resets. Usage screen edits change `enabled` and `threshold` and
-keep `stopThreshold`, which is set in `settings.json`.
+history of its session. [Releasing the account](#seeing-and-releasing-a-pause) lifts the
+stop together with the pause.
+
+### Seeing and releasing a pause
+
+The workbench shows every account that holds work or is about to. On the desktop a
+banner in the left rail names the account, the window, its use and the time until the
+pause lifts, with the number of held items; on a phone a pill in the project view opens
+the same details as a sheet. An unfilled banner means nothing is held: the account is
+near its pause line, or a person released it. The details list each account with its
+state: **near limit** (within five points of the pause line, or due there within 30
+minutes at the last hour's rate), **paused**, **stopping** (past the five-hour stop
+threshold), **exhausted** (the provider refuses requests until the reset), **released**,
+or **outage**. Each window has a bar marked at its pause and stop thresholds, its policy
+and where that comes from, the reset time and the forecast. **Thresholds** opens the
+Usage settings.
+
+**Release** lets automatic work run on a paused or stopping account, until the latest
+reset that holds it or for one or three hours. A released account ignores its soft
+thresholds and its five-hour stop, so waiting resumes start and held reports are
+delivered. The release is kept in `$CORTEX_HOME/data/provider-state.json`, survives a
+restart and ends at its time. **Pause again** ends it at once; a window still past its
+threshold then pauses again. A release never lifts an exhausted window, since the
+provider refuses those requests anyway, and a new refusal during a release blocks the
+account as usual. **Resume now** on a Slack or Feishu throttle notice releases the
+account until its reset. An outage row offers **Clear now**, which ends that provider's
+outage window.
+
+**Held work** lists, by session, what the pauses hold: reports waiting for delivery, an
+interrupted turn waiting to resume, and a person's messages a hard block left unsent,
+with the age of the oldest item. Clicking a title opens the session. **Send now**
+delivers the session's held reports, or continues its waiting resume, as a person's
+turn: it passes soft pauses and the five-hour stop, while a hard block still applies. A
+session that is running is left alone, and the row says so. **Discard** takes a second
+click to confirm, then drops the session's held reports and its waiting resume; their
+source events are marked done and are not delivered again. Unsent messages stay in the
+transcript.
+
+In the chat, a quota-pause notice names the account, the window, its use, the threshold
+and the reset. A soft pause's notice offers **Send now** and **Release account**. The
+notice of an interrupted turn waiting to resume offers **Resume now**, which continues it
+at once as a person's turn.
 
 ### Quota pauses and retained reports
 
@@ -997,7 +1039,8 @@ The Usage page still reports the collection's actual freshness. An account witho
 quota evidence is not assumed exhausted solely because its reader is unavailable.
 Automatic failover evaluates the same retained evidence for every candidate.
 
-Human opening input and window-start maintenance bypass soft thresholds. Cache refreshes
+Human opening input and window-start maintenance bypass soft thresholds, and so do
+subagents started from a person's turn. Cache refreshes
 bypass five-hour soft thresholds but respect weekly pauses. A soft threshold does not touch
 work already under way: running tools, accepted backend loops, and external GPU/CPU jobs are
 not suspended or cancelled, and delivery to a live run does not regulate that backend's
@@ -1009,7 +1052,7 @@ including maintenance. It takes effect immediately, while its persistent write i
 pending; a write failure keeps new attempts fail-closed. Human input that requires a new
 turn on a hard-blocked account appears as **unsent** in the Web transcript and is not
 automatically retried. Messages accepted into an existing live run keep its injection path.
-Disabling soft policy or clicking **Resume now** cannot erase a hard block. Each known
+Switching the window off or releasing the account cannot erase a hard block. Each known
 reset releases only its own window; an unknown reset remains blocked until a newer,
 live, matching usage reading confirms recovery. Generic RPM/429, outage, authentication,
 and network failures are not quota-exhaustion evidence. Recovery uses the ordinary

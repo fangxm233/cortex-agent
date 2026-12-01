@@ -97,3 +97,19 @@ describe('ChatNotice Claude Code update', () => {
     expect(claudeUpdate.update).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('ChatNotice quota detail', () => {
+  it('names the account, window, level and reset of a quota pause', () => {
+    vi.stubGlobal('window', { localStorage: { getItem: () => 'en' } });
+    const action: NoticeAction = {
+      kind: 'quota-paused', reason: 'hard', provider: 'anthropic', route: 'school',
+      window: { type: 'seven_day', utilization: 1, threshold: null, resetsAt: null },
+    };
+    const renderer = create(<LangProvider><ChatNotice level="warning" text="server fallback" noticeAction={action} /></LangProvider>);
+    expect(renderer.root.findAllByType('span')[1].children).toEqual([
+      'Anthropic (school) 7 days is used up and the provider refuses requests until —. Your messages stay unsent; reports stay queued.',
+    ]);
+    expect(renderer.root.findAllByType('button')).toHaveLength(0);
+    vi.unstubAllGlobals();
+  });
+});

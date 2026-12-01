@@ -10,8 +10,7 @@ import { projectStore } from '@domain/projects/index.js';
 import { createDirectSession, type CreateDirectSessionDeps } from '@domain/sessions/session-lifecycle.js';
 import { setSessionAsync } from '@domain/sessions/session.js';
 import { isValidDispatchPrompt, hasRunningExecutionForSchedule } from '../run-guards.js';
-import { configIsRateLimited } from '../../agents/provider-run-lifecycle.js';
-import { preflightFailover } from '../../runs/account-failover.js';
+import { deferredDeliveryRepo } from '@store/deferred-delivery-repo.js';
 import type { Destination } from '@platform/index.js';
 import { t } from '@core/i18n.js';
 import { publishSystemNotice } from '@domain/system/system-notice.js';
@@ -100,10 +99,19 @@ async function canOpenScheduledRun({ message, projectId, scheduleTaskId, selecti
     log.warn(`Guard dropped null/empty prompt for schedule ${scheduleTaskId} (project=${projectId}, model=${selection.model}): "${message?.substring(0, 60) || String(message)}"`);
     return false;
   }
-  // With account failover on, a limited login does not skip the fire: its run takes a free one.
-  if (!configIsRateLimited(selection) || preflightFailover(selection)) return true;
-  log.info(`Skipping schedule ${scheduleTaskId} — selection ${selection.backend}/${selection.model} is rate-limited`);
-  await notifySkippedSchedule(projectId, t('notice.schedule.rateLimited', { id: scheduleTaskId, message }));
+  // A fire on a paused account opens its session and waits there with the other held work; one
+  // waiting fire per schedule, so a frequent schedule does not pile up runs for the reset.
+  if (!(await scheduleHeld(scheduleTaskId))) return true;
+  log.info(`Skipping schedule ${scheduleTaskId} (model ${selection.model}) — its previous fire is still held for quota`);
+  await notifySkippedSchedule(projectId, t('notice.schedule.held', { id: scheduleTaskId, message }));
+  return false;
+}
+
+async function scheduleHeld(scheduleTaskId: string): Promise<boolean> {
+  if (!scheduleTaskId) return false;
+  for (const target of await deferredDeliveryRepo.pendingTargets()) {
+    if ((await sessionStore.getById(target.sessionId))?.scheduleId === scheduleTaskId) return true;
+  }
   return false;
 }
 

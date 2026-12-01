@@ -3,6 +3,10 @@ import type {
   UiCallContext, Err,
 } from './types.js';
 import { handleProjectsList } from './query/projects.js';
+import { handleSystemQuotaGate } from './query/quota.js';
+import {
+  handleSystemQuotaHeldDiscard, handleSystemQuotaHeldSend, handleSystemQuotaRelease, handleSystemQuotaRestore,
+} from './mutate/quota.js';
 import { handleSetStarred, handleRenameSession } from './mutate/session-metadata.js';
 import {
   handleSessionsList,
@@ -196,6 +200,7 @@ export const queryHandlers = {
   'environments.get': (deps, params) => handleEnvironmentsGet(deps, params),
   'system.daemonStatus': (_deps, params) => handleSystemDaemonStatus(params),
   'system.rateLimitStatus': (_deps, params) => handleSystemRateLimitStatus(params),
+  'system.quotaGate': (deps, params) => handleSystemQuotaGate(deps, params),
   'system.usageStatus': (_deps, params) => handleSystemUsageStatus(params),
   'system.notices': (_deps, params) => handleSystemNotices(params),
   'system.updateStatus': (_deps, params) => handleSystemUpdateStatus(params),
@@ -285,6 +290,10 @@ export const mutateHandlers = {
   'environments.savePrompt': (deps, args) => handleEnvironmentsSavePrompt(deps, args),
   'system.restart': (_deps, args) => handleSystemRestart(args),
   'system.clearRateLimit': (_deps, args) => handleSystemClearRateLimit(args),
+  'system.quotaRelease': (_deps, args) => handleSystemQuotaRelease(args),
+  'system.quotaRestore': (_deps, args) => handleSystemQuotaRestore(args),
+  'system.quotaHeldSend': (deps, args) => handleSystemQuotaHeldSend(deps, args),
+  'system.quotaHeldDiscard': (deps, args) => handleSystemQuotaHeldDiscard(deps, args),
   'system.refreshUsage': (_deps, args) => handleSystemRefreshUsage(args),
   'system.redeemUsageReset': (_deps, args) => handleSystemRedeemUsageReset(args),
   'system.checkUpdate': handleSystemCheckUpdate,

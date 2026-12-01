@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { withoutSubagentTools } from '@core/mcp-tool-gate.js';
 import { createLogger } from '@core/log.js';
+import { runRegistry } from '@core/run-registry.js';
 import type { AgentResult } from '@core/types/agent-types.js';
 import { Capability, CAPABILITIES_BY_BACKEND } from '../../../agent-adapter/capabilities.js';
 import type { Backend } from '../../../agent-adapter/types.js';
@@ -200,6 +201,15 @@ function childEngineKey(request: SubagentRunRequest, runId: string): string {
   return `${request.parent.channel || 'default'}#sub:${runId}`;
 }
 
+/** A child spends for the turn that asked for it: a person's turn lets it past the soft quota
+ *  pause like the turn itself; automatic work does not. */
+export function parentQuotaPurpose(sessionId: string | null | undefined): 'human' | 'automatic' {
+  if (!sessionId) return 'automatic';
+  const human = runRegistry.getAll().some((entry) =>
+    !entry.subagent && entry.trackSessionId === sessionId && entry.quotaPurpose === 'human');
+  return human ? 'human' : 'automatic';
+}
+
 /** The request a Claude child runs under. A frozen one-shot role: no session to resume, no
  *  hooks, no ambient rules, no transcript log, and a leaf tool surface. A clean child also runs in
  *  its workspace without project context files, the workspace section after its role prompt. */
@@ -235,6 +245,7 @@ function baseClaudeChildRequest(request: SubagentRunRequest, config: EngineSelec
       ownerSessionId: request.parent.sessionId ?? null,
       executionKind: 'local',
       isUserInitiated: false,
+      quotaPurpose: parentQuotaPurpose(request.parent.sessionId),
       scheduleTaskId: null,
     },
     policy: {

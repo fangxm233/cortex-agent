@@ -8,6 +8,7 @@ import { SUBSCRIPTION_CONNECTION } from '@core/connections-file.js';
 import { parseThrottleKey, throttleKey } from './throttle-key.js';
 import { recordQuotaRejection } from './quota-admission.js';
 import { pauseThreshold, resolveProviderPolicy, sameWindowIdentity } from './quota-policy.js';
+import { quotaOverrideFor } from './quota-overrides.js';
 
 const log = createLogger('rate-limit-throttle');
 
@@ -429,8 +430,11 @@ async function activateOutageWindow(provider: string | null, durationMs: number)
   await _mutationMutex.run(() => activateOutageWindowLocked(provider, durationMs));
 }
 
+/** A released account arms no throttle on a warning; a rejection still arms one, so the turn it
+ *  ended waits for the reset. */
 function shouldActivateQuota(info: RateLimitInfo, source: RateLimitSource): boolean {
   if (typeof info.utilization !== 'number' || !info.rateLimitType) return false;
+  if (info.status !== 'rejected' && quotaOverrideFor(source.provider, source.mode)) return false;
   const threshold = pauseThreshold(info.rateLimitType,
     resolveProviderPolicy(source.provider, source.mode, info.rateLimitType, info.rateLimitLabel));
   return threshold !== null && info.utilization >= threshold;

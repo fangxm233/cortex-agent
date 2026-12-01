@@ -18,6 +18,8 @@ export type UsagePolicyControlsState = 'ready' | 'loading' | 'error' | 'missing'
 export interface UsagePolicyDraft {
   enabled: boolean;
   thresholdPercent: number | null;
+  /** Five-hour windows: absent keeps the stop threshold, null removes it. */
+  stopPercent?: number | null;
 }
 
 /** Spending a banked usage reset: always an explicit, confirmed user action. */
@@ -68,6 +70,7 @@ interface PolicyMutationInput {
   windowLabel?: string;
   enabled: boolean;
   threshold?: number;
+  stopThreshold?: number | null;
 }
 
 type PolicyMutationResult = Pick<ConfigSetProviderRateLimitPolicyReturn, 'policy' | 'providerPolicy'>;
@@ -172,6 +175,7 @@ function mutationArgs(target: UsagePolicyTarget, draft: UsagePolicyDraft): Polic
     ...(target.windowType ? { windowType: target.windowType } : {}),
     ...(target.windowLabel ? { windowLabel: target.windowLabel } : {}),
     ...(threshold === null ? {} : { threshold }),
+    ...(draft.stopPercent === undefined ? {} : { stopThreshold: percentToRatio(draft.stopPercent) }),
   };
 }
 
@@ -266,6 +270,7 @@ export function useUsage(): UsageFeatureState {
   const configOptions = trpc.config.get.queryOptions({});
   const query = useQuery(statusOptions);
   const configQuery = useQuery(configOptions);
+  const gateQuery = useQuery(trpc.system.quotaGate.queryOptions({}));
   const { refresh, run: runRefresh } = useRefreshUsage(trpc, queryClient, statusOptions.queryKey);
   const providerRateLimits = readProviderRateLimits(configQuery.data);
   const controlsState = readPolicyControlsState(configQuery.isLoading, configQuery.isError, providerRateLimits);
@@ -275,7 +280,7 @@ export function useUsage(): UsageFeatureState {
   useRefreshOnOpen(runRefresh);
 
   return {
-    view: buildUsageView(query.data as SystemUsageStatus | undefined, readViewPolicyConfig(controlsState, providerRateLimits), nowSec, lang),
+    view: buildUsageView(query.data as SystemUsageStatus | undefined, readViewPolicyConfig(controlsState, providerRateLimits), nowSec, lang, gateQuery.data?.accounts ?? []),
     isLoading: query.isLoading,
     queryError: query.isError ? query.error : null,
     refreshError: refresh.isError ? refresh.error : null,

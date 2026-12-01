@@ -76,7 +76,7 @@ import { createUpdatePrompt } from '@orch/interactions/update-prompt.js';
 import { createUiUpdatePrompt } from '@orch/interactions/ui-update-prompt.js';
 import { registerMessageHandler } from '@orch/routing/message-router.js';
 import {
-  initRateLimitThrottle, clearThrottle, setRateLimitNoticeActions, RATE_LIMIT_CLEAR_ACTION_ID,
+  initRateLimitThrottle, setRateLimitNoticeActions, RATE_LIMIT_CLEAR_ACTION_ID,
 } from '@domain/costs/rate-limit-throttle.js';
 import { initResumeRegistry, getResumeCount, pendingDirectTrackSessionIds } from '@domain/costs/resume-registry.js';
 import { usageService } from '@domain/costs/usage-service.js';
@@ -87,6 +87,8 @@ import {
 import { providerStateRepo } from '@store/provider-state-repo.js';
 import { initQuotaAdmission, flushQuotaAdmission } from '@domain/costs/quota-admission.js';
 import { initQuotaStop, refreshQuotaStop } from '@domain/costs/quota-stop.js';
+import { initQuotaOverrides, flushQuotaOverrides } from '@domain/costs/quota-overrides.js';
+import { releaseQuotaByKey } from '@domain/costs/quota-gate.js';
 import { registerFlushable } from '@core/json-repository.js';
 import { deferredDeliveries } from '@orch/deferred-delivery.js';
 import { publishDeliveryUncertain } from '@orch/quota-delivery-notices.js';
@@ -489,6 +491,11 @@ let quotaRecoveryReady = false;
 
   // Hydrate hard latches before any recovered callback, platform input or maintenance can run.
   registerFlushable({ flush: flushQuotaAdmission });
+  registerFlushable({ flush: flushQuotaOverrides });
+  await initQuotaOverrides({
+    persistence: { load: () => providerStateRepo.getQuotaOverrides(), save: (items) => providerStateRepo.setQuotaOverrides(items) },
+    onChange: () => { if (quotaRecoveryReady) bus.publish({ type: 'rate-limit.changed' }); },
+  });
   await initQuotaAdmission({ onChange: () => {
     if (quotaRecoveryReady) bus.publish({ type: 'rate-limit.changed' });
   } });
@@ -599,7 +606,7 @@ let quotaRecoveryReady = false;
   // clears the throttle early for that provider (or all when the value is empty) and dispatches
   // paused work immediately — the same recovery path as a natural window expiry.
   adapter.onAction(RATE_LIMIT_CLEAR_ACTION_ID, async (ctx) => {
-    const result = await clearThrottle(ctx.value || null);
+    const result = await releaseQuotaByKey(ctx.value || null);
     const conduit = ctx.messageRef?.conduit ?? '';
     const names = result.cleared.map((c) => c.displayName).join(', ');
     const text = result.cleared.length > 0

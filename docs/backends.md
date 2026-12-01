@@ -614,12 +614,13 @@ enum. Each account of a provider — its default login, a named
 [account](#accounts), or a key connection — keeps its own window types and
 reset times, so an account at its limit pauses only the work that runs on it
 and never another provider's connection of the same name. An outage of the
-provider's service pauses all of its accounts. The rate-limit status shows a
-row per limited account, and clearing a row lifts only that account.
+provider's service pauses all of its accounts. The rate-limit details show a
+row per account, and releasing a row lifts only that account; see
+[Seeing and releasing a pause](./configuration.md#seeing-and-releasing-a-pause).
 
 The policy is configured in [`config/settings.json`](./configuration.md#configsettingsjson)
 as `providerRateLimits`, an object keyed by provider id. Each provider can
-hold a `windows` array of `{ type, label?, enabled, threshold? }` entries, so
+hold a `windows` array of `{ type, label?, enabled, threshold?, stopThreshold? }` entries, so
 5-hour, weekly, weekly-overage, Codex primary/secondary, and labeled model
 windows are independently configurable. Those entries apply to every account
 of the provider; an `accounts` object keyed by connection id (`subscription`
@@ -627,7 +628,8 @@ for the default login) gives one account its own `windows`, which take
 precedence for that account. `threshold` is a ratio greater than
 `0` and at most `1`; an omitted value uses `0.95` for the weekly windows
 (`seven_day`, `seven_day_overage_included`) and `0.90` for every other window,
-`five_hour` included. Exact window policy takes precedence over the visible,
+`five_hour` included. `stopThreshold` applies to `five_hour` windows only; see
+[Five-hour stop threshold](./configuration.md#five-hour-stop-threshold). Exact window policy takes precedence over the visible,
 clearable legacy provider fallback. Desktop and mobile Usage edit these rows
 per account; spend-only providers do not show quota controls.
 
@@ -648,9 +650,8 @@ entries belonging to other active providers remain queued. A conversation
 resumes in its own channel with the prior context intact. Resume starts are
 staggered so a freshly opened window is not immediately exhausted.
 
-The active rate-limit details show the number of waiting conversations for
-each provider and preserve labels for simultaneous model-scoped
-windows. The provider key is the isolation boundary: multiple accounts or
+The rate-limit details list the held work by session and preserve labels for
+simultaneous model-scoped windows. The provider key is the isolation boundary: multiple accounts or
 quota pools reported under the same provider key share one provider record,
 and windows with the same type and label retain the later reset time. Timed
 throttling requires a reset-bearing observation. Claude live account-usage
@@ -662,7 +663,7 @@ of each usage collection are described
 
 Policy edits apply only to future quota observations. They do not rewrite a
 window that is already active. An active quota window or outage retry window
-stays in force until its reset time or a manual **Resume now** clear; a Codex
+stays in force until its reset time or until a person releases the account; a Codex
 or Claude quota window also lifts when a fresh account reading shows it below
 its threshold. Outage
 retry behavior uses its own outage windows and is unaffected by quota-policy

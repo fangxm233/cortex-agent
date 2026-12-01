@@ -28,6 +28,7 @@ import { createDirectSession, adoptScheduledSession } from '@domain/sessions/ses
 import { setSessionAsync } from '@domain/sessions/session.js';
 import type { ServerUpdateCoordinator } from '@domain/system/server-update-coordinator.js';
 import { createUiService, type SessionCacheHeat, type UiService, type UiServiceDeps } from '@domain/ui-service/index.js';
+import { discardHeld, listHeldSessions, sendHeldNow } from '../orchestration/quota-held.js';
 import { cancelWaitpoint } from '@domain/waitpoints/service.js';
 import { answerQuestion } from '@orch/interactions/answer-question.js';
 import { answerRestoredAsk } from '@orch/interactions/restored-ask.js';
@@ -89,6 +90,7 @@ export function buildUiService(w: UiServiceWiring): UiService {
     ...sessionSelectionDeps(),
     ...interactionDeps(),
     getCacheHeat: cacheHeatDep,
+    quotaHeld: { list: listHeldSessions, send: sendHeldNow, discard: discardHeld },
   });
 }
 

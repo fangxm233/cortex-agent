@@ -12,6 +12,7 @@ import { PI_AGENT_DIR, PI_SESSIONS_DIR } from '../../agent-adapter/pi/defaults.j
 import { setPiModelScan, type PiDiscoveredModel } from '../../agent-adapter/pi/discovery.js';
 import { handleRateLimitEvent } from '../costs/rate-limit-throttle.js';
 import { observeQuotaStopRateLimit, quotaStopMessage } from '../costs/quota-stop.js';
+import { noteRateLimitReadings } from '../costs/quota-readings.js';
 import { usageStore } from '../costs/usage-store.js';
 import { openBundledMcpServer } from '../mcp/bundled-server.js';
 import { runForeignSubagent } from '../agents/subagent/foreign.js';
@@ -106,6 +107,7 @@ export function setPiBackgroundSubagentBridge(bridge: {
 const CLAUDE_ADAPTER = new ClaudeAdapter({
   onRateLimit: (info, origin) => {
     observeQuotaStopRateLimit(info, origin);
+    noteRateLimitReadings(info.unifiedWindows, origin, Date.now());
     return handleRateLimitEvent(info, origin);
   },
   quotaStopMessage,

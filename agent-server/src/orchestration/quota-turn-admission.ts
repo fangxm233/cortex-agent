@@ -11,7 +11,7 @@ import { sessionStore, effectiveBackendSessionId } from '@store/session-registry
 import { pendingInjectionRepo } from '@store/pending-injection-repo.js';
 import type { DeferredDeliveryItem, DeferredDeliveryTarget } from '@store/deferred-delivery-repo.js';
 import type { AgentRunnerCtx } from './agent-runner.js';
-import { deferredDeliveries, deliveryPurpose, type DeliveryPurpose } from './deferred-delivery.js';
+import { deferredDeliveries, deliveryPurpose, quotaGatePurpose, type DeliveryPurpose } from './deferred-delivery.js';
 import { publishQuotaPause, publishDeliveryUncertain } from './quota-delivery-notices.js';
 import { publishSessionMessage, publishSessionMessageUnsent } from './session-events.js';
 import { orchestrationBus } from './runtime.js';
@@ -27,7 +27,7 @@ export interface QuotaTurnDeps {
   hasItem?(id: string): Promise<boolean>;
   save(item: DeferredDeliveryItem): Promise<unknown>;
   holdHuman(ctx: AgentRunnerCtx, target: DeferredDeliveryTarget): Promise<void>;
-  notify(target: DeferredDeliveryTarget, reason: 'hard' | 'soft'): Promise<void>;
+  notify(target: DeferredDeliveryTarget, pause: QuotaPause): Promise<void>;
   retry(batchId: string, attemptId: string, reason: string): Promise<void>;
   uncertain(batchId: string, attemptId: string, reason: string): Promise<void>;
 }
@@ -88,7 +88,7 @@ export async function admitOrDeferTurn(ctx: AgentRunnerCtx, deps: QuotaTurnDeps 
   const purpose = deliveryPurpose(ctx.message);
   if (purpose === 'automatic' && !ctx.deferredBatch && !ctx.queuedDelivery && context.target
     && await deps.hasItem?.(deliveryItemId(ctx, context.target))) return true;
-  const pause = deps.pause(context.selection, purpose);
+  const pause = deps.pause(context.selection, quotaGatePurpose(ctx.message));
   const backlog = purpose === 'automatic' && !ctx.deferredBatch && !ctx.queuedDelivery && context.target
     && await deps.hasWaiting(context.target.sessionId);
   if (!pause && !backlog) return false;
@@ -103,7 +103,7 @@ async function retainAdmittedTurn(
 ): Promise<void> {
   if (purpose === 'human') await deps.holdHuman(ctx, target);
   else await retainAutomatic(ctx, target, deps);
-  if (pause) await deps.notify(target, pause.kind);
+  if (pause) await deps.notify(target, pause);
 }
 
 async function rejectChangedTarget(
@@ -179,7 +179,7 @@ export async function retainRejectedTurn(ctx: AgentRunnerCtx): Promise<void> {
   if (deliveryPurpose(ctx.message) === 'human') await retainHumanUnsent(ctx, pinned);
   else await retainAutomatic(ctx, pinned, defaultDeps);
   const pause = turnQuotaPause(selection, deliveryPurpose(ctx.message));
-  if (pause) await publishQuotaPause(pinned, pause.kind);
+  if (pause) await publishQuotaPause(pinned, pause);
 }
 
 export async function retainHumanUnsent(ctx: AgentRunnerCtx, target: DeferredDeliveryTarget): Promise<void> {

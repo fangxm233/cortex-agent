@@ -22,6 +22,7 @@ import { useSessionsLiveSync } from '@/features/session/live/useSessionsLiveSync
 import { useMarkManyRead } from '@/features/session/live/useMarkSessionRead';
 import type { ConnectionDot } from '@/features/connection/connection-status';
 import { RailRateLimitStatus, useRateLimitStatus } from '@/features/rate-limit';
+import { useSettings } from '@/features/settings/useSettings';
 import { IconButton, PlusGlyph } from '@/design';
 import { MENU_FOCUS } from '@/design/MenuChrome';
 import { usesCommandKey } from '@/lib/desktop-platform';
@@ -115,6 +116,7 @@ export function LeftRail(): JSX.Element {
   const collapsed = useRailCollapsed();
   const newProject = useNewProjectModal();
   const rateLimitStatus = useRateLimitStatus();
+  const { openSection: openSettingsSection } = useSettings();
 
   const projectsQuery = useQuery(trpc.projects.list.queryOptions({}));
   // Every query below is UNSCOPED: the tree shows all projects at once, so scoping any of them to a
@@ -461,7 +463,8 @@ export function LeftRail(): JSX.Element {
               the system is doing. */}
           {(rateLimitStatus || hasPendingApprovals) && (
             <div style={{ margin: '0 10px 10px', display: 'flex', flexDirection: 'column', gap: 8, flex: 'none' }}>
-              <RailRateLimitStatus status={rateLimitStatus} />
+              <RailRateLimitStatus status={rateLimitStatus} onOpenSession={openSession}
+                onAdjust={() => openSettingsSection('usage')} />
               {hasPendingApprovals && (
                 // The one card in the rail, because it is the one thing here the user must act on —
                 // but a quiet one: a faint amber field, the amber dot and a line of text. The dot

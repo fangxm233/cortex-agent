@@ -1,4 +1,6 @@
 import type {
+  QuotaGateAccount,
+  QuotaGateWindow,
   ProviderRateLimitPolicyOverride,
   ProviderRateLimitWindowPolicyOverride,
   ProviderRateLimits,
@@ -32,12 +34,19 @@ export interface UsagePolicyTarget {
   windowLabel: string | null;
 }
 
+export type UsagePolicySource = 'account' | 'provider' | 'default';
+
 export interface UsageWindowPolicyView {
   target: UsagePolicyTarget;
   enabled: boolean;
   thresholdPercent: number;
   defaultThresholdPercent: number;
   usesLegacyFallback: boolean;
+  /** Five-hour windows only: where running automatic turns stop; null without one. */
+  stopPercent: number | null;
+  /** Whether the window has a stop threshold to edit (five-hour windows). */
+  stoppable: boolean;
+  source: UsagePolicySource;
 }
 
 export interface ProviderLegacyFallbackView {
@@ -58,6 +67,8 @@ export interface UsageWindowView {
   resetAtLabel: string | null;
   resetElapsed: boolean;
   policy: UsageWindowPolicyView | null;
+  /** When the recent rate reaches the pause or stop line, while it has not yet. */
+  forecast: string | null;
 }
 
 /**
@@ -195,11 +206,19 @@ function matchingWindowPolicy(
   policy: ProviderRateLimitPolicyOverride | undefined,
   account: string | null,
   window: UsageWindow,
-): ProviderRateLimitWindowPolicyOverride | undefined {
+): { entry: ProviderRateLimitWindowPolicyOverride; source: UsagePolicySource } | undefined {
   const matches = (item: ProviderRateLimitWindowPolicyOverride) => item.type === window.type
     && (window.type !== 'model_scoped' || item.label === window.label);
-  return policy?.accounts?.[account ?? DEFAULT_POLICY_ACCOUNT]?.windows.find(matches)
-    ?? policy?.windows?.find(matches);
+  const own = policy?.accounts?.[account ?? DEFAULT_POLICY_ACCOUNT]?.windows.find(matches);
+  if (own) return { entry: own, source: 'account' };
+  const shared = policy?.windows?.find(matches);
+  return shared ? { entry: shared, source: 'provider' } : undefined;
+}
+
+function stopFields(window: UsageWindow, entry?: ProviderRateLimitWindowPolicyOverride): Pick<UsageWindowPolicyView, 'stopPercent' | 'stoppable'> {
+  const stoppable = window.type === 'five_hour';
+  const stop = stoppable && typeof entry?.stopThreshold === 'number' ? percentFromRatio(entry.stopThreshold) : null;
+  return { stopPercent: stop, stoppable };
 }
 
 function effectiveWindowPolicy(
@@ -208,13 +227,16 @@ function effectiveWindowPolicy(
   if (providerRateLimits === null) return null;
   const fallbackDefault = defaultThresholdPercent(window.type);
   const providerPolicy = providerRateLimits[provider];
-  const windowPolicy = matchingWindowPolicy(providerPolicy, account, window);
+  const matched = matchingWindowPolicy(providerPolicy, account, window);
+  const windowPolicy = matched?.entry;
   if (windowPolicy) return {
     target: target(provider, account, window.type, policyLabel(window)),
     enabled: windowPolicy.enabled,
     thresholdPercent: typeof windowPolicy.threshold === 'number' ? percentFromRatio(windowPolicy.threshold) : fallbackDefault,
     defaultThresholdPercent: fallbackDefault,
     usesLegacyFallback: false,
+    ...stopFields(window, windowPolicy),
+    source: matched.source,
   };
   if (!hasLegacyFallback(providerPolicy)) return {
     target: target(provider, account, window.type, policyLabel(window)),
@@ -222,6 +244,8 @@ function effectiveWindowPolicy(
     thresholdPercent: fallbackDefault,
     defaultThresholdPercent: fallbackDefault,
     usesLegacyFallback: false,
+    ...stopFields(window),
+    source: 'default',
   };
   return {
     target: target(provider, account, window.type, policyLabel(window)),
@@ -229,6 +253,8 @@ function effectiveWindowPolicy(
     thresholdPercent: typeof providerPolicy?.threshold === 'number' ? percentFromRatio(providerPolicy.threshold) : fallbackDefault,
     defaultThresholdPercent: fallbackDefault,
     usesLegacyFallback: true,
+    ...stopFields(window),
+    source: 'provider',
   };
 }
 
@@ -272,7 +298,7 @@ function localMoment(atSec: number, nowSec: number, lang: Lang): string {
   return clockOrDate(atSec * 1000, nowSec * 1000, lang);
 }
 
-function windowLabel(window: Pick<UsageWindow, 'type' | 'label'>, lang: Lang): string {
+export function windowLabel(window: Pick<UsageWindow, 'type' | 'label'>, lang: Lang): string {
   if (window.label && window.type === 'seven_day_overage_included') {
     return fmt(pickVocab(lang).usageWindowSevenDayModel, { model: window.label });
   }
@@ -292,6 +318,24 @@ export function utilizationSeverity(utilization: number | null): UsageSeverity {
   return utilization < USAGE_DANGER_UTILIZATION ? 'warning' : 'danger';
 }
 
+/** The recent rate's time to the pause line, else the stop line, while the window is short of it. */
+function forecast(gate: QuotaGateWindow | undefined, nowSec: number, lang: Lang): string | null {
+  if (!gate || (gate.state !== 'ok' && gate.state !== 'near')) return null;
+  const L = pickVocab(lang);
+  if (gate.pauseEta !== null) return fmt(L.qgEtaPause, { at: localMoment(gate.pauseEta, nowSec, lang) });
+  return gate.stopEta === null ? null : fmt(L.qgEtaStop, { at: localMoment(gate.stopEta, nowSec, lang) });
+}
+
+function gateWindowFor(gate: QuotaGateAccount | undefined, window: UsageWindow): QuotaGateWindow | undefined {
+  return gate?.windows.find((item) => item.type === window.type && (window.type !== 'model_scoped' || item.label === window.label));
+}
+
+/** A usage row's account key, as the quota gate files it. */
+function gateKey(record: Pick<ProviderUsage, 'provider' | 'route'>): string {
+  const route = record.route || (record.provider === 'anthropic' ? DEFAULT_POLICY_ACCOUNT : record.provider);
+  return `${record.provider}::${route}`;
+}
+
 function buildWindow(
   provider: string,
   account: string | null,
@@ -300,6 +344,7 @@ function buildWindow(
   providerRateLimits: ProviderRateLimits | null,
   nowSec: number,
   lang: Lang,
+  gate?: QuotaGateAccount,
 ): UsageWindowView {
   const resetElapsed = window.resetsAt !== null && window.resetsAt <= nowSec;
   return {
@@ -313,6 +358,7 @@ function buildWindow(
     resetAtLabel: window.resetsAt === null || resetElapsed ? null : localMoment(window.resetsAt, nowSec, lang),
     resetElapsed,
     policy: showPolicy ? effectiveWindowPolicy(provider, account, window, providerRateLimits) : null,
+    forecast: forecast(gateWindowFor(gate, window), nowSec, lang),
   };
 }
 
@@ -448,17 +494,19 @@ function buildProvider(
   providerRateLimits: ProviderRateLimits | null,
   nowSec: number,
   lang: Lang,
+  gates: readonly QuotaGateAccount[],
 ): ProviderUsageView {
   const status = quotaState(record.freshness);
   const windows = record.windows.filter(isRenderableWindow);
   const showPolicy = status !== 'unsupported';
+  const gate = record.billing === 'api' ? undefined : gates.find((item) => item.key === gateKey(record));
   return {
     key: usageRowKey(record),
     provider: record.provider,
     billing: record.billing ?? null,
     displayName: record.displayName,
     modes: [...record.modes],
-    windows: windows.map((window: UsageWindow) => buildWindow(record.provider, record.route ?? null, window, showPolicy, providerRateLimits, nowSec, lang)),
+    windows: windows.map((window: UsageWindow) => buildWindow(record.provider, record.route ?? null, window, showPolicy, providerRateLimits, nowSec, lang, gate)),
     spend: record.spend ? spendView(record.spend) : null,
     observedAt: record.observedAt,
     observedAgo: record.observedAt === null ? null : formatUsageDuration(nowSec - record.observedAt, lang),
@@ -503,11 +551,12 @@ export function buildUsageView(
   providerRateLimits: ProviderRateLimits | null,
   nowSec: number,
   lang: Lang,
+  gates: readonly QuotaGateAccount[] = [],
 ): UsageView {
   return {
     providers: [...(status ?? [])]
       .sort(providerCompare)
-      .map((record) => buildProvider(record, providerRateLimits, nowSec, lang))
+      .map((record) => buildProvider(record, providerRateLimits, nowSec, lang, gates))
       .filter(hasContent),
   };
 }
