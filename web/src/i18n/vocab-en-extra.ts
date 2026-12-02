@@ -214,6 +214,7 @@ export const enExtra = {
   noticeRateLimitAutoResume: 'Rate limited — this chat will resume automatically when the limit resets.',
   // System-authored user turns rendered as a hint row instead of a user bubble.
   chatSystemOriginResume: 'Auto-resumed',
+  chatSystemOriginDeferred: 'Held reports delivered',
   chatSystemOriginTaskCallback: 'Task callback',
   chatSystemOriginThreadCallback: 'Thread callback',
   chatSystemOriginSubtaskQuestion: 'Subtask question',

@@ -25,6 +25,9 @@ export type ChatNoticeLevel = 'info' | 'warning' | 'error';
 export type SystemTurnOrigin =
   /** Provider rate limit / outage cleared — continuation signal for the interrupted turn. */
   | 'resume'
+  /** Automatic reports a quota pause held back, delivered together once it lifted or a person sent
+   *  them on: new work, unlike `resume`. */
+  | 'deferred'
   /** Legacy, never written now: the retired task queue's terminal report, its thread runtime's
    *  completion report and a subtask's escalated question. Old transcripts still carry them. */
   | 'task-callback'

@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DeferredDeliveryRepo } from '../../src/store/deferred-delivery-repo.js';
-import { DeferredDeliveries, deferredPrompt, deliveryPurpose } from '../../src/orchestration/deferred-delivery.js';
+import { DeferredDeliveries, deferredOrigin, deferredPrompt, deliveryPurpose } from '../../src/orchestration/deferred-delivery.js';
 
 const dirs: string[] = [];
 afterEach(async () => { await Promise.all(dirs.splice(0).map(d => rm(d, { recursive: true, force: true }))); });
@@ -20,12 +20,17 @@ async function add(service: DeferredDeliveries, id = 'monitor:1', text = 'GPU co
 }
 
 test('trusted automatic origins do not inherit a shared human sender identity', () => {
-  for (const origin of ['monitor', 'external-signal', 'team-lead', 'worker-result', 'worker-question', 'agent-result', 'resume', 'scheduled']) {
+  for (const origin of ['monitor', 'external-signal', 'team-lead', 'worker-result', 'worker-question', 'agent-result', 'resume', 'deferred', 'scheduled']) {
     assert.equal(deliveryPurpose({ raw: { deliveryOrigin: origin }, senderId: 'cortex-web-ui' } as any), 'automatic');
   }
   for (const origin of ['web-user', 'ask-user-answer', undefined]) {
     assert.equal(deliveryPurpose({ raw: { deliveryOrigin: origin } } as any), 'human');
   }
+});
+
+test('a held batch opens new work; one the backend already read continues the interrupted turn', () => {
+  assert.equal(deferredOrigin({ consumed: false } as any), 'deferred');
+  assert.equal(deferredOrigin({ consumed: true } as any), 'resume');
 });
 
 test('frozen merged batch retains all events, deduplicates handoff and leaves new arrivals pending', async () => {

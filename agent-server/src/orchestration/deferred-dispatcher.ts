@@ -7,7 +7,7 @@ import { quotaPauseFor } from '@domain/costs/quota-admission.js';
 import { createLogger } from '@core/log.js';
 import { conduitQueues } from './conduit-queue.js';
 import { quotaTurnContext, turnQuotaPause, type QuotaTurnContext } from './quota-turn-admission.js';
-import { deferredDeliveries, deferredPrompt, type DeferredDeliveries } from './deferred-delivery.js';
+import { deferredDeliveries, deferredOrigin, deferredPrompt, type DeferredDeliveries } from './deferred-delivery.js';
 import { publishDeliveryUncertain } from './quota-delivery-notices.js';
 import { deliverToSession } from './session-gateway.js';
 import type { AgentRunnerCtx } from './agent-runner.js';
@@ -61,7 +61,7 @@ async function dispatchOne(
     if (started > 0) await deps.delay(30_000); // Same resume-start gap as the existing dispatcher.
     logRouteAttempt(current, batch);
     await deliverToSession({
-      channel: original.channel, text: deferredPrompt(batch), origin: 'resume',
+      channel: original.channel, text: deferredPrompt(batch), origin: deferredOrigin(batch),
       deliveryId: `deferred:${batch.id}`, deferredBatch: batch, adapter, route: deps.route,
     });
     return true;

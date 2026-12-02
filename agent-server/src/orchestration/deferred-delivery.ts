@@ -13,7 +13,7 @@ export type DeliveryPurpose = 'human' | 'automatic';
 const OPEN_STATES = new Set<DeferredDeliveryBatch['state']>(['pending', 'inflight']);
 const AUTOMATIC = new Set([
   'monitor', 'external-signal', 'team-lead', 'worker-result', 'worker-question',
-  'agent-result', 'resume', 'scheduled',
+  'agent-result', 'resume', 'deferred', 'scheduled',
 ]);
 
 /** Origin is server-authored transport metadata, never inferred from prompt text or sender id. */
@@ -27,6 +27,12 @@ export function deliveryPurpose(message: IncomingMessage): DeliveryPurpose {
  *  automatic. */
 export function quotaGatePurpose(message: IncomingMessage): DeliveryPurpose {
   return (message.raw as { quotaBypass?: boolean })?.quotaBypass ? 'human' : deliveryPurpose(message);
+}
+
+/** A batch whose events the backend already read continues that interrupted turn; any other batch
+ *  is new work the held reports set going. */
+export function deferredOrigin(batch: DeferredDeliveryBatch): 'resume' | 'deferred' {
+  return batch.consumed ? 'resume' : 'deferred';
 }
 
 export function deferredPrompt(batch: DeferredDeliveryBatch, now = Date.now()): string {

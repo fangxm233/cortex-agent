@@ -7,8 +7,8 @@ import { systemOriginDisplay } from './system-origin';
 // The rows are cut into SEGMENTS, one per time the agent was set going. A segment opens at a human
 // message, at a lead's message to its worker, and at a system-authored turn that woke the agent up
 // (a waitpoint's signal, a worker's report or question, a background agent's result that arrived
-// after the agent had finished). It does NOT open at a resume after a rate limit (the same work,
-// continued) or at a background agent's result that was folded into a turn still running — the
+// after the agent had finished, the reports a quota pause held). It does NOT open at a resume after a
+// rate limit (the same work, continued) or at a background agent's result that was folded into a turn still running — the
 // row before such a result is a tool call, because the agent was in the middle of acting.
 //
 // Inside a segment every row is one of:

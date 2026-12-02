@@ -13,7 +13,7 @@ type AdmissionContext = Partial<Pick<RunRequest['context'],
 
 const AUTOMATIC_TRIGGERS = new Set([
   'scheduled', 'monitor', 'external-signal', 'team-lead', 'worker-result', 'worker-question',
-  'agent-result', 'resume',
+  'agent-result', 'resume', 'deferred',
 ]);
 
 /** Trusted origin wins; legacy unclassified requests remain human for soft quota policy. */

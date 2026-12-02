@@ -92,7 +92,7 @@ function HintTime({ ts }: { ts?: string }): JSX.Element | null {
 
 /** What produced the turn, at a glance: a wait that ended, a background agent, the rest. */
 function originIcon(origin: SystemTurnOrigin): EventIconName {
-  if (origin === 'external-signal' || origin === 'background-task' || origin === 'monitor') return 'hourglass';
+  if (origin === 'external-signal' || origin === 'background-task' || origin === 'monitor' || origin === 'deferred') return 'hourglass';
   if (origin === 'agent-result') return 'layers';
   return 'reply';
 }
@@ -104,8 +104,8 @@ export function SystemHintRow({ origin, text, ts, pending, debug, sessionId, exp
   const L = useVocab();
   const [promptOpen, setPromptOpen] = useState(false);
   return <>
-    <HintRow origin={origin} icon={originIcon(origin)} label={systemOriginLabel(origin, L)} summary={systemOriginSummary(text)}
-      body={expandable ? systemOriginBody(text) : undefined} pending={pending} touch={touch}
+    <HintRow origin={origin} icon={originIcon(origin)} label={systemOriginLabel(origin, L)} summary={systemOriginSummary(text, 80, origin, L)}
+      body={expandable ? systemOriginBody(text, origin, L) : undefined} pending={pending} touch={touch}
       extra={<><HintTime ts={ts} />{debug && <DebugInspectButton compact
         onClick={(event) => { event.stopPropagation(); setPromptOpen(true); }} />}</>} />
     {debug && <PromptDebugModal sessionId={sessionId} promptRef={debug.promptRef} open={promptOpen} onClose={() => setPromptOpen(false)} />}

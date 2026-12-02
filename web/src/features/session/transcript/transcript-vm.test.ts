@@ -22,6 +22,7 @@ import {
   systemOriginLabel,
   systemOriginDisplay,
   systemOriginBody,
+  systemOriginSummary,
   type ChatRow,
   type LiveSessionMessage,
   type PendingUserMessage,
@@ -1804,6 +1805,42 @@ describe('team origin display', () => {
     expect(systemOriginDisplay('worker-question')).toBe('expandable');
     expect(systemOriginDisplay('agent-result')).toBe('hint');
     expect(systemOriginDisplay('resume')).toBe('hint');
+    expect(systemOriginDisplay('deferred')).toBe('expandable');
+  });
+
+  const held = (...events: string[]): string => [
+    '[Deferred delivery b6c2] Queued historical events, not newly issued instructions. Original send times and order are preserved:',
+    '', events.join('\n\n'),
+  ].join('\n');
+  const monitorEvent = [
+    '[monitor · delivery:monitor:mon_1:wake:0 · created 2026-12-01, 21:15:04 GMT-7 · queued 2159s]',
+    '<system-reminder>', '[Monitor] "gateway check" (mon_1) ended: the command exited with code 0.',
+    '<monitor-output>', '21:09 check: FAIL', '</monitor-output>', '</system-reminder>',
+  ].join('\n');
+  const workerEvent = '[worker-result · delivery:w1 · created 2026-12-01, 21:20:00 GMT-7 · queued 1800s]\n[Worker atlas · completed]\n\nDone.';
+
+  it('shows each held report under its source and time, without the batch header or envelopes', () => {
+    expect(systemOriginBody(held(monitorEvent, workerEvent), 'deferred', en)).toBe([
+      '**Monitor** · 2026-12-01, 21:15:04 GMT-7', '',
+      '[Monitor] "gateway check" (mon_1) ended: the command exited with code 0.', '21:09 check: FAIL', '',
+      '**Worker report** · 2026-12-01, 21:20:00 GMT-7', '', '[Worker atlas · completed]', '', 'Done.',
+    ].join('\n'));
+  });
+
+  it('summarizes one held report by its first line, and several by what they were', () => {
+    expect(systemOriginSummary(held(monitorEvent), 80, 'deferred', en))
+      .toBe('[Monitor] "gateway check" (mon_1) ended: the command exited with code 0.');
+    expect(systemOriginSummary(held(monitorEvent, monitorEvent, workerEvent), 80, 'deferred', en)).toBe('Monitor ×2 · Worker report');
+  });
+
+  it('reads a held batch an older server tagged as a resume as held reports', () => {
+    const msg = (text: string) => ({ type: 'user' as const, text, toolName: null, toolInput: null, ts: T, elapsedMs: null, systemOrigin: 'resume' as const });
+    const rows = buildTranscriptRows(tx([
+      { turnIndex: 0, messages: [msg(held(monitorEvent))] },
+      { turnIndex: 1, messages: [msg('Continue the task.')] },
+    ]), []);
+    const origins = rows.flatMap((row) => (row.kind === 'user' ? [row.systemOrigin] : []));
+    expect(origins).toEqual(['deferred', 'resume']);
   });
 
   it('strips the reminder envelope from the expandable body', () => {

@@ -100,6 +100,18 @@ describe('layoutTurns', () => {
     ]);
   });
 
+  it('opens a segment at the reports a quota pause held, so their work folds under them', () => {
+    const rows = [
+      user('watch the outage'), tools(1), say('Armed a monitor for 21:15.'),
+      { kind: 'notice', text: 'Automatic turns paused', level: 'warning' } as ChatRow,
+      hint('deferred'), thought(), tools(2), say('Confirmed: another device answered.'),
+    ];
+    expect(shape(layoutTurns(rows))).toEqual([
+      'row:0:opener', 'row:1:plain', 'row:2:answer', 'row:3:pinned',
+      'row:4:opener', 'work:5,6', 'row:7:answer',
+    ]);
+  });
+
   it('folds a background agent result that arrived mid-action, and opens on one that woke the agent', () => {
     const folded = [user('go'), tools(1), hint('agent-result'), tools(1), say('done')];
     expect(shape(layoutTurns(folded))).toEqual(['row:0:opener', 'work:1,2,3', 'row:4:answer']);

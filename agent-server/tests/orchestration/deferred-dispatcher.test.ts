@@ -43,6 +43,9 @@ test('recovery merges full event contents and pins the original session without 
   assert.match(r.routed[0].agentMessage, /GPU done/); assert.match(r.routed[0].agentMessage, /worker done/);
   assert.equal((await r.service.repo.listBatches())[0].state, 'inflight');
   assert.equal((await r.service.repo.listBatches())[0].consumed, false);
+  // New work the held reports set going, not the continuation of an interrupted turn.
+  assert.equal(r.routed[0].message.systemOrigin, 'deferred');
+  assert.equal(r.routed[0].message.raw.deliveryOrigin, 'deferred');
 });
 test('concurrent recovery wakes cannot claim the same batch twice', async () => {
   const r = await setup();

@@ -28,6 +28,7 @@ export type DeliveryOrigin =
   | 'agent-result'      // a backgrounded `agent` run reporting its result
   | 'ask-user-answer'   // the answer to a non-blocking `cortex_ask_user`
   | 'resume'            // the rate-limit resume reminder
+  | 'deferred'          // automatic reports a quota pause held, delivered together as one batch
   | 'external-signal'   // a waitpoint fired — an external process reported it finished
   | 'monitor'           // a monitor's command printed lines, or the monitor ended
   | 'team-lead'         // a team lead handing work to one of its workers
@@ -55,6 +56,7 @@ const ORIGINS: Record<DeliveryOrigin, OriginSpec> = {
   'agent-result':     { senderId: WEB_UI_SENDER,             prefix: 'web',    rawSource: 'web-ui', systemOrigin: 'agent-result' },
   'ask-user-answer':  { senderId: WEB_UI_SENDER,             prefix: 'web',    rawSource: 'web-ui' },
   'resume':           { senderId: SYNTHETIC_CALLBACK_SENDER, prefix: 'resume', rawSource: 'rate-limit-resume', systemOrigin: 'resume' },
+  'deferred':         { senderId: SYNTHETIC_CALLBACK_SENDER, prefix: 'resume', rawSource: 'deferred-delivery', systemOrigin: 'deferred' },
   'external-signal':  { senderId: WEB_UI_SENDER,             prefix: 'cb',     rawSource: 'external-signal', systemOrigin: 'external-signal' },
   // Injectable like `agent-result`: an event for a busy session folds into its live turn.
   'monitor':          { senderId: WEB_UI_SENDER,             prefix: 'web',    rawSource: 'web-ui', systemOrigin: 'monitor' },

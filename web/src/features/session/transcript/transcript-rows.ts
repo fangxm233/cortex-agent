@@ -16,6 +16,7 @@ import type { PendingUserMessage } from './pending-user';
 import { boardActionOf } from './board-rows';
 import { waitpointOf } from './wait-rows';
 import { memoByString } from './string-memo';
+import { transcriptOrigin } from './system-origin';
 import {
   addWorkerUpdate, createTeamBuild, finishTeamRows, parseWorkerMessage, placeTeamAction, progressUpdate,
   teamActionOf, type TeamBuild,
@@ -463,7 +464,7 @@ function userRow(m: FlatMessage, stripScheduledPrefix: boolean): ChatRow {
     : raw;
   return {
     kind: 'user', text, attachments: m.attachments,
-    ...(m.systemOrigin ? { systemOrigin: m.systemOrigin } : {}),
+    ...(m.systemOrigin ? { systemOrigin: transcriptOrigin(m.systemOrigin, raw) } : {}),
     ...(m.turnIndex !== undefined ? { turnIndex: m.turnIndex } : {}),
     ...(m.ts ? { ts: m.ts } : {}),
     ...(m.edited !== undefined ? { edited: m.edited } : {}),

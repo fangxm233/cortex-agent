@@ -11,7 +11,7 @@ import { sessionStore } from '@store/session-registry-repo.js';
 import { deferredDeliveryRepo, type HeldDeliverySummary } from '@store/deferred-delivery-repo.js';
 import { buildResumeReminder } from '@core/resume-reminder.js';
 import { conduitQueues } from './conduit-queue.js';
-import { deferredDeliveries, deferredPrompt } from './deferred-delivery.js';
+import { deferredDeliveries, deferredOrigin, deferredPrompt } from './deferred-delivery.js';
 import { quotaTurnContext } from './quota-turn-admission.js';
 import { orchestrationBus } from './runtime.js';
 import { deliverToSession } from './session-gateway.js';
@@ -100,7 +100,7 @@ async function sendDeferred(sessionId: string, channel: string): Promise<boolean
   const batch = await deferredDeliveries.claim(target, sessionId);
   if (!batch) return false;
   void deliverToSession({
-    channel, text: deferredPrompt(batch), origin: 'resume', deliveryId: `deferred:${batch.id}`,
+    channel, text: deferredPrompt(batch), origin: deferredOrigin(batch), deliveryId: `deferred:${batch.id}`,
     deferredBatch: batch, raw: { quotaBypass: true },
   }).catch(async (error) => {
     await deferredDeliveries.repo.retryBatch(batch.id, batch.attemptId!, 'Hand-sent delivery failed before dispatch');
