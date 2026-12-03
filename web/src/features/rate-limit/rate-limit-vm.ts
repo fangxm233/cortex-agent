@@ -6,7 +6,7 @@ import { fmt } from '@/i18n/fmt';
 import { pickVocab } from '@/i18n/lang';
 import type { Vocab } from '@/i18n/vocab';
 import { clockOrDate, formatSpanPrecise, relTime } from '@/i18n/time-format';
-import { windowLabel } from '@/features/usage/usage-vm';
+import { etaCopy, windowLabel } from '@/features/usage/usage-vm';
 
 /** Accounts the banner shows: anything holding or about to hold automatic work, and releases. */
 const SHOWN: ReadonlySet<QuotaAccountState> = new Set(['near', 'paused', 'stopping', 'exhausted', 'released', 'outage']);
@@ -101,9 +101,9 @@ function policyLabel(window: QuotaGateWindow, L: Vocab): string {
 function etaLabel(window: QuotaGateWindow, nowSec: number, lang: Lang, L: Vocab): string | null {
   const at = (when: number) => clockOrDate(when * 1000, nowSec * 1000, lang);
   if (window.state === 'ok' || window.state === 'near') {
-    if (window.pauseEta !== null) return fmt(L.qgEtaPause, { at: at(window.pauseEta) });
+    if (window.pauseEta !== null) return fmt(L[etaCopy(window, 'pause')], { at: at(window.pauseEta) });
   }
-  if (window.state !== 'stopping' && window.stopEta !== null) return fmt(L.qgEtaStop, { at: at(window.stopEta) });
+  if (window.state !== 'stopping' && window.stopEta !== null) return fmt(L[etaCopy(window, 'stop')], { at: at(window.stopEta) });
   return null;
 }
 

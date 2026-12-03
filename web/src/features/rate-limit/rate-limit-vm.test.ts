@@ -7,7 +7,7 @@ const NOW = 1_800_000_000;
 function window(fields: Partial<QuotaGateWindow> & Pick<QuotaGateWindow, 'type'>): QuotaGateWindow {
   return {
     utilization: 0.5, resetsAt: NOW + 3600, observedAt: NOW * 1000, pauseAt: 0.9, stopAt: null, enabled: true,
-    policySource: 'default', state: 'ok', pauseEta: null, stopEta: null, ratePerHour: null, ...fields,
+    policySource: 'default', state: 'ok', pauseEta: null, stopEta: null, ratePerHour: null, rateBasis: null, ...fields,
   };
 }
 
@@ -54,7 +54,14 @@ describe('buildRateLimitView', () => {
     expect(vm?.tone).toBe('quiet');
     expect(vm?.label).toBe('Anthropic near pause · 5 hours 86%');
     expect(vm?.accounts[0].windows[0].policyLabel).toBe('pause 90% · stop 97% · default');
-    expect(vm?.accounts[0].windows[0].etaLabel).toMatch(/reaches pause around/);
+    expect(vm?.accounts[0].windows[0].etaLabel).toMatch(/^at the last hour's rate, reaches pause around/);
+  });
+
+  it('says a weekly forecast projects the period average', () => {
+    const vm = buildRateLimitView(gate([account({
+      state: 'near', windows: [window({ type: 'seven_day', utilization: 0.9, pauseAt: 0.95, state: 'near', pauseEta: NOW + 86400, rateBasis: 'period' })],
+    })]), NOW, 'zh');
+    expect(vm?.accounts[0].windows[0].etaLabel).toMatch(/^按本周期平均速度，约 .+ 到暂停线$/);
   });
 
   it('offers to take a release back, and offers nothing to release on an exhausted account', () => {

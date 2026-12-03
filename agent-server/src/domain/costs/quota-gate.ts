@@ -6,7 +6,7 @@ import { createLogger } from '@core/log.js';
 import { quotaAdmissionSnapshot, type HardQuotaBlock } from './quota-admission.js';
 import { grantQuotaOverride, listQuotaOverrides, quotaOverrideFor, revokeQuotaOverride, type QuotaOverride } from './quota-overrides.js';
 import { pauseThreshold, resolveProviderPolicy, sameWindowIdentity, stopThresholdOf, type PolicySource } from './quota-policy.js';
-import { quotaEta } from './quota-readings.js';
+import { quotaEta, type QuotaRateBasis } from './quota-readings.js';
 import { quotaStopRoutes, refreshQuotaStop, type QuotaStopEntry } from './quota-stop.js';
 import { epochMs, type QuotaWindowEvidence } from './quota-window-evidence.js';
 import {
@@ -40,11 +40,13 @@ export interface QuotaGateWindow {
   enabled: boolean;
   policySource: PolicySource;
   state: QuotaGateState;
-  /** Epoch seconds the recent rate reaches each threshold before the reset; null otherwise. */
+  /** Epoch seconds the window's rate reaches each threshold before the reset; null otherwise. */
   pauseEta: number | null;
   stopEta: number | null;
-  /** Utilization per hour over the last hour; null without a rising trend. */
+  /** Utilization per hour; null without an estimate. */
   ratePerHour: number | null;
+  /** What the rate is measured over: the last hour (five-hour windows) or the weekly period so far. */
+  rateBasis: QuotaRateBasis | null;
 }
 
 export interface QuotaGateAccount {
@@ -100,7 +102,7 @@ function gateWindow(provider: string, route: string, item: { type: string; label
     pauseAt, stopAt, enabled: policy.enabled, policySource: policy.source,
     state: windowState(current, pauseAt, stopAt, pause?.at ?? null, now),
     pauseEta: pause?.at ?? null, stopEta: stop?.at ?? null,
-    ratePerHour: (pause ?? stop)?.ratePerHour ?? null,
+    ratePerHour: (pause ?? stop)?.ratePerHour ?? null, rateBasis: (pause ?? stop)?.basis ?? null,
   };
 }
 
@@ -112,7 +114,7 @@ function extraWindows(inputs: AccountInputs, windows: QuotaGateWindow[]): QuotaG
   const bare = (item: { type: string; label?: string; resetsAt: number | null }, state: QuotaGateState, utilization: number | null): QuotaGateWindow => ({
     type: item.type, ...(item.label ? { label: item.label } : {}), utilization, resetsAt: resetSec(item.resetsAt),
     observedAt: null, pauseAt: null, stopAt: null, enabled: true, policySource: 'default', state,
-    pauseEta: null, stopEta: null, ratePerHour: null,
+    pauseEta: null, stopEta: null, ratePerHour: null, rateBasis: null,
   });
   return [...hard.map((item) => bare(item, 'exhausted', 1)), ...soft.map((item) => bare(item, 'paused', item.utilization))];
 }

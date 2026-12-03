@@ -67,7 +67,7 @@ export interface UsageWindowView {
   resetAtLabel: string | null;
   resetElapsed: boolean;
   policy: UsageWindowPolicyView | null;
-  /** When the recent rate reaches the pause or stop line, while it has not yet. */
+  /** When the window's rate reaches the pause or stop line, while it has not yet. */
   forecast: string | null;
 }
 
@@ -318,12 +318,22 @@ export function utilizationSeverity(utilization: number | null): UsageSeverity {
   return utilization < USAGE_DANGER_UTILIZATION ? 'warning' : 'danger';
 }
 
-/** The recent rate's time to the pause line, else the stop line, while the window is short of it. */
+const ETA_COPY: Record<'hour' | 'period', Record<'pause' | 'stop', keyof Vocab>> = {
+  hour: { pause: 'qgEtaPause', stop: 'qgEtaStop' },
+  period: { pause: 'qgEtaPausePeriod', stop: 'qgEtaStopPeriod' },
+};
+
+/** Forecast copy naming the rate it projects: the last hour's, or a weekly period's average. */
+export function etaCopy(gate: Pick<QuotaGateWindow, 'rateBasis'>, line: 'pause' | 'stop'): keyof Vocab {
+  return ETA_COPY[gate.rateBasis === 'period' ? 'period' : 'hour'][line];
+}
+
+/** The window's time to the pause line, else the stop line, while it is short of it. */
 function forecast(gate: QuotaGateWindow | undefined, nowSec: number, lang: Lang): string | null {
   if (!gate || (gate.state !== 'ok' && gate.state !== 'near')) return null;
   const L = pickVocab(lang);
-  if (gate.pauseEta !== null) return fmt(L.qgEtaPause, { at: localMoment(gate.pauseEta, nowSec, lang) });
-  return gate.stopEta === null ? null : fmt(L.qgEtaStop, { at: localMoment(gate.stopEta, nowSec, lang) });
+  if (gate.pauseEta !== null) return fmt(L[etaCopy(gate, 'pause')], { at: localMoment(gate.pauseEta, nowSec, lang) });
+  return gate.stopEta === null ? null : fmt(L[etaCopy(gate, 'stop')], { at: localMoment(gate.stopEta, nowSec, lang) });
 }
 
 function gateWindowFor(gate: QuotaGateAccount | undefined, window: UsageWindow): QuotaGateWindow | undefined {

@@ -909,8 +909,9 @@ also edits its stop threshold, and removing the stop there deletes `stopThreshol
 the entry. Leaving `threshold` out uses the row default: `0.95` for `seven_day` and
 `seven_day_overage_included`, `0.90` for other rows. Each row names where its policy
 comes from (the account's entry, the provider-wide entry, or the default), marks the
-stop threshold on its bar, and, while usage is rising, says when the last hour's rate
-reaches the pause and stop lines. Spend-only cards have no quota controls. Model policy
+stop threshold on its bar, and, while usage is rising, says when it reaches the pause and
+stop lines: a 5-hour row at the last hour's rate, a weekly row at its average rate since the
+week began (shown from the week's second day, so the average includes nights and idle hours). Spend-only cards have no quota controls. Model policy
 identity follows the reported display label; if a provider renames that label, the old
 entry stops matching. Automatic-turn admission compares retained per-window usage
 evidence against the current policy. A CLI threshold warning can also hold automatic
@@ -982,7 +983,7 @@ pause lifts, with the number of held items; on a phone a pill in the project vie
 the same details as a sheet. An unfilled banner means nothing is held: the account is
 near its pause line, or a person released it. The details list each account with its
 state: **near limit** (within five points of the pause line, or due there within 30
-minutes at the last hour's rate), **paused**, **stopping** (past the five-hour stop
+minutes at the forecast rate), **paused**, **stopping** (past the five-hour stop
 threshold), **exhausted** (the provider refuses requests until the reset), **released**,
 or **outage**. Each window has a bar marked at its pause and stop thresholds, its policy
 and where that comes from, the reset time and the forecast. **Thresholds** opens the
