@@ -78,6 +78,9 @@ export interface PIAdapterHooks {
   /** Whether an account's automatic turns are quota-stopped for a turn with these session ids, and
    *  why. Injected (D10): the stop is domain state; unset ⇒ no session of this instance stops. */
   quotaStop?: QuotaStopLookup;
+  /** Whether an account is held on quota now: a confirmed rejection or an armed throttle. Injected
+   *  (D10); unset ⇒ a usage-limit refusal stays a provider error. */
+  quotaLimited?: (provider: string, route: string) => boolean;
   /** The daemon's subagent machinery, reached by PI's in-process `agent` tool. Injected because
    *  it lives in the run registry and the delivery route (D10); unset ⇒ a session delegates to
    *  nested `pi` children only. */
@@ -101,6 +104,7 @@ export class PIAdapter implements EngineAdapter {
   private readonly usageStore: Pick<UsageStore, 'get' | 'update'> | undefined;
   private readonly submitRateLimit: SubmitRateLimit | undefined;
   private readonly quotaStop: QuotaStopLookup | undefined;
+  private readonly quotaLimited: PIAdapterHooks['quotaLimited'];
   private readonly subagent: PiSubagentBridge | undefined;
   private readonly openBundledMcpServer: OpenBundledMcpServer | undefined;
   private readonly getSubagentModelEnv: SubagentModelEnvGetter | undefined;
@@ -119,6 +123,7 @@ export class PIAdapter implements EngineAdapter {
     this.usageStore = hooks.usageStore;
     this.submitRateLimit = hooks.submitRateLimit;
     this.quotaStop = hooks.quotaStop;
+    this.quotaLimited = hooks.quotaLimited;
     this.subagent = hooks.subagent;
     this.openBundledMcpServer = hooks.openBundledMcpServer;
     this.getSubagentModelEnv = hooks.getSubagentModelEnv;
@@ -231,13 +236,24 @@ export class PIAdapter implements EngineAdapter {
     };
   }
 
-  /** The stop check for this spec's account, filed under the same provider and route its quota
-   *  readings are (`resolveQuotaSource`). */
+  /** The quota source this spec's account files readings, stops and holds under. */
+  private quotaAccount(spec: EngineSpec): { provider: string; route: string } {
+    const source = resolveQuotaSource({ provider: spec.model.provider, connection: spec.route.connection });
+    return { provider: source.provider, route: source.mode ?? source.provider };
+  }
+
   private quotaStopCheck(spec: EngineSpec): PISessionOptions['quotaStop'] {
     const lookup = this.quotaStop;
     if (!lookup) return undefined;
-    const source = resolveQuotaSource({ provider: spec.model.provider, connection: spec.route.connection });
-    return (sessionKeys) => lookup(source.provider, source.mode ?? source.provider, sessionKeys);
+    const { provider, route } = this.quotaAccount(spec);
+    return (sessionKeys) => lookup(provider, route, sessionKeys);
+  }
+
+  private quotaLimitedCheck(spec: EngineSpec): PISessionOptions['quotaLimited'] {
+    const limited = this.quotaLimited;
+    if (!limited) return undefined;
+    const { provider, route } = this.quotaAccount(spec);
+    return () => limited(provider, route);
   }
 
   /**
@@ -255,6 +271,7 @@ export class PIAdapter implements EngineAdapter {
       onClose: hooks.onSelfClose,
       onProviderQuota: this.quotaReporter(spec),
       quotaStop: this.quotaStopCheck(spec),
+      quotaLimited: this.quotaLimitedCheck(spec),
       subagent: this.subagent,
       openBundledMcpServer: this.openBundledMcpServer,
       getSubagentModelEnv: this.getSubagentModelEnv,

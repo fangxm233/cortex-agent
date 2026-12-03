@@ -5,7 +5,7 @@ import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { createQuotaStop } from '../../src/agent-adapter/pi/quota-stop.js';
 import { createCortexExtensions } from '../../src/agent-adapter/pi/extensions.js';
-import { PIAdapter, type QuotaStopLookup } from '../../src/agent-adapter/pi/adapter.js';
+import { PIAdapter, type PIAdapterHooks, type QuotaStopLookup } from '../../src/agent-adapter/pi/adapter.js';
 import type { PiSessionRequest } from '../../src/agent-adapter/pi/session-options.js';
 import { piPool } from './pi-pool-fixture.js';
 import { makeFakeRuntimeFactory, type FakeRuntime } from './pi-fake-runtime.js';
@@ -51,9 +51,10 @@ function codexSpec(connection: string | null) {
   return { ...spec, model: { ...spec.model, provider: 'openai-codex' }, route: { ...spec.route, connection } };
 }
 
-async function openRun(lookup: QuotaStopLookup, connection: string | null = null) {
+async function openRun(lookup: QuotaStopLookup, connection: string | null = null, hooks: PIAdapterHooks = {}) {
   const fake = makeFakeRuntimeFactory({ sessionId: 'pi-backend' });
-  const engine = piPool(new PIAdapter(fake.factory, undefined, { quotaStop: lookup })).open(codexSpec(connection) as never);
+  const adapter = new PIAdapter(fake.factory, undefined, { quotaStop: lookup, ...hooks });
+  const engine = piPool(adapter).open(codexSpec(connection) as never);
   const run = engine.run({ text: 'work' }, { awaitBackground: 'none' });
   const runtime: FakeRuntime = await fake.runtime();
   for (let i = 0; i < 20 && runtime.prompts().length === 0; i++) await new Promise((resolve) => setImmediate(resolve));
@@ -99,4 +100,36 @@ test('without a lookup the runtime gets no stop callbacks', async () => {
   assert.equal(runtime.callbacks.quotaStop, undefined);
   run.cancel();
   engine.kill();
+});
+
+const USAGE_LIMIT = 'You have hit your ChatGPT usage limit (plus plan). Try again in ~42 min.';
+
+async function failWith(message: string, limited: boolean) {
+  const asked: string[] = [];
+  const { engine, run, runtime } = await openRun(() => null, 'work', {
+    quotaLimited: (provider, route) => { asked.push(`${provider}::${route}`); return limited; },
+  });
+  runtime.emitAgentStart();
+  runtime.emitAgentEnd({ provider: 'openai-codex', stopReason: 'error', errorMessage: message });
+  const outcome = await run.result.then((result) => ({ result, error: null }), (error: Error & { reason?: string }) => ({ result: null, error }));
+  engine.kill();
+  return { ...outcome, asked };
+}
+
+test('a usage-limit refusal on a held account resolves rate-limited, so the turn resumes', async () => {
+  const { result, asked } = await failWith(USAGE_LIMIT, true);
+  assert.equal(result?.rateLimited, true);
+  assert.equal(result?.rateLimitMessage, USAGE_LIMIT);
+  assert.deepEqual(asked, ['openai-codex::work']);
+});
+
+test('a usage-limit refusal without quota evidence stays a provider error', async () => {
+  const { error } = await failWith(USAGE_LIMIT, false);
+  assert.equal(error?.reason, 'provider_error');
+});
+
+test('other provider errors stay provider errors even while the account is held', async () => {
+  const { error, asked } = await failWith('Connection error.', true);
+  assert.equal(error?.reason, 'provider_error');
+  assert.deepEqual(asked, []);
 });

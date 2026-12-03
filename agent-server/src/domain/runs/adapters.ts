@@ -10,7 +10,8 @@ import { credentialInventory } from '../connections/inventory.js';
 import { ensurePiAccountDir, piAccountOfDir } from '../connections/pi-account-dir.js';
 import { PI_AGENT_DIR, PI_SESSIONS_DIR } from '../../agent-adapter/pi/defaults.js';
 import { setPiModelScan, type PiDiscoveredModel } from '../../agent-adapter/pi/discovery.js';
-import { handleRateLimitEvent } from '../costs/rate-limit-throttle.js';
+import { handleRateLimitEvent, isProviderRateLimited } from '../costs/rate-limit-throttle.js';
+import { quotaAdmissionSnapshot } from '../costs/quota-admission.js';
 import { observeQuotaStopRateLimit, quotaStopFor, quotaStopMessage } from '../costs/quota-stop.js';
 import { noteRateLimitReadings } from '../costs/quota-readings.js';
 import { usageStore } from '../costs/usage-store.js';
@@ -33,6 +34,12 @@ import type {
 
 const log = createLogger('run-adapters');
 
+/** An account is held on quota while a confirmed rejection latches it or its throttle is armed. */
+function quotaAccountLimited(provider: string, route: string): boolean {
+  if (isProviderRateLimited(provider, route)) return true;
+  return quotaAdmissionSnapshot().hardBlocks.some((block) => block.provider === provider && block.route === route);
+}
+
 const PI_ADAPTER = new PIAdapter(undefined, PI_SESSIONS_DIR, {
   agentDir: PI_AGENT_DIR,
   // An account's agent dir gets the same catalog, minus any key for the account's own provider.
@@ -43,6 +50,7 @@ const PI_ADAPTER = new PIAdapter(undefined, PI_SESSIONS_DIR, {
     return handleRateLimitEvent(info, source);
   },
   quotaStop: quotaStopFor,
+  quotaLimited: quotaAccountLimited,
   openBundledMcpServer,
   getSubagentModelEnv: subagentModelEnv,
   subagent: {
