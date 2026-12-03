@@ -45,6 +45,11 @@ export interface PiRuntimeCallbacks {
   onEvent(event: PiRawEvent): void;
   /** Provider quota read off response headers; set only for runs that report quota. */
   onProviderQuota?(reading: CodexQuotaReading): void;
+  /** Whether the current turn stops at its next tool boundary, and why; set only for runs the host
+   *  can stop. */
+  quotaStop?(): string | null;
+  /** The session's own turn was quota-stopped for `reason`; PI aborts it next. */
+  onQuotaStop?(reason: string): void;
 }
 
 /** Host-owned collaborators a session's extensions need but the adapter may not import (D10).
@@ -188,6 +193,8 @@ export async function createPiRuntime(
     openBundledMcpServer: collaborators.openBundledMcpServer,
     getSubagentModelEnv: collaborators.getSubagentModelEnv,
     onProviderQuota: callbacks.onProviderQuota,
+    quotaStop: callbacks.quotaStop ? () => callbacks.quotaStop!() : undefined,
+    onQuotaStop: (reason) => callbacks.onQuotaStop?.(reason),
     // A subagent's events reach the parent's stream as one raw record per event, no codec in between.
     onSubagentEvent: (notice) => callbacks.onEvent({ type: 'cortex_subagent_event', notice }),
     // Spend travels its own record rather than riding the transcript channel: the parser turns it

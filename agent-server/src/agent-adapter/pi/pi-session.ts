@@ -42,6 +42,9 @@ export interface PISessionOptions {
   onClose?: (sessionKey: string, session: unknown) => void;
   /** Called with each provider quota reading; set only for runs that report quota. */
   onProviderQuota?: (reading: CodexQuotaReading) => void;
+  /** Whether this run's account is quota-stopped for a turn with these session ids, and why. Set
+   *  only for runs the host can stop (D10). */
+  quotaStop?: (sessionKeys: ReadonlyArray<string | null | undefined>) => string | null;
   /** The daemon's subagent machinery, handed to this session's `agent` tool (D10). */
   subagent?: PiSubagentBridge;
   /** Builds the in-process Cortex bundle server for this session and its children (D10). */
@@ -127,6 +130,7 @@ export class PISession {
   private readonly registry: Map<string, string>;
   private readonly onClose: PISessionOptions['onClose'];
   private readonly onProviderQuota: PISessionOptions['onProviderQuota'];
+  private readonly quotaStop: PISessionOptions['quotaStop'];
   private readonly subagent: PISessionOptions['subagent'];
   private readonly openBundledMcpServer: PISessionOptions['openBundledMcpServer'];
   private readonly getSubagentModelEnv: PISessionOptions['getSubagentModelEnv'];
@@ -155,6 +159,7 @@ export class PISession {
     this.registry = opts.registry;
     this.onClose = opts.onClose;
     this.onProviderQuota = opts.onProviderQuota;
+    this.quotaStop = opts.quotaStop;
     this.subagent = opts.subagent;
     this.openBundledMcpServer = opts.openBundledMcpServer;
     this.getSubagentModelEnv = opts.getSubagentModelEnv;
@@ -170,6 +175,10 @@ export class PISession {
       handle = await factory(this.request, {
         onEvent: (event) => this.handleRawEvent(event),
         onProviderQuota: (reading) => this.handleProviderQuota(reading),
+        ...(this.quotaStop ? {
+          quotaStop: () => this.quotaStopReason(),
+          onQuotaStop: (reason: string) => this.noteQuotaStop(reason),
+        } : {}),
       }, { subagent: this.subagent, openBundledMcpServer: this.openBundledMcpServer,
         getSubagentModelEnv: this.getSubagentModelEnv });
     } catch (error) {
@@ -410,6 +419,17 @@ export class PISession {
     return leaf ? { after: leaf } : undefined;
   }
 
+  /** The stop applies only to a Cortex turn in flight, named by its track and backend session ids
+   *  (the ids the host spares a person's turn by). */
+  private quotaStopReason(): string | null {
+    if (!this.pendingTurn || !this.quotaStop) return null;
+    return this.quotaStop([this.request.env.CORTEX_SESSION_ID, this.currentSessionId ?? this.sessionId]);
+  }
+
+  private noteQuotaStop(reason: string): void {
+    if (this.pendingTurn) this.pendingTurn.quotaStop = reason;
+  }
+
   private handleProviderQuota(reading: CodexQuotaReading): void {
     if (!reading?.windows?.length) return;
     this.onProviderQuota?.(reading);
@@ -475,8 +495,9 @@ export class PISession {
       sessionId: this.sessionId,
       total_cost_usd: turn.totalCostUsd,
       num_turns: turn.numTurns,
-      rateLimited: false,
-      rateLimitMessage: null,
+      // A quota-stopped turn is paused, not finished: it resumes when the window resets.
+      rateLimited: turn.quotaStop !== null,
+      rateLimitMessage: turn.quotaStop,
       planFilePath: turn.planFilePath,
       enteredPlanMode: false,
       exitedPlanMode: turn.planFilePath !== null,
@@ -674,6 +695,7 @@ export class PISession {
       onInputConsumed,
       deferredCompletion: false,
       lastAssistantText: null,
+      quotaStop: null,
     };
     this.startTurnIdleTimer();
   }

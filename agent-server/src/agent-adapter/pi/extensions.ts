@@ -12,6 +12,7 @@ import { installToolShims } from './tool-shims.js';
 import { installDescribedBash } from './bash-description.js';
 import { bashOutputDir } from './bash-output-cap.js';
 import { createQuotaProbe } from './quota-probe.js';
+import { createQuotaStop, type QuotaStopCheck } from './quota-stop.js';
 import { installImageFirst } from './image-first.js';
 import type { SubagentModelEnvGetter } from '@core/agents/subagent/catalog.js';
 
@@ -19,6 +20,11 @@ export interface CortexExtensionHooks {
   getSubagentModelEnv?: SubagentModelEnvGetter;
   /** Receives every provider quota reading, from this session and from its nested children alike. */
   onProviderQuota?: (reading: CodexQuotaReading) => void;
+  /** Whether this session's automatic turn stops at its next tool boundary (the quota stop), and
+   *  why. Set only for runs the host can stop; nested children inherit the same check. */
+  quotaStop?: QuotaStopCheck;
+  /** Told why a turn of this session (not a child's) was stopped, just before PI aborts it. */
+  onQuotaStop?: (reason: string) => void;
   /** Receives each event a subagent forwards for the parent's transcript. */
   onSubagentEvent?: (notice: SubagentNotice) => void;
   /** Receives each finished nested PI child's spend, so a child's tokens reach the cost ledger. */
@@ -48,7 +54,8 @@ function sessionModelEnv(env: NodeJS.ProcessEnv, getSnapshot?: SubagentModelEnvG
  * The Cortex extensions a session runs with, each closed over the session's request rather
  * than `process.env`: the MCP bridge (Cortex bundles in-process, plugin servers as independent
  * connections), the tool shims, bash with a description, image-first requests, the optional hook
- * bridge, and the quota probe for runs that have somewhere to report to. The same quota reporter
+ * bridge, the quota probe for runs that have somewhere to report to, and the quota stop for runs the
+ * host can stop. The same quota reporter
  * reaches nested child sessions through the shims: a child's provider calls are the parent's spend,
  * and codex publishes quota only on real responses, so dropping the child's would starve the
  * reading.
@@ -75,6 +82,7 @@ export function createCortexExtensions(
         onSubagentEvent: hooks.onSubagentEvent,
         onSubagentUsage: hooks.onSubagentUsage,
         onProviderQuota: reportQuota,
+        quotaStop: hooks.quotaStop,
         runForeignSubagent: hooks.subagent?.runForeignSubagent,
         startBackgroundSubagent: hooks.subagent?.startBackgroundSubagent,
         stopBackgroundSubagent: hooks.subagent?.stopBackgroundSubagent,
@@ -90,6 +98,9 @@ export function createCortexExtensions(
   }
   if (reportQuota) {
     extensions.push({ name: 'cortex-quota-probe', factory: createQuotaProbe(reportQuota) });
+  }
+  if (hooks.quotaStop) {
+    extensions.push({ name: 'cortex-quota-stop', factory: createQuotaStop(hooks.quotaStop, hooks.onQuotaStop) });
   }
   return extensions;
 }

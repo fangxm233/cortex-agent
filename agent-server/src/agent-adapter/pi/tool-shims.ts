@@ -17,6 +17,7 @@ import {
 import type { StartBackgroundSubagent, StopBackgroundSubagent } from './background-subagent.js';
 import type { CheckDelegatedModel } from '@core/agents/subagent/delegation-policy.js';
 import { createQuotaProbe } from './quota-probe.js';
+import { createQuotaStop, type QuotaStopCheck } from './quota-stop.js';
 import { installImageFirst } from './image-first.js';
 import {
   createSubagentStopTool, createSubagentTool,
@@ -34,6 +35,8 @@ export interface ToolShimHooks {
   onSubagentEvent?: (notice: SubagentNotice) => void;
   /** Reports provider quota read off a nested child's responses; set only for runs that report it. */
   onProviderQuota?: (reading: CodexQuotaReading) => void;
+  /** The parent's quota stop, carried by children on the parent's own provider; see `childQuotaGuards`. */
+  quotaStop?: QuotaStopCheck;
   /** Receives each finished nested PI child's spend, for the cost ledger. */
   onSubagentUsage?: (report: SubagentUsageReport) => void;
   /** Nested session factory for subagents; tests substitute a fake. */
@@ -154,13 +157,28 @@ function childQuotaProbe(
   );
 }
 
+/** The quota extensions a child carries: the probe and the stop, on inheriting children only. A
+ *  stopped child returns to its parent, whose own stop then ends the turn at its next boundary. */
+function childQuotaGuards(
+  hooks: ToolShimHooks,
+): (sessionProvider: string | null, childProvider: string | null) => InlineExtension[] {
+  const probe = childQuotaProbe(hooks);
+  const stop: InlineExtension | null = hooks.quotaStop
+    ? { name: 'cortex-quota-stop', factory: createQuotaStop(hooks.quotaStop) } : null;
+  return (sessionProvider, childProvider) => {
+    const inherits = !!sessionProvider && childProvider === sessionProvider;
+    return [probe(sessionProvider, childProvider), inherits ? stop : null]
+      .filter((extension): extension is InlineExtension => extension !== null);
+  };
+}
+
 function registerRuntimeAgent(pi: ExtensionAPI, env: NodeJS.ProcessEnv, hooks: ToolShimHooks): void {
   const agentDir = env.PI_CODING_AGENT_DIR ?? PI_AGENT_DIR;
   const homeAgentDir = env[PI_HOME_AGENT_DIR_ENV];
   // The provider this session's own model is on, known once the session starts. A child that
   // inherited it is the only one whose quota readings can be filed under this run's provider.
   let sessionProvider: string | null = null;
-  const quotaProbe = childQuotaProbe(hooks);
+  const quotaGuards = childQuotaGuards(hooks);
   const deps: SubagentToolDeps = {
     agentDir,
     ...(homeAgentDir ? { homeAgentDir, account: env.CORTEX_CONNECTION } : {}),
@@ -169,8 +187,7 @@ function registerRuntimeAgent(pi: ExtensionAPI, env: NodeJS.ProcessEnv, hooks: T
     // The child inherits this session's opener: it is the same daemon, hosting the same bundles.
     childExtensions: (childEnv, childProvider) => {
       const extensions = childExtensions(childEnv, hooks.openBundledMcpServer);
-      const probe = quotaProbe(sessionProvider, childProvider);
-      return probe ? [...extensions, probe] : extensions;
+      return [...extensions, ...quotaGuards(sessionProvider, childProvider)];
     },
     parentEnv: env,
     onEvent: hooks.onSubagentEvent,

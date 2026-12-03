@@ -26,6 +26,8 @@ export interface PendingPiTurn {
   deferredCompletion: boolean;
   /** The main agent's last complete text block this turn: the turn's final output. */
   lastAssistantText: string | null;
+  /** Why the quota stop ended this turn at a tool boundary; null while it runs on. */
+  quotaStop: string | null;
 }
 
 export function buildPromptText(message: UserMessage): string {
