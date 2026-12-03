@@ -65,7 +65,8 @@ PI 在 Cortex 服务器进程内运行。引擎（`@earendil-works/pi-coding-age
 - **工具垫片**（`tool-shims.ts`）——注册 PI 本地的 `web_fetch`、`web_search` 与 `todo_write` 工具，每个都按其 Claude 名称（`WebFetch`、`WebSearch`、`TodoWrite`）受会话的工具允许列表约束；在会话可以委派时，还注册 `agent` 与 `agent_stop` 委派工具（参见[子智能体](#subagents)）。
 - **带描述的 bash**（`bash-description.ts`）——用一个额外接受可选 `description` 参数的 `bash` 替换 PI 自带的 `bash`，与 Claude Code 的 `Bash` 一致，聊天界面借此说明命令的用途。命令仍由 PI 按会话的 shell 设置构建和执行；未启用 `bash` 的会话不会得到它。文本超过 30,000 字符的结果不进入模型上下文，做法与 Claude Code 相同（`bash-output-cap.ts`）：完整输出写入 `workspace/outputs/<sessionId>/tool-results/<toolCallId>.txt`，随会话一起删除；模型看到的是一行注明大小和该路径的说明，加上开头和结尾各 1KB。若 PI 已把输出截到最后 50KB / 2000 行，预览改为指向 PI 自己的完整输出文件。错误结果遵循同样的规则，details、结构化输出和非文本内容保持不变。
 - **钩子桥接**（`hook-bridge.ts`）——把钩子注册表中面向 `pi` 后端的条目挂成 PI 原生事件处理器，Cortex 钩子脚本因此能看到 PI 的工具事件。参见 [hooks.md](./hooks.md)。
-- **额度探针**（`quota-probe.ts`）——从响应头读取 provider 额度（Codex 在每次响应中公布用量），并把每次读数交给限流器。
+- **额度探针**（`quota-probe.ts`）——从响应头读取 provider 额度（Codex 在每次响应中公布用量），并把每次读数连同响应的 HTTP 状态交给限流器。
+- **额度停止**（`quota-stop.ts`）——账号超过停止阈值时，在每个调用了工具的轮次结束处中止下一次 provider 请求；见[5 小时停止阈值](./configuration.md#five-hour-stop-threshold)。
 
 系统提示覆盖、追加提示与 Cortex 插件 skill 目录都是 session options（`systemPrompt`、`appendSystemPrompt`、`additionalSkillPaths`），而不是命令行标志。
 

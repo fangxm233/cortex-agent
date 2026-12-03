@@ -829,7 +829,7 @@ Unknown keys are ignored.
 | `statusNewqButton` | boolean | `false` | Show the "New (quiet)" button on status messages (`=!newq`, which skips the pre-close hook) | `CORTEX_STATUS_NEWQ_BUTTON` |
 | `autoResume` | boolean | `true` | When a usage-limit window resets, automatically continue the conversations the limit interrupted, injecting a note to pick up where they left off. A conversation that has since completed another turn is not resumed. Set to `false` to leave interrupted work paused for manual continuation | `CORTEX_AUTO_RESUME` |
 | `accountFailover` | boolean | `false` | While the login a conversation runs on is rate-limited, runs it on another signed-in login of the same provider: the provider's default login or one of its accounts, billed the same way (a subscription never moves to an API key), able to run the model, and not rate-limited itself. Key connections are never used. A run that ends on a rate limit continues at once on such a login, or, when every login is limited, as soon as any of them frees; the web chat says which login it moved to the first time it moves. The session keeps its own selection and goes back to its login once that login recovers. The first reply after a switch is sent without the prompt cache, so it costs more. `autoResume` is separate: it waits for the same login's limit to reset. Also on **Settings → Advanced** | — |
-| `providerRateLimits` | object | `{}` | Per-provider, per-account, per-quota-window throttle policy. Provider entries contain a `windows` array of `{ type, label?, enabled, threshold?, stopThreshold? }` and an `accounts` object of per-account `{ windows }`; `threshold` and `stopThreshold` are ratios greater than `0` and at most `1`, and `stopThreshold` is accepted only on `five_hour` windows. `enabled: false` switches a window off: it neither pauses nor stops | — |
+| `providerRateLimits` | object | `{}` | Per-provider, per-account, per-quota-window throttle policy. Provider entries contain a `windows` array of `{ type, label?, enabled, threshold?, stopThreshold? }` and an `accounts` object of per-account `{ windows }`; `threshold` and `stopThreshold` are ratios greater than `0` and at most `1`, and `stopThreshold` is accepted only on five-hour windows (`five_hour`, `codex_primary`). `enabled: false` switches a window off: it neither pauses nor stops | — |
 | `showThinking` | boolean | `true` | Capture model-provided thinking for Web and mobile chat. Disable to stop capturing new thinking; saved rows remain visible. Claude requests a thinking summary; PI displays the text the provider returns | `CORTEX_SHOW_THINKING` |
 | `streamDeltas` | boolean | `true` | Stream assistant text and captured thinking token by token. Disable to deliver only complete blocks | `CORTEX_STREAM_DELTAS` |
 | `bgContinuation` | boolean | `true` | Forward the output of background tasks back into the conversation when they finish | `CORTEX_BG_CONTINUATION` |
@@ -904,9 +904,9 @@ non-default, appear in Usage with an action to clear them.
 Desktop and mobile Usage show one card per account, and every policy edit on a
 card is written to that account's own entry, so it never changes another
 account of the same provider. Usage places separate controls on every displayed 5-hour,
-weekly, weekly-overage, Codex primary/secondary, and labeled model row; a 5-hour row
-also edits its stop threshold, and removing the stop there deletes `stopThreshold` from
-the entry. Leaving `threshold` out uses the row default: `0.95` for `seven_day` and
+weekly, weekly-overage, Codex primary/secondary, and labeled model row; a 5-hour row and
+a Codex primary row also edit their stop threshold, and removing the stop there deletes
+`stopThreshold` from the entry. Leaving `threshold` out uses the row default: `0.95` for `seven_day` and
 `seven_day_overage_included`, `0.90` for other rows. Each row names where its policy
 comes from (the account's entry, the provider-wide entry, or the default), marks the
 stop threshold on its bar, and, while usage is rising, says when it reaches the pause and
@@ -921,10 +921,13 @@ cards also show the account's banked resets and a confirmed **Reset** action; se
 
 ### Five-hour stop threshold
 
-A `five_hour` window entry can carry `stopThreshold`. While the account's five-hour
-utilization is at or above it, an automatic Claude turn on that account stops as soon as
-its current tool call finishes. The tool is neither interrupted nor undone, and the process
-receives no signal. Weekly and model-scoped windows have no stop threshold.
+A five-hour window entry can carry `stopThreshold`: `five_hour` for an Anthropic account
+and `codex_primary` for an OpenAI Codex account. While the account's utilization of that
+window is at or above it, an automatic turn on that account, on the Claude or the PI
+backend, stops as soon as its current tool calls finish. The tools are neither interrupted
+nor undone. Weekly, Codex secondary and model-scoped windows have no stop threshold.
+`codex_primary` is the window Codex lists first; on plans with a five-hour window it is
+that window, and on a plan whose only window is weekly the stop applies to the weekly one.
 
 ```json
 {
@@ -934,6 +937,9 @@ receives no signal. Weekly and model-scoped windows have no stop threshold.
         "subscription": { "windows": [{ "type": "five_hour", "enabled": true, "threshold": 0.8, "stopThreshold": 0.97 }] },
         "school": { "windows": [{ "type": "five_hour", "enabled": true, "threshold": 0.8, "stopThreshold": 0.92 }] }
       }
+    },
+    "openai-codex": {
+      "windows": [{ "type": "codex_primary", "enabled": true, "threshold": 0.9, "stopThreshold": 0.96 }]
     }
   }
 }
@@ -944,12 +950,13 @@ resets, cache refreshes included, so its large sessions lose their prompt cache 
 full cache write in the next window. Stopping a few percent short leaves enough quota for
 cache refreshes to keep those sessions warm until the reset.
 
-Cortex reads utilization from two sources, the reading the Claude CLI reports with each
-model request and the periodic usage collection, and uses the newer one. When an account
-reaches its stop threshold, Cortex activates that account's throttle with the window's reset
-time and then writes `$CORTEX_HOME/data/quota-stop.json`, which lists the stopped accounts
-and the sessions exempt from the stop. The file exists only while some account is stopped:
-Cortex removes it at the reset and on server start.
+Cortex reads utilization from two sources, the reading reported with each model request
+(by the Claude CLI, or by the Codex response headers on PI) and the periodic usage
+collection, and uses the newer one. When an account reaches its stop threshold, Cortex
+activates that account's throttle with the window's reset time and then stops the account's
+automatic turns. For Anthropic accounts it writes `$CORTEX_HOME/data/quota-stop.json`, which
+lists the stopped accounts and the sessions exempt from the stop. The file exists only while
+some Anthropic account is stopped: Cortex removes it at the reset and on server start.
 
 Every Claude process Cortex starts, except pinned compatibility trials, carries a
 `PostToolUse` hook that reads this file. The hook is not part of the hook registry, so a
@@ -958,6 +965,13 @@ subagent that runs without ambient hooks has it as well. The process names its a
 without starting Node when it does not, which keeps an ordinary tool call cheap. While the
 account is stopped, the hook returns `{"continue": false}` unless the session is exempt or
 the reset is less than a minute away.
+
+PI sessions run inside the server, so they ask the stop state directly. Each PI session of
+an account that can be stopped carries a `cortex-quota-stop` extension. At the end of every
+PI turn that ran tools, once all their results are recorded, the extension checks the
+account and, under the same exemptions, aborts the provider request those results would have
+started. Nested PI subagents on the session's own provider carry the same check, so a
+long-running child stops at its own tool boundary and its parent stops at the next one.
 
 A stopped turn is treated like a turn the provider refused at its limit. A direct turn is
 queued for automatic resume and continues its original conversation once the window resets,
@@ -1055,7 +1069,11 @@ turn on a hard-blocked account appears as **unsent** in the Web transcript and i
 automatically retried. Messages accepted into an existing live run keep its injection path.
 Switching the window off or releasing the account cannot erase a hard block. Each known
 reset releases only its own window; an unknown reset remains blocked until a newer,
-live, matching usage reading confirms recovery. Generic RPM/429, outage, authentication,
+live, matching usage reading confirms recovery. Claude reports a rejection with its rate-limit event; on PI, a Codex
+response refused with HTTP 429 whose quota headers show a window at 100% is a rejection of
+that window. A PI turn the provider refuses for its usage limit while the account is held
+reports as rate-limited and resumes like a stopped turn; without that evidence the refusal
+stays an error. Generic RPM/429, outage, authentication,
 and network failures are not quota-exhaustion evidence. Recovery uses the ordinary
 usage reader, not generation-request probes. `accountFailover` retains its independent
 same-billing authorization, and every candidate account must pass admission too.

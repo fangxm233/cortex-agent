@@ -495,7 +495,7 @@ Web 与桌面 App、以及手机上，新对话的输入框里有一枚**干净*
 | `statusNewqButton` | boolean | `false` | 在状态消息上显示「New (quiet)」按钮（`=!newq`，跳过 pre-close 钩子） | `CORTEX_STATUS_NEWQ_BUTTON` |
 | `autoResume` | boolean | `true` | 当用量限制窗口重置后，自动继续被该限制中断的对话，并注入一条提示让其从中断处接着做。之后已经正常跑完新一轮的对话不再续跑。设为 `false` 可让被中断的工作保持暂停、由人工继续 | `CORTEX_AUTO_RESUME` |
 | `accountFailover` | boolean | `false` | 对话所用的登录被限流时，改用同一 provider 下另一个已登录的登录运行：provider 的默认登录或它的某个账号，计费方式相同（订阅不会改用 API key）、能跑当前模型、自身没被限流。不会用 key 连接。因限流结束的一轮会马上在这样的登录上续跑；所有登录都被限流时，任何一个先恢复就在它上面续跑。第一次切换时 Web 对话里会说明换到了哪个登录。会话保存的选择不变，原登录恢复后自动切回。切换后的第一次回复不走 prompt cache，用量更多。`autoResume` 与它无关：那是等同一个登录的限额重置后再续跑。也可在 **设置 → 高级** 中开关 | — |
-| `providerRateLimits` | object | `{}` | 按 provider、账号和额度窗口配置限流策略。Provider 条目包含由 `{ type, label?, enabled, threshold?, stopThreshold? }` 组成的 `windows` 数组，以及按账号存放 `{ windows }` 的 `accounts` 对象；`threshold` 与 `stopThreshold` 都是大于 `0` 且不超过 `1` 的比率，`stopThreshold` 只能用在 `five_hour` 窗口上。`enabled: false` 关闭整个窗口：既不暂停，也不停止 | — |
+| `providerRateLimits` | object | `{}` | 按 provider、账号和额度窗口配置限流策略。Provider 条目包含由 `{ type, label?, enabled, threshold?, stopThreshold? }` 组成的 `windows` 数组，以及按账号存放 `{ windows }` 的 `accounts` 对象；`threshold` 与 `stopThreshold` 都是大于 `0` 且不超过 `1` 的比率，`stopThreshold` 只能用在 5 小时窗口（`five_hour`、`codex_primary`）上。`enabled: false` 关闭整个窗口：既不暂停，也不停止 | — |
 | `showThinking` | boolean | `true` | 采集模型返回的思考内容，在 Web 和手机聊天中显示。关闭后停止采集新的思考，已保存的行仍可见。Claude 请求思考摘要，PI 显示 provider 返回的文本 | `CORTEX_SHOW_THINKING` |
 | `streamDeltas` | boolean | `true` | 按 token 流式输出助手文本和已采集的思考。关闭后只投递完整内容块 | `CORTEX_STREAM_DELTAS` |
 | `bgContinuation` | boolean | `true` | 后台任务结束时，把其输出转回会话 | `CORTEX_BG_CONTINUATION` |
@@ -548,11 +548,11 @@ Web 工作台可写其中一部分：**设置 → 通知**（`turnNotify`、`aut
 
 对某个账号的某个窗口，先看该账号自己的条目，再看 provider 级 `windows` 条目，最后看 provider 级 `enabled`/`threshold` 字段。这些根字段保留为向后兼容的回退，非默认时会出现在用量页面中，并附带清除它们的操作。
 
-桌面端和移动端的用量页面每个账号一张卡片，卡片上的策略改动都写入该账号自己的条目，不会影响同一 provider 的其他账号。用量页面会在每条显示出的 5 小时、weekly、weekly-overage、Codex 主/次窗口及带名称的模型行上分别放置控件；5 小时行还能编辑停止阈值，在那里移除停止阈值会从条目中删掉 `stopThreshold`。省略 `threshold` 时使用该行默认值：`seven_day` 与 `seven_day_overage_included` 为 `0.95`，其他行为 `0.90`。每一行都注明策略来自哪里（账号自己的条目、provider 级条目或默认值），在用量条上标出停止阈值，并在用量上升时说明何时到达暂停线和停止线：5 小时行按近一小时的速度，周额度行按本周期开始以来的平均速度（从周期第二天起显示，使平均值包含夜间和空闲时段）。只显示花费的卡片没有额度控件。模型策略的身份取决于上报的显示名称；如果 provider 改了名称，旧条目就停止匹配。自动回合入口用保留的各窗口用量证据与当前策略比较；CLI 的阈值告警也能在用量读取器更新前暂存自动输入。Codex 与 Anthropic 卡片还会显示账号的可用重置以及需要确认的 **重置** 操作；见[账号用量与可用重置](./backends.md#account-usage-and-banked-resets)。
+桌面端和移动端的用量页面每个账号一张卡片，卡片上的策略改动都写入该账号自己的条目，不会影响同一 provider 的其他账号。用量页面会在每条显示出的 5 小时、weekly、weekly-overage、Codex 主/次窗口及带名称的模型行上分别放置控件；5 小时行和 Codex 主窗口行还能编辑停止阈值，在那里移除停止阈值会从条目中删掉 `stopThreshold`。省略 `threshold` 时使用该行默认值：`seven_day` 与 `seven_day_overage_included` 为 `0.95`，其他行为 `0.90`。每一行都注明策略来自哪里（账号自己的条目、provider 级条目或默认值），在用量条上标出停止阈值，并在用量上升时说明何时到达暂停线和停止线：5 小时行按近一小时的速度，周额度行按本周期开始以来的平均速度（从周期第二天起显示，使平均值包含夜间和空闲时段）。只显示花费的卡片没有额度控件。模型策略的身份取决于上报的显示名称；如果 provider 改了名称，旧条目就停止匹配。自动回合入口用保留的各窗口用量证据与当前策略比较；CLI 的阈值告警也能在用量读取器更新前暂存自动输入。Codex 与 Anthropic 卡片还会显示账号的可用重置以及需要确认的 **重置** 操作；见[账号用量与可用重置](./backends.md#account-usage-and-banked-resets)。
 
 ### 5 小时停止阈值 {#five-hour-stop-threshold}
 
-`five_hour` 窗口条目可以带 `stopThreshold`。账号的 5 小时用量达到或超过它时，该账号上的自动 Claude 回合会在当前工具调用结束后立即停下。工具既不会被中断，也不会被撤回，进程也收不到任何信号。Weekly 和模型级窗口没有停止阈值。
+5 小时窗口条目可以带 `stopThreshold`：Anthropic 账号是 `five_hour`，OpenAI Codex 账号是 `codex_primary`。账号在该窗口的用量达到或超过它时，该账号上的自动回合（Claude 和 PI backend 都一样）会在当前工具调用结束后立即停下。工具既不会被中断，也不会被撤回。Weekly、Codex 次窗口和模型级窗口没有停止阈值。`codex_primary` 是 Codex 列在第一位的窗口：有 5 小时窗口的套餐里就是这个 5 小时窗口；只有周窗口的套餐里，停止阈值作用于那个周窗口。
 
 ```json
 {
@@ -562,6 +562,9 @@ Web 工作台可写其中一部分：**设置 → 通知**（`turnNotify`、`aut
         "subscription": { "windows": [{ "type": "five_hour", "enabled": true, "threshold": 0.8, "stopThreshold": 0.97 }] },
         "school": { "windows": [{ "type": "five_hour", "enabled": true, "threshold": 0.8, "stopThreshold": 0.92 }] }
       }
+    },
+    "openai-codex": {
+      "windows": [{ "type": "codex_primary", "enabled": true, "threshold": 0.9, "stopThreshold": 0.96 }]
     }
   }
 }
@@ -569,9 +572,11 @@ Web 工作台可写其中一部分：**设置 → 通知**（`turnNotify`、`aut
 
 停止阈值的作用是预留额度。账号用到 100% 后，在窗口重置前会拒绝一切请求，cache refresh 也不例外，于是大会话的 prompt cache 会过期，到下一个窗口要整段重新写入缓存。提前几个百分点停下，剩下的额度足够 cache refresh 让这些会话保温到重置。
 
-Cortex 从两处读取用量：Claude CLI 随每次模型请求上报的读数，以及定期的用量采集，取较新的一个。账号达到停止阈值时，Cortex 先按窗口的重置时间激活该账号的 throttle，再写入 `$CORTEX_HOME/data/quota-stop.json`，其中列出被停的账号和不受停止影响的会话。这个文件只在有账号被停时存在：重置时和 server 启动时 Cortex 都会删除它。
+Cortex 从两处读取用量：每次模型请求附带的读数（Claude CLI 上报，或 PI 上的 Codex 响应头），以及定期的用量采集，取较新的一个。账号达到停止阈值时，Cortex 先按窗口的重置时间激活该账号的 throttle，再停下该账号的自动回合。对 Anthropic 账号，Cortex 写入 `$CORTEX_HOME/data/quota-stop.json`，其中列出被停的账号和不受停止影响的会话。这个文件只在有 Anthropic 账号被停时存在：重置时和 server 启动时 Cortex 都会删除它。
 
 Cortex 启动的每个 Claude 进程（固定版本的兼容性试运行除外）都带一个读取该文件的 `PostToolUse` hook。这个 hook 不属于 hook registry，所以不加载 ambient hooks 的子代理同样带着它。进程通过 `CORTEX_QUOTA_ROUTE` 说明自己用的账号。Hook 命令先检查状态文件是否存在，不存在就直接退出、不启动 Node，因此普通的工具调用几乎没有额外开销。账号处于停止状态时，hook 返回 `{"continue": false}`，除非该会话不受影响，或者离重置不到一分钟。
+
+PI 会话运行在 server 进程内，直接查询停止状态。可被停止的账号上，每个 PI 会话都带一个 `cortex-quota-stop` 扩展。每个调用了工具的 PI 轮次结束时，等所有工具结果都记录下来，扩展检查该账号；按同样的豁免规则，它会中止这些结果本来要触发的那次 provider 请求。与会话同一 provider 的嵌套 PI 子代理带着同样的检查，所以长时间运行的子代理在自己的工具边界停下，父会话在下一个工具边界停下。
 
 被停的回合按 provider 在额度上限处拒绝的回合处理。直接回合进入自动续跑队列，窗口重置后在原对话上继续（受 `autoResume` 控制）；续跑只追加一条简短提示，不重复原输入。由暂存报告打开的回合保留其批次等待续接，已消费的报告不会重发。在此期间，新的自动回合由暂停拦住：带 `stopThreshold` 的窗口从两个阈值中较低的那个开始暂停自动工作。`enabled: false` 的窗口整个关闭，既不暂停也不停止。Cache refresh 照常进行，因为它不调用工具，并且绕过 5 小时暂停。
 
@@ -597,7 +602,7 @@ Cortex 启动的每个 Claude 进程（固定版本的兼容性试运行除外�
 
 需要新开轮的人工输入与窗口启动维护绕过软阈值，从人工回合启动的子代理也一样；cache refresh 只绕过 5h 软阈值，仍遵守 weekly 暂停。软阈值不影响已经在进行的工作：正在运行的工具、已被 backend 接受的循环和外部 GPU/CPU 作业不会被暂停或终止，向 live run 投递消息也不控制 backend 内部的模型/工具循环。结束正在运行的自动回合由上文的 5 小时停止阈值负责。
 
-确认的 quota rejection 是独立的账号/窗口硬阻塞，也拦 maintenance。硬阻塞立即生效，不等待写盘完成；写盘失败时，新 attempt 仍保持 fail-closed。需要在硬阻塞账号上新开轮的人工输入在 Web 对话中显示为**未发送**，不会自动重试。既有 live run 接受的消息仍走注入路径。关闭窗口或放行账号都不能擦掉硬阻塞。已知 reset 只释放自己的窗口；未知 reset 持续阻塞，直到更晚、live、匹配的用量读数确认恢复。普通 RPM/429、outage、认证或网络故障不是额度耗尽证据。恢复依靠正常用量读取器，不发生成请求探针。`accountFailover` 保留独立的同计费授权，候选账号也必须通过入口检查。
+确认的 quota rejection 是独立的账号/窗口硬阻塞，也拦 maintenance。硬阻塞立即生效，不等待写盘完成；写盘失败时，新 attempt 仍保持 fail-closed。需要在硬阻塞账号上新开轮的人工输入在 Web 对话中显示为**未发送**，不会自动重试。既有 live run 接受的消息仍走注入路径。关闭窗口或放行账号都不能擦掉硬阻塞。已知 reset 只释放自己的窗口；未知 reset 持续阻塞，直到更晚、live、匹配的用量读数确认恢复。Claude 通过 rate-limit 事件上报拒绝；在 PI 上，Codex 以 HTTP 429 拒绝请求、且额度响应头显示某个窗口已到 100% 时，算作该窗口的拒绝。账号已被拦住时，provider 因用量上限拒绝的 PI 回合按限流处理，像被停的回合一样续跑；没有这类证据时，该拒绝仍按错误处理。普通 RPM/429、outage、认证或网络故障不是额度耗尽证据。恢复依靠正常用量读取器，不发生成请求探针。`accountFailover` 保留独立的同计费授权，候选账号也必须通过入口检查。
 
 Cache refresh 使用最近一次成功模型活动的实际账号和模型（包括已授权的 account failover），不修改会话配置的 selection。Cortex 可识别的 system prompt、tools、plugins 与路由配置必须一致，排队后还会重查会话。身份和最近一次刷新记录保存在 `$CORTEX_HOME/data/cache-identities.json`，server 重启后照常保温。配置变化或模型 fallback 时，等新的适用模型活动重新建立身份后才保温。等待额度重置的会话（排队中的 resume，或因额度暂缓投递的报告）算作有待触发的唤醒。Weekly 软阈值与已激活的 weekly throttle（含匹配的模型限额）会阻止保温，任何已确认的额度硬阻塞也会阻止保温；5h reset 不解除仍在持续的 weekly 暂停。
 
