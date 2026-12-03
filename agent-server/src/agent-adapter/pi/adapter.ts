@@ -15,10 +15,13 @@ import type { PiSubagentBridge } from './subagent-bridge.js';
 import type { OpenBundledMcpServer } from './mcp-bridge.js';
 
 type SubmitRateLimit = CodexQuotaSinkDeps['submit'];
+export type QuotaStopLookup = (
+  provider: string, route: string, sessionKeys: ReadonlyArray<string | null | undefined>,
+) => string | null;
 import { CODEX_PROVIDER, type CodexQuotaReading } from '@core/codex-quota.js';
 import type { ProviderUsage, UsageStore } from '@domain/costs/usage-store.js';
 import { scanAgentDirModels, type PiDiscoveredModel } from './model-scan.js';
-import { PISession } from './pi-session.js';
+import { PISession, type PISessionOptions } from './pi-session.js';
 import { PIEngineSession, type PIEngineOpenHooks } from './engine.js';
 import { createPiRuntime, type PiRuntimeFactory } from './runtime.js';
 import {
@@ -72,6 +75,12 @@ export interface PIAdapterHooks {
    *  rather than defaulted (D10): the throttle is domain state, and an omitted sink means this
    *  instance reports nothing rather than writing the daemon's. */
   submitRateLimit?: SubmitRateLimit;
+  /** Whether an account's automatic turns are quota-stopped for a turn with these session ids, and
+   *  why. Injected (D10): the stop is domain state; unset ⇒ no session of this instance stops. */
+  quotaStop?: QuotaStopLookup;
+  /** Whether an account is held on quota now: a confirmed rejection or an armed throttle. Injected
+   *  (D10); unset ⇒ a usage-limit refusal stays a provider error. */
+  quotaLimited?: (provider: string, route: string) => boolean;
   /** The daemon's subagent machinery, reached by PI's in-process `agent` tool. Injected because
    *  it lives in the run registry and the delivery route (D10); unset ⇒ a session delegates to
    *  nested `pi` children only. */
@@ -94,6 +103,8 @@ export class PIAdapter implements EngineAdapter {
   private readonly catalog: ((agentDir: string) => PiProviderCatalog) | undefined;
   private readonly usageStore: Pick<UsageStore, 'get' | 'update'> | undefined;
   private readonly submitRateLimit: SubmitRateLimit | undefined;
+  private readonly quotaStop: QuotaStopLookup | undefined;
+  private readonly quotaLimited: PIAdapterHooks['quotaLimited'];
   private readonly subagent: PiSubagentBridge | undefined;
   private readonly openBundledMcpServer: OpenBundledMcpServer | undefined;
   private readonly getSubagentModelEnv: SubagentModelEnvGetter | undefined;
@@ -111,6 +122,8 @@ export class PIAdapter implements EngineAdapter {
     this.catalog = hooks.catalog;
     this.usageStore = hooks.usageStore;
     this.submitRateLimit = hooks.submitRateLimit;
+    this.quotaStop = hooks.quotaStop;
+    this.quotaLimited = hooks.quotaLimited;
     this.subagent = hooks.subagent;
     this.openBundledMcpServer = hooks.openBundledMcpServer;
     this.getSubagentModelEnv = hooks.getSubagentModelEnv;
@@ -223,6 +236,26 @@ export class PIAdapter implements EngineAdapter {
     };
   }
 
+  /** The quota source this spec's account files readings, stops and holds under. */
+  private quotaAccount(spec: EngineSpec): { provider: string; route: string } {
+    const source = resolveQuotaSource({ provider: spec.model.provider, connection: spec.route.connection });
+    return { provider: source.provider, route: source.mode ?? source.provider };
+  }
+
+  private quotaStopCheck(spec: EngineSpec): PISessionOptions['quotaStop'] {
+    const lookup = this.quotaStop;
+    if (!lookup) return undefined;
+    const { provider, route } = this.quotaAccount(spec);
+    return (sessionKeys) => lookup(provider, route, sessionKeys);
+  }
+
+  private quotaLimitedCheck(spec: EngineSpec): PISessionOptions['quotaLimited'] {
+    const limited = this.quotaLimited;
+    if (!limited) return undefined;
+    const { provider, route } = this.quotaAccount(spec);
+    return () => limited(provider, route);
+  }
+
   /**
    * Construct a session without pooling: per plan §3.3 `open()` is pure construction and
    * `SessionEngines` owns the lifetime/reuse decision. `prepareRequest` and the
@@ -237,6 +270,8 @@ export class PIAdapter implements EngineAdapter {
       registry: this.sessionPathRegistry,
       onClose: hooks.onSelfClose,
       onProviderQuota: this.quotaReporter(spec),
+      quotaStop: this.quotaStopCheck(spec),
+      quotaLimited: this.quotaLimitedCheck(spec),
       subagent: this.subagent,
       openBundledMcpServer: this.openBundledMcpServer,
       getSubagentModelEnv: this.getSubagentModelEnv,

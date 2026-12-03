@@ -10,8 +10,9 @@ import { credentialInventory } from '../connections/inventory.js';
 import { ensurePiAccountDir, piAccountOfDir } from '../connections/pi-account-dir.js';
 import { PI_AGENT_DIR, PI_SESSIONS_DIR } from '../../agent-adapter/pi/defaults.js';
 import { setPiModelScan, type PiDiscoveredModel } from '../../agent-adapter/pi/discovery.js';
-import { handleRateLimitEvent } from '../costs/rate-limit-throttle.js';
-import { observeQuotaStopRateLimit, quotaStopMessage } from '../costs/quota-stop.js';
+import { handleRateLimitEvent, isProviderRateLimited } from '../costs/rate-limit-throttle.js';
+import { quotaAdmissionSnapshot } from '../costs/quota-admission.js';
+import { observeQuotaStopRateLimit, quotaStopFor, quotaStopMessage } from '../costs/quota-stop.js';
 import { noteRateLimitReadings } from '../costs/quota-readings.js';
 import { usageStore } from '../costs/usage-store.js';
 import { openBundledMcpServer } from '../mcp/bundled-server.js';
@@ -24,7 +25,7 @@ import type {
 // `agent-adapter` is a driver: it knows how to talk to a CLI and nothing about what a throttle or
 // a usage row means (D10). Every collaborator that carries daemon state is therefore injected from
 // here rather than defaulted inside the adapter — the host PI home, its cached provider scan, the
-// push usage cache, and the rate-limit throttle. A trial builds its own
+// push usage cache, the rate-limit throttle and the quota stop. A trial builds its own
 // adapters with its own (or no) collaborators, and reaches none of these.
 //
 // Unset hooks are not silent no-ops by accident: PIAdapter reports no quota at all without both a
@@ -33,12 +34,23 @@ import type {
 
 const log = createLogger('run-adapters');
 
+/** An account is held on quota while a confirmed rejection latches it or its throttle is armed. */
+function quotaAccountLimited(provider: string, route: string): boolean {
+  if (isProviderRateLimited(provider, route)) return true;
+  return quotaAdmissionSnapshot().hardBlocks.some((block) => block.provider === provider && block.route === route);
+}
+
 const PI_ADAPTER = new PIAdapter(undefined, PI_SESSIONS_DIR, {
   agentDir: PI_AGENT_DIR,
   // An account's agent dir gets the same catalog, minus any key for the account's own provider.
   catalog: (agentDir) => buildPiCatalog({ accountProvider: piAccountOfDir(agentDir)?.provider }),
   usageStore,
-  submitRateLimit: handleRateLimitEvent,
+  submitRateLimit: (info, source) => {
+    observeQuotaStopRateLimit(info, source);
+    return handleRateLimitEvent(info, source);
+  },
+  quotaStop: quotaStopFor,
+  quotaLimited: quotaAccountLimited,
   openBundledMcpServer,
   getSubagentModelEnv: subagentModelEnv,
   subagent: {
@@ -110,7 +122,7 @@ const CLAUDE_ADAPTER = new ClaudeAdapter({
     noteRateLimitReadings(info.unifiedWindows, origin, Date.now());
     return handleRateLimitEvent(info, origin);
   },
-  quotaStopMessage,
+  quotaStopMessage: (route) => quotaStopMessage('anthropic', route),
 });
 
 /** The daemon's Claude engine adapter. Stateless: `SessionEngines` owns the sessions it opens,

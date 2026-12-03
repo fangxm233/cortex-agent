@@ -513,7 +513,7 @@ function stubChildSession() {
 /** Install the shims over a throwaway agent dir, run one subagent, and hand back the requests the
  *  child session factory saw. */
 async function childRequestsFor(
-  hooks: { onProviderQuota?: () => void },
+  hooks: { onProviderQuota?: () => void; quotaStop?: () => string | null },
   taskOverrides: Record<string, unknown> = {},
 ): Promise<ChildSessionRequest[]> {
   const agentDir = mkdtempSync(pathJoin(tmpdir(), 'pi-shims-child-'));
@@ -570,6 +570,13 @@ test('L3: a child on a model of its own reports no quota, since its provider is 
     requests[0].extensions.map((extension) => extension.name),
     ['cortex-image-first', 'cortex-mcp-bridge', 'cortex-tool-shims', 'cortex-described-bash'],
   );
+});
+
+test('L4: an inheriting child carries the parent\'s quota stop; a child on its own model does not', async () => {
+  const [inheriting] = await childRequestsFor({ onProviderQuota: () => {}, quotaStop: () => null });
+  assert.deepEqual(inheriting.extensions.map((extension) => extension.name).slice(-2), ['cortex-quota-probe', 'cortex-quota-stop']);
+  const [own] = await childRequestsFor({ quotaStop: () => null }, { model: 'some-other-model' });
+  assert.ok(!own.extensions.some((extension) => extension.name === 'cortex-quota-stop'));
 });
 
 console.error("All tests registered");

@@ -8,7 +8,7 @@ import { sessionsSetStarredInput, sessionsRenameInput } from './session-metadata
 export { sessionsSetStarredInput, sessionsRenameInput } from './session-metadata-schemas.js';
 import { t } from '@core/i18n.js';
 import { WebTelemetryReportSchema } from '@domain/telemetry/schema.js';
-import { SETTINGS_SPEC } from '@core/settings-spec.js';
+import { SETTINGS_SPEC, STOP_WINDOW_TYPES } from '@core/settings-spec.js';
 import {
   CUSTOM_PROVIDER_APIS,
   CUSTOM_PROVIDER_NAME_RE,
@@ -606,11 +606,11 @@ export const configSetProviderRateLimitPolicyInput = z.object({
     .refine((value) => !FORBIDDEN_PROVIDER_KEYS.has(value), 'account key is reserved').nullish(),
   enabled: z.boolean(),
   threshold: z.union([z.number().finite().gt(0).lte(1), z.null()]).optional(),
-  /** Five-hour windows only. Absent keeps the current stop threshold; null removes it. */
+  /** Five-hour windows only (`five_hour`, `codex_primary`). Absent keeps the current stop threshold; null removes it. */
   stopThreshold: z.union([z.number().finite().gt(0).lte(1), z.null()]).optional(),
 }).superRefine((value, ctx) => {
-  if (value.stopThreshold !== undefined && value.windowType !== 'five_hour') {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['stopThreshold'], message: 'stopThreshold applies only to five_hour windows' });
+  if (value.stopThreshold !== undefined && !STOP_WINDOW_TYPES.has(value.windowType ?? '')) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['stopThreshold'], message: 'stopThreshold applies only to five_hour and codex_primary windows' });
   }
   if (value.windowLabel && !value.windowType) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['windowType'], message: 'windowType is required when windowLabel is set' });

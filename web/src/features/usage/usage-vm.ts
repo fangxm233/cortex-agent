@@ -215,8 +215,11 @@ function matchingWindowPolicy(
   return shared ? { entry: shared, source: 'provider' } : undefined;
 }
 
+/** Five-hour windows, the only ones a stop threshold applies to (the server's STOP_WINDOW_TYPES). */
+const STOP_WINDOW_TYPES: ReadonlySet<string> = new Set(['five_hour', 'codex_primary']);
+
 function stopFields(window: UsageWindow, entry?: ProviderRateLimitWindowPolicyOverride): Pick<UsageWindowPolicyView, 'stopPercent' | 'stoppable'> {
-  const stoppable = window.type === 'five_hour';
+  const stoppable = STOP_WINDOW_TYPES.has(window.type);
   const stop = stoppable && typeof entry?.stopThreshold === 'number' ? percentFromRatio(entry.stopThreshold) : null;
   return { stopPercent: stop, stoppable };
 }

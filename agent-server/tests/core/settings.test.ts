@@ -603,14 +603,17 @@ describe.sequential('core settings', () => {
     });
   });
 
-  test('stopThreshold is a five-hour-only window field in (0, 1]', () => {
+  test('stopThreshold is a five-hour-only window field (five_hour, codex_primary) in (0, 1]', () => {
     const withWindow = (window: Record<string, unknown>) => ({
       providerRateLimits: { anthropic: { accounts: { subscription: { windows: [window] } } } },
     });
     assert.doesNotThrow(() => resolveSettingsSnapshot(withWindow({ type: 'five_hour', enabled: true, threshold: 0.8, stopThreshold: 0.97 })));
     assert.doesNotThrow(() => resolveSettingsSnapshot(withWindow({ type: 'five_hour', enabled: false, stopThreshold: 1 })));
+    assert.doesNotThrow(() => resolveSettingsSnapshot(withWindow({ type: 'codex_primary', enabled: true, stopThreshold: 0.95 })));
+    assert.throws(() => resolveSettingsSnapshot(withWindow({ type: 'codex_secondary', enabled: true, stopThreshold: 0.97 })),
+      /stopThreshold applies only to five_hour and codex_primary windows/);
     assert.throws(() => resolveSettingsSnapshot(withWindow({ type: 'seven_day', enabled: true, stopThreshold: 0.97 })),
-      /stopThreshold applies only to five_hour windows/);
+      /stopThreshold applies only to five_hour and codex_primary windows/);
     assert.throws(() => resolveSettingsSnapshot(withWindow({ type: 'five_hour', enabled: true, stopThreshold: 0 })),
       /stopThreshold must be greater than 0/);
     assert.throws(() => resolveSettingsSnapshot(withWindow({ type: 'five_hour', enabled: true, stopThreshold: '0.9' })),
@@ -644,7 +647,7 @@ describe.sequential('core settings', () => {
 
     await assert.rejects(
       setProviderRateLimitPolicy({ provider: 'anthropic', account: 'school', windowType: 'seven_day', enabled: true, threshold: null, stopThreshold: 0.95 }),
-      /stopThreshold applies only to five_hour windows/,
+      /stopThreshold applies only to five_hour and codex_primary windows/,
     );
   });
 

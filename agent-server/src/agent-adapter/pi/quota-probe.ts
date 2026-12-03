@@ -29,7 +29,8 @@ export function createQuotaProbe(report: (reading: CodexQuotaReading) => void): 
         const headers = headersOf(event);
         if (!headers) return;
         const reading = parseCodexQuotaHeaders(headers, { nowMs: Date.now() });
-        if (reading) report(reading);
+        if (!reading) return;
+        report(typeof event.status === 'number' ? { ...reading, status: event.status } : reading);
       } catch {
         // Reporting is advisory; never fail the provider call over it.
       }

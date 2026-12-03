@@ -33,6 +33,10 @@ const log = createLogger('pi-adapter');
 
 type PiTurnComplete = Extract<NormalizedEvent, { type: 'turn_complete' }>;
 
+/** How PI's openai-codex provider reports a spent ChatGPT plan (`usage_limit_reached`,
+ *  `usage_not_included`): "You have hit your ChatGPT usage limit" or the server's own message. */
+const USAGE_LIMIT_ERROR = /usage[ _]limit|usage_not_included/i;
+
 export interface PISessionOptions {
   request: PiSessionRequest;
   runtimeFactory: PiRuntimeFactory;
@@ -42,6 +46,12 @@ export interface PISessionOptions {
   onClose?: (sessionKey: string, session: unknown) => void;
   /** Called with each provider quota reading; set only for runs that report quota. */
   onProviderQuota?: (reading: CodexQuotaReading) => void;
+  /** Whether this run's account is quota-stopped for a turn with these session ids, and why. Set
+   *  only for runs the host can stop (D10). */
+  quotaStop?: (sessionKeys: ReadonlyArray<string | null | undefined>) => string | null;
+  /** Whether this run's account is held on quota now (a confirmed rejection or an armed throttle).
+   *  With it, a usage-limit refusal is a rate-limited turn that resumes, not a failure. */
+  quotaLimited?: () => boolean;
   /** The daemon's subagent machinery, handed to this session's `agent` tool (D10). */
   subagent?: PiSubagentBridge;
   /** Builds the in-process Cortex bundle server for this session and its children (D10). */
@@ -127,6 +137,8 @@ export class PISession {
   private readonly registry: Map<string, string>;
   private readonly onClose: PISessionOptions['onClose'];
   private readonly onProviderQuota: PISessionOptions['onProviderQuota'];
+  private readonly quotaStop: PISessionOptions['quotaStop'];
+  private readonly quotaLimited: PISessionOptions['quotaLimited'];
   private readonly subagent: PISessionOptions['subagent'];
   private readonly openBundledMcpServer: PISessionOptions['openBundledMcpServer'];
   private readonly getSubagentModelEnv: PISessionOptions['getSubagentModelEnv'];
@@ -155,6 +167,8 @@ export class PISession {
     this.registry = opts.registry;
     this.onClose = opts.onClose;
     this.onProviderQuota = opts.onProviderQuota;
+    this.quotaStop = opts.quotaStop;
+    this.quotaLimited = opts.quotaLimited;
     this.subagent = opts.subagent;
     this.openBundledMcpServer = opts.openBundledMcpServer;
     this.getSubagentModelEnv = opts.getSubagentModelEnv;
@@ -170,6 +184,10 @@ export class PISession {
       handle = await factory(this.request, {
         onEvent: (event) => this.handleRawEvent(event),
         onProviderQuota: (reading) => this.handleProviderQuota(reading),
+        ...(this.quotaStop ? {
+          quotaStop: () => this.quotaStopReason(),
+          onQuotaStop: (reason: string) => this.noteQuotaStop(reason),
+        } : {}),
       }, { subagent: this.subagent, openBundledMcpServer: this.openBundledMcpServer,
         getSubagentModelEnv: this.getSubagentModelEnv });
     } catch (error) {
@@ -410,6 +428,17 @@ export class PISession {
     return leaf ? { after: leaf } : undefined;
   }
 
+  /** The stop applies only to a Cortex turn in flight, named by its track and backend session ids
+   *  (the ids the host spares a person's turn by). */
+  private quotaStopReason(): string | null {
+    if (!this.pendingTurn || !this.quotaStop) return null;
+    return this.quotaStop([this.request.env.CORTEX_SESSION_ID, this.currentSessionId ?? this.sessionId]);
+  }
+
+  private noteQuotaStop(reason: string): void {
+    if (this.pendingTurn) this.pendingTurn.quotaStop = reason;
+  }
+
   private handleProviderQuota(reading: CodexQuotaReading): void {
     if (!reading?.windows?.length) return;
     this.onProviderQuota?.(reading);
@@ -465,18 +494,27 @@ export class PISession {
     // `turn_complete.error` is PI reporting its own turn ended with `stopReason: "error"` --
     // a provider- or model-side failure, not a Cortex fault. Tagging the rejection lets the
     // runner classify it instead of guessing from a crash. The message is PI's own, verbatim.
-    if (error) turn.reject(Object.assign(new Error(error), { reason: 'provider_error' }));
-    else turn.resolve(this.buildAgentResult(turn));
+    if (error && !this.quotaRefused(error)) turn.reject(Object.assign(new Error(error), { reason: 'provider_error' }));
+    else turn.resolve(this.buildAgentResult(turn, error));
     return terminal;
   }
 
-  private buildAgentResult(turn: PendingPiTurn): AgentResult {
+  /** A usage-limit refusal while the account is held on quota: the provider said the plan is spent
+   *  and the host has the evidence, so the turn waits for the reset like a Claude turn the provider
+   *  refused. Without the evidence it stays an error, or it would resume straight into the limit. */
+  private quotaRefused(error: string): boolean {
+    return USAGE_LIMIT_ERROR.test(error) && this.quotaLimited?.() === true;
+  }
+
+  private buildAgentResult(turn: PendingPiTurn, quotaRefusal?: string): AgentResult {
+    const rateLimitMessage = quotaRefusal ?? turn.quotaStop;
     return {
       sessionId: this.sessionId,
       total_cost_usd: turn.totalCostUsd,
       num_turns: turn.numTurns,
-      rateLimited: false,
-      rateLimitMessage: null,
+      // A quota-stopped or quota-refused turn is paused, not finished: it resumes at the reset.
+      rateLimited: rateLimitMessage !== null,
+      rateLimitMessage,
       planFilePath: turn.planFilePath,
       enteredPlanMode: false,
       exitedPlanMode: turn.planFilePath !== null,
@@ -674,6 +712,7 @@ export class PISession {
       onInputConsumed,
       deferredCompletion: false,
       lastAssistantText: null,
+      quotaStop: null,
     };
     this.startTurnIdleTimer();
   }

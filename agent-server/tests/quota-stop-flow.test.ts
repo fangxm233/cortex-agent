@@ -45,7 +45,7 @@ beforeEach(async () => {
     }],
   });
   await initQuotaStop();
-  await noteQuotaStopReading({ route: 'subscription', utilization: 0.98, resetsAt: RESET, observedAt: Date.now() });
+  await noteQuotaStopReading({ provider: 'anthropic', route: 'subscription', utilization: 0.98, resetsAt: RESET, observedAt: Date.now() });
 });
 
 afterEach(() => {
@@ -67,7 +67,7 @@ async function stoppedResult(): Promise<AgentResult> {
     compact: async () => { throw new Error('not used'); }, close: () => {}, kill: () => false, isAlive: () => true,
   };
   const spec = engineSpecFixture({ sessionId: 'backend-1', connection: 'subscription' });
-  const result = await new ClaudeEngineSession(host, spec, 'flow', quotaStopMessage)
+  const result = await new ClaudeEngineSession(host, spec, 'flow', (route) => quotaStopMessage('anthropic', route))
     .run({ text: 'work' }, { awaitBackground: 'none' }).result;
   return { ...result, rateLimitProvider: 'anthropic', rateLimitRoute: 'subscription' };
 }

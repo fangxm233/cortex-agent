@@ -20,6 +20,9 @@ export interface CodexQuotaReading {
   provider: typeof CODEX_PROVIDER;
   planType: string | null;
   windows: QuotaWindow[];
+  /** HTTP status of the response the reading came off, when known: a 429 with a spent window is
+   *  the provider refusing on quota. */
+  status?: number;
 }
 
 export interface ParseQuotaOpts {

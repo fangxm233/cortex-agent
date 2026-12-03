@@ -1,8 +1,9 @@
 // The five-hour hard stop. While an account's five-hour window sits at or above its stopThreshold,
-// automatic Claude turns on that account end at their next tool boundary. The server decides and
-// writes QUOTA_STOP_FILE; the PostToolUse hook every Claude process carries
-// (defaults/hooks/quota-stop.mjs) reads it and stops the turn. A stopped turn reports as
-// rate-limited, so it resumes through the throttle's resume queue when the window resets.
+// automatic turns on that account end at their next tool boundary. Each provider with a stop names
+// the window it reads (Anthropic `five_hour`, Codex `codex_primary`). For Claude the server writes
+// QUOTA_STOP_FILE and the PostToolUse hook every Claude process carries (defaults/hooks/quota-stop.mjs)
+// reads it; PI runs in this process and asks `quotaStopFor` at each turn boundary. A stopped turn
+// reports as rate-limited, so it resumes through the throttle's resume queue when the window resets.
 import { rm } from 'node:fs/promises';
 import { AsyncMutex } from '@core/async-mutex.js';
 import { atomicWrite } from '@core/atomic-write.js';
@@ -13,12 +14,26 @@ import { resolveProviderPolicy, stopThresholdOf } from './quota-policy.js';
 import { quotaOverrideFor } from './quota-overrides.js';
 import { defaultQuotaRoute, epochMs } from './quota-window-evidence.js';
 import { handleRateLimitEvent, isProviderRateLimited } from './rate-limit-throttle.js';
+import { parseThrottleKey, throttleKey } from './throttle-key.js';
 import type { ProviderUsage } from './usage-store.js';
 
-const PROVIDER = 'anthropic';
-const WINDOW = 'five_hour';
+/** The provider whose stops the hook file carries. */
+const CLAUDE_PROVIDER = 'anthropic';
+/** The window each provider's stop reads. */
+const STOP_WINDOWS: Record<string, string> = { anthropic: 'five_hour', 'openai-codex': 'codex_primary' };
+const DISPLAY_NAMES: Record<string, string> = { anthropic: 'Anthropic', 'openai-codex': 'OpenAI Codex' };
+/** How a stop message names the window, as the usage page does. */
+const WINDOW_NAMES: Record<string, string> = { five_hour: 'five-hour', codex_primary: 'primary' };
+/** Too close to the reset, a stop would outlive its reason (the hook keeps the same margin). */
+const RESET_MARGIN_MS = 60_000;
+
+/** The window a provider's stop threshold applies to; null when the provider has no stop. */
+export function stopWindowOf(provider: string): string | null {
+  return STOP_WINDOWS[provider] ?? null;
+}
 
 export interface QuotaStopReading {
+  provider: string;
   route: string;
   utilization: number;
   /** Epoch seconds. */
@@ -39,7 +54,7 @@ export interface QuotaStopEntry {
 export interface QuotaStopDeps {
   /** Arm the route's throttle: a stopped turn resumes only through it. */
   activateThrottle(route: string, entry: QuotaStopEntry): Promise<void>;
-  throttleActive(route: string): boolean;
+  throttleActive(provider: string, route: string): boolean;
   /** Session ids whose live turn a person opened; defaults to the live run registry. */
   exemptKeys?(): string[];
   now?(): number;
@@ -50,8 +65,9 @@ interface StopState {
   deps: QuotaStopDeps;
   file: string;
   now: () => number;
+  /** Keyed by `throttleKey(provider, route)`, like the stops. */
   readings: Map<string, QuotaStopReading>;
-  routes: Record<string, QuotaStopEntry>;
+  stops: Record<string, QuotaStopEntry>;
   written: string | null;
   timer: ReturnType<typeof setTimeout> | null;
   unsubscribe: () => void;
@@ -76,17 +92,17 @@ let active: StopState | null = null;
 
 const PRODUCTION_DEPS: QuotaStopDeps = {
   activateThrottle: (route, entry) => handleRateLimitEvent(
-    { status: 'allowed_warning', rateLimitType: WINDOW, utilization: entry.utilization, resetsAt: entry.resetsAt },
-    { provider: PROVIDER, displayName: 'Anthropic', mode: route },
+    { status: 'allowed_warning', rateLimitType: entry.window, utilization: entry.utilization, resetsAt: entry.resetsAt },
+    { provider: entry.provider, displayName: DISPLAY_NAMES[entry.provider] ?? entry.provider, mode: route },
   ),
-  throttleActive: (route) => isProviderRateLimited(PROVIDER, route),
+  throttleActive: (provider, route) => isProviderRateLimited(provider, route),
 };
 
 /** Start with no stop: a state file left by an earlier server is removed. */
 export async function initQuotaStop(deps: QuotaStopDeps = PRODUCTION_DEPS): Promise<void> {
   disposeQuotaStop();
   const state: StopState = {
-    deps, file: deps.file ?? QUOTA_STOP_FILE, now: deps.now ?? Date.now, readings: new Map(), routes: {},
+    deps, file: deps.file ?? QUOTA_STOP_FILE, now: deps.now ?? Date.now, readings: new Map(), stops: {},
     written: null, timer: null, unsubscribe: () => {},
   };
   active = state;
@@ -97,40 +113,46 @@ export async function initQuotaStop(deps: QuotaStopDeps = PRODUCTION_DEPS): Prom
 export function noteQuotaStopReading(reading: QuotaStopReading): Promise<void> {
   const state = active;
   if (!state) return Promise.resolve();
-  const known = state.readings.get(reading.route);
-  if (!known || reading.observedAt >= known.observedAt) state.readings.set(reading.route, reading);
+  const key = throttleKey(reading.provider, reading.route);
+  const known = state.readings.get(key);
+  if (!known || reading.observedAt >= known.observedAt) state.readings.set(key, reading);
   return refreshQuotaStop();
 }
 
+/** Claude's per-request `rate_limit_info`, or one window of a PI quota reading. */
 export function observeQuotaStopRateLimit(
   info: QuotaStopRateLimitInfo, origin: { provider: string; displayName?: string; mode?: string },
 ): void {
   const state = active;
-  if (!state || origin.provider !== PROVIDER || !origin.mode) return;
-  const window = info.unifiedWindows?.[WINDOW] ?? (info.rateLimitType === WINDOW ? info : undefined);
-  const reading = windowReading(origin.mode, window, state.now());
+  const type = stopWindowOf(origin.provider);
+  if (!state || !type || !origin.mode) return;
+  const window = info.unifiedWindows?.[type] ?? (info.rateLimitType === type ? info : undefined);
+  const reading = windowReading(origin.provider, origin.mode, window, state.now());
   if (reading) void noteQuotaStopReading(reading);
 }
 
 export function observeQuotaStopUsage(rows: readonly ProviderUsage[]): void {
   for (const row of rows) {
+    const type = stopWindowOf(row.provider);
     const observedAt = epochMs(row.observedAt);
-    if (!liveAccountRow(row) || observedAt === null) continue;
-    const window = row.windows.find((item) => item.type === WINDOW);
-    const reading = windowReading(row.route || defaultQuotaRoute(row.provider), window, observedAt);
+    if (!type || !liveAccountRow(row) || observedAt === null) continue;
+    const window = row.windows.find((item) => item.type === type);
+    const reading = windowReading(row.provider, row.route || defaultQuotaRoute(row.provider), window, observedAt);
     if (reading) void noteQuotaStopReading(reading);
   }
 }
 
 function liveAccountRow(row: ProviderUsage): boolean {
-  return row.provider === PROVIDER && row.billing !== 'api' && row.freshness === 'live';
+  return row.billing !== 'api' && row.freshness === 'live';
 }
 
-function windowReading(route: string, window: WindowReading | undefined, observedAt: number): QuotaStopReading | null {
+function windowReading(
+  provider: string, route: string, window: WindowReading | undefined, observedAt: number,
+): QuotaStopReading | null {
   const reset = epochMs(window?.resetsAt);
   const utilization = window?.utilization;
   if (reset === null || typeof utilization !== 'number' || !Number.isFinite(utilization)) return null;
-  return { route, utilization, resetsAt: Math.floor(reset / 1000), observedAt };
+  return { provider, route, utilization, resetsAt: Math.floor(reset / 1000), observedAt };
 }
 
 export function refreshQuotaStop(): Promise<void> {
@@ -141,50 +163,54 @@ export function refreshQuotaStop(): Promise<void> {
 
 async function evaluate(state: StopState): Promise<void> {
   if (active !== state) return;
-  const routes: Record<string, QuotaStopEntry> = {};
-  for (const [route, entry] of candidates(state)) {
-    if (await holds(state, route, entry)) routes[route] = entry;
+  const stops: Record<string, QuotaStopEntry> = {};
+  for (const [key, reading, entry] of candidates(state)) {
+    if (await holds(state, key, reading.route, entry)) stops[key] = entry;
   }
   if (active !== state) return;
-  state.routes = routes;
+  state.stops = stops;
   await publish(state);
   schedule(state);
 }
 
 /** A route a person released (a quota override) is not stopped while the release lasts. */
-function candidates(state: StopState): Array<[string, QuotaStopEntry]> {
+function candidates(state: StopState): Array<[string, QuotaStopReading, QuotaStopEntry]> {
   const now = state.now();
-  return [...state.readings.values()].flatMap((reading): Array<[string, QuotaStopEntry]> => {
+  return [...state.readings].flatMap(([key, reading]): Array<[string, QuotaStopReading, QuotaStopEntry]> => {
     const entry = stopEntry(reading);
-    const live = entry && entry.resetsAt * 1000 > now && !quotaOverrideFor(PROVIDER, reading.route);
-    return live ? [[reading.route, entry]] : [];
+    const live = entry && entry.resetsAt * 1000 > now && !quotaOverrideFor(reading.provider, reading.route);
+    return live ? [[key, reading, entry]] : [];
   });
 }
 
 function stopEntry(reading: QuotaStopReading): QuotaStopEntry | null {
-  const threshold = stopThresholdOf(resolveProviderPolicy(PROVIDER, reading.route, WINDOW));
+  const window = stopWindowOf(reading.provider);
+  if (!window) return null;
+  const threshold = stopThresholdOf(resolveProviderPolicy(reading.provider, reading.route, window));
   if (threshold === null || reading.utilization < threshold) return null;
-  return { provider: PROVIDER, window: WINDOW, utilization: reading.utilization, threshold, resetsAt: reading.resetsAt };
+  return { provider: reading.provider, window, utilization: reading.utilization, threshold, resetsAt: reading.resetsAt };
 }
 
 /** A stop arms the route's throttle first, and re-arms it if it was cleared while the stop stands:
  *  a stopped turn resumes only through it. A person releases a stop with a quota override. */
-async function holds(state: StopState, route: string, entry: QuotaStopEntry): Promise<boolean> {
-  if (state.routes[route]?.resetsAt === entry.resetsAt && state.deps.throttleActive(route)) return true;
+async function holds(state: StopState, key: string, route: string, entry: QuotaStopEntry): Promise<boolean> {
+  if (state.stops[key]?.resetsAt === entry.resetsAt && state.deps.throttleActive(entry.provider, route)) return true;
   try {
     await state.deps.activateThrottle(route, entry);
   } catch (error) {
-    log.warn(`Quota stop for ${route} not armed: ${String(error)}`);
+    log.warn(`Quota stop for ${key} not armed: ${String(error)}`);
     return false;
   }
-  const armed = state.deps.throttleActive(route);
-  if (armed) log.info(`Quota stop: ${route} five-hour window at ${entry.utilization}, until ${entry.resetsAt}`);
+  const armed = state.deps.throttleActive(entry.provider, route);
+  if (armed) log.info(`Quota stop: ${key} ${entry.window} window at ${entry.utilization}, until ${entry.resetsAt}`);
   return armed;
 }
 
+/** The hook file carries Claude's stops only, keyed by bare route as the hook reads them. */
 async function publish(state: StopState): Promise<void> {
-  const content = Object.keys(state.routes).length === 0
-    ? null : JSON.stringify({ routes: state.routes, exempt: exemptKeys(state) });
+  const routes = Object.fromEntries(stopList(state)
+    .filter((stop) => stop.provider === CLAUDE_PROVIDER).map((stop) => [stop.route, stop.entry]));
+  const content = Object.keys(routes).length === 0 ? null : JSON.stringify({ routes, exempt: exemptKeys(state) });
   if (content === state.written) return;
   if (content === null) await rm(state.file, { force: true });
   else await atomicWrite(state.file, content);
@@ -200,7 +226,7 @@ function exemptKeys(state: StopState): string[] {
 function schedule(state: StopState): void {
   if (state.timer) clearTimeout(state.timer);
   state.timer = null;
-  const resets = Object.values(state.routes).map((entry) => entry.resetsAt * 1000);
+  const resets = Object.values(state.stops).map((entry) => entry.resetsAt * 1000);
   if (resets.length === 0) return;
   const delay = Math.min(Math.max(Math.min(...resets) - state.now(), 0), 2_147_483_647);
   state.timer = setTimeout(() => { void refreshQuotaStop(); }, delay);
@@ -219,19 +245,51 @@ export function personRunKeys(entries: readonly RunningExecution[]): string[] {
   return [...new Set(keys.filter((key): key is string => !!key))].sort();
 }
 
-/** The routes stopped now, each with its stop entry. */
-export function quotaStopRoutes(): Record<string, QuotaStopEntry> {
-  const state = active;
-  if (!state) return {};
-  return Object.fromEntries(Object.entries(state.routes).filter(([, entry]) => entry.resetsAt * 1000 > state.now()));
+export interface QuotaStop {
+  provider: string;
+  route: string;
+  entry: QuotaStopEntry;
 }
 
-/** Why a turn on `route` was stopped, while that route is stopped; null otherwise. */
-export function quotaStopMessage(route: string | null | undefined): string | null {
+function stopList(state: StopState): QuotaStop[] {
+  return Object.entries(state.stops).map(([key, entry]) => ({ ...parseThrottleKey(key), entry }))
+    .filter((stop): stop is QuotaStop => !!stop.route);
+}
+
+/** The accounts stopped now, each with its stop entry. */
+export function quotaStops(): QuotaStop[] {
   const state = active;
-  const entry = state && route ? state.routes[route] : undefined;
-  if (!state || !entry || entry.resetsAt * 1000 <= state.now()) return null;
-  return `Quota stop: the ${route} five-hour window is at ${percent(entry.utilization)} `
+  if (!state) return [];
+  return stopList(state).filter((stop) => stop.entry.resetsAt * 1000 > state.now());
+}
+
+function liveEntry(provider: string, route: string | null | undefined): QuotaStopEntry | null {
+  const state = active;
+  const entry = state && route ? state.stops[throttleKey(provider, route)] : undefined;
+  return state && entry && entry.resetsAt * 1000 > state.now() ? entry : null;
+}
+
+/** Why a turn on the account was stopped, while that account is stopped; null otherwise. */
+export function quotaStopMessage(provider: string, route: string | null | undefined): string | null {
+  const entry = liveEntry(provider, route);
+  return entry ? stopText(route!, entry) : null;
+}
+
+/** Whether a turn running in this process should stop now, and why: the in-process twin of the
+ *  hook's check. A turn a person opened (any of `sessionKeys` exempt) runs on, and so does any turn
+ *  within a minute of the reset. */
+export function quotaStopFor(
+  provider: string, route: string | null | undefined, sessionKeys: ReadonlyArray<string | null | undefined>,
+): string | null {
+  const state = active;
+  const entry = liveEntry(provider, route);
+  if (!state || !entry || entry.resetsAt * 1000 - RESET_MARGIN_MS <= state.now()) return null;
+  const exempt = new Set(exemptKeys(state));
+  return sessionKeys.some((key) => !!key && exempt.has(key)) ? null : stopText(route!, entry);
+}
+
+function stopText(route: string, entry: QuotaStopEntry): string {
+  return `Quota stop: the ${route} ${WINDOW_NAMES[entry.window] ?? entry.window} window is at ${percent(entry.utilization)} `
     + `(stop threshold ${percent(entry.threshold)}); this turn resumes after the window resets.`;
 }
 

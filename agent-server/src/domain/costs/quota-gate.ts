@@ -7,7 +7,7 @@ import { quotaAdmissionSnapshot, type HardQuotaBlock } from './quota-admission.j
 import { grantQuotaOverride, listQuotaOverrides, quotaOverrideFor, revokeQuotaOverride, type QuotaOverride } from './quota-overrides.js';
 import { pauseThreshold, resolveProviderPolicy, sameWindowIdentity, stopThresholdOf, type PolicySource } from './quota-policy.js';
 import { quotaEta, type QuotaRateBasis } from './quota-readings.js';
-import { quotaStopRoutes, refreshQuotaStop, type QuotaStopEntry } from './quota-stop.js';
+import { quotaStops, refreshQuotaStop, type QuotaStopEntry } from './quota-stop.js';
 import { epochMs, type QuotaWindowEvidence } from './quota-window-evidence.js';
 import {
   clearThrottle, getThrottleState, handleRateLimitEvent, type ClearThrottleResult, type ProviderThrottleState,
@@ -162,7 +162,7 @@ function accountKeys(evidence: QuotaWindowEvidence[], hard: HardQuotaBlock[], th
     ...hard.map((item): [string, string] => [item.provider, item.route]),
     ...throttles.filter((item) => item.route).map((item): [string, string] => [item.provider, item.route!]),
     ...overrides.map((item): [string, string] => [item.provider, item.route]),
-    ...Object.keys(quotaStopRoutes()).map((route): [string, string] => ['anthropic', route]),
+    ...quotaStops().map((stop): [string, string] => [stop.provider, stop.route]),
   ];
   return [...new Map(pairs.map((pair) => [JSON.stringify(pair), pair])).values()];
 }
@@ -179,12 +179,12 @@ export function quotaGateAccounts(now = Date.now()): QuotaGateAccount[] {
   const { evidence, hardBlocks } = quotaAdmissionSnapshot();
   const throttles = getThrottleState().providers;
   const overrides = listQuotaOverrides();
-  const stops = quotaStopRoutes();
+  const stops = quotaStops();
   const accounts = accountKeys(evidence, hardBlocks, throttles, overrides).map(([provider, route]) => buildAccount(provider, route, {
     evidence: evidence.filter((item) => item.provider === provider && item.route === route),
     hard: hardBlocks.find((item) => item.provider === provider && item.route === route),
     throttle: throttles.find((item) => item.provider === provider && item.route === route),
-    stop: provider === 'anthropic' ? stops[route] : undefined,
+    stop: stops.find((item) => item.provider === provider && item.route === route)?.entry,
     override: overrides.find((item) => item.provider === provider && item.route === route) ?? null,
   }, now));
   return [...outageAccounts(throttles), ...accounts].sort((a, b) => a.key.localeCompare(b.key));

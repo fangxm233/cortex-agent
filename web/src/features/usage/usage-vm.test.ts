@@ -98,6 +98,16 @@ describe('buildUsageView', () => {
     expect(codex.windows.map((window: any) => window.policy?.thresholdPercent)).toEqual([91, 90]);
   });
 
+  it('offers a stop threshold on five-hour windows only: Anthropic five_hour and Codex primary', () => {
+    const limits: ProviderRateLimits = {
+      'openai-codex': { windows: [{ type: 'codex_primary', enabled: true, threshold: 0.9, stopThreshold: 0.96 }] },
+    };
+    const vm = buildUsageView(status, limits, NOW, 'en');
+    const stops = (index: number) => vm.providers[index].windows.map((window: any) => [window.type, window.policy?.stoppable, window.policy?.stopPercent]);
+    expect(stops(0).slice(0, 2)).toEqual([['five_hour', true, null], ['seven_day', false, null]]);
+    expect(stops(1)).toEqual([['codex_primary', true, 96], ['codex_secondary', false, null]]);
+  });
+
   it('names the model on a labelled overage-included window and keys its policy by type alone', () => {
     const windows = [{ type: 'seven_day_overage_included', label: 'Fable', utilization: 0.16, resetsAt: NOW + 3600 }];
     const record = { ...status[0], windows };

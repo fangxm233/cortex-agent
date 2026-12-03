@@ -193,8 +193,11 @@ assembled per session in `extensions.ts`:
   target the `pi` backend as native PI event handlers, so Cortex hook scripts
   see PI tool events. See [hooks.md](./hooks.md).
 - **Quota probe** (`quota-probe.ts`) — reads provider quota off response headers
-  (Codex publishes its utilization on every response) and hands each reading to
-  the throttle.
+  (Codex publishes its utilization on every response) and hands each reading, with
+  the response's HTTP status, to the throttle.
+- **Quota stop** (`quota-stop.ts`) — at the end of each turn that ran tools, aborts
+  the next provider request while the account is past its stop threshold; see
+  [Five-hour stop threshold](./configuration.md#five-hour-stop-threshold).
 
 System prompt override, appended prompts, and Cortex plugin skill directories
 are session options (`systemPrompt`, `appendSystemPrompt`,

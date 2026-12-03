@@ -57,6 +57,7 @@ test('reports the quota it read off a codex response', () => {
     provider: 'openai-codex',
     planType: 'pro',
     windows: [{ type: 'codex_primary', utilization: 0.93, resetsAt: 1786160107 }],
+    status: 200,
   }]);
 });
 
@@ -64,6 +65,28 @@ test('reports quota from a failed response too, since the headers still carry it
   const probe = installProbe();
   probe.fire('after_provider_response', { status: 429, headers: CODEX_HEADERS });
   assert.equal(probe.sent.length, 1);
+  assert.equal(probe.sent[0].status, 429);
+});
+
+test('a refused request marks only the spent windows rejected; a 200 at 100% or a plain 429 does not', async () => {
+  const submitted = async (reading: CodexQuotaReading) => {
+    const calls: Array<{ type: string; status?: string }> = [];
+    await reportCodexQuota(reading, { provider: 'openai-codex', displayName: 'OpenAI Codex', mode: 'work' }, {
+      submit: async (info) => { calls.push({ type: info.rateLimitType, ...(info.status ? { status: info.status } : {}) }); },
+      usageStore: { update: async () => {} },
+    });
+    return calls;
+  };
+  const windows = [
+    { type: 'codex_primary', utilization: 1, resetsAt: 1786160107 },
+    { type: 'codex_secondary', utilization: 0.4, resetsAt: 1786700000 },
+  ];
+  assert.deepEqual(await submitted({ provider: 'openai-codex', planType: 'plus', windows, status: 429 }),
+    [{ type: 'codex_primary', status: 'rejected' }, { type: 'codex_secondary' }]);
+  assert.deepEqual(await submitted({ provider: 'openai-codex', planType: 'plus', windows, status: 200 }),
+    [{ type: 'codex_primary' }, { type: 'codex_secondary' }]);
+  assert.deepEqual(await submitted({ provider: 'openai-codex', planType: 'plus', status: 429,
+    windows: [{ type: 'codex_primary', utilization: 0.3, resetsAt: 1786160107 }] }), [{ type: 'codex_primary' }]);
 });
 
 test('stays silent for a provider that advertises no quota', () => {
