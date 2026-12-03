@@ -6,7 +6,7 @@ import type { CodexQuotaReading } from '@core/codex-quota.js';
  *  which store it lands in are the host's decisions, and an adapter that defaulted to the daemon's
  *  singletons would let a trial write the real ones (D10). */
 type SubmitRateLimit = (
-  info: { rateLimitType: string; rateLimitLabel?: string; utilization: number; resetsAt: number },
+  info: { status?: string; rateLimitType: string; rateLimitLabel?: string; utilization: number; resetsAt: number },
   source: RateLimitSource,
 ) => Promise<void>;
 
@@ -57,6 +57,12 @@ function providerUsage(
   };
 }
 
+/** A refused request (429) whose headers show a spent window is a confirmed quota rejection of that
+ *  window; a 429 below 100% is a rate limit, not exhaustion, and reports no status. */
+function rejected(reading: CodexQuotaReading, window: CodexQuotaReading['windows'][number]): boolean {
+  return reading.status === 429 && window.utilization >= 1;
+}
+
 async function submitWindows(
   reading: CodexQuotaReading,
   source: RateLimitSource,
@@ -65,6 +71,7 @@ async function submitWindows(
   for (const window of reading.windows) {
     await submit(
       {
+        ...(rejected(reading, window) ? { status: 'rejected' } : {}),
         rateLimitType: window.type,
         ...(window.label ? { rateLimitLabel: window.label } : {}),
         utilization: window.utilization,
