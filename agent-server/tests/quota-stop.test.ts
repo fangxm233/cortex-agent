@@ -7,7 +7,8 @@ import type { RunningExecution } from '../src/core/run-registry.js';
 import type { ProviderUsage } from '../src/domain/costs/usage-store.js';
 import {
   disposeQuotaStop, flushQuotaStop, initQuotaStop, noteQuotaStopReading, observeQuotaStopRateLimit,
-  observeQuotaStopUsage, personRunKeys, quotaStopMessage, refreshQuotaStop, type QuotaStopEntry,
+  observeQuotaStopUsage, personRunKeys, quotaStopFor, quotaStopMessage, quotaStops, refreshQuotaStop,
+  type QuotaStopEntry,
 } from '../src/domain/costs/quota-stop.js';
 import {
   disposeQuotaOverrides, grantQuotaOverride, initQuotaOverrides, revokeQuotaOverride,
@@ -30,16 +31,20 @@ async function boot() {
     activateThrottle: async (route, entry) => {
       if (failActivation) throw new Error('persist failed');
       activated.push({ route, entry });
-      active.add(route);
+      active.add(entry.provider === 'anthropic' ? route : `${entry.provider}::${route}`);
     },
-    throttleActive: (route) => active.has(route),
+    throttleActive: (provider, route) => active.has(provider === 'anthropic' ? route : `${provider}::${route}`),
     exemptKeys: () => exempt,
     now: () => now,
   });
 }
 
-function reading(utilization: number, route = 'subscription', resetsAt = RESET) {
-  return noteQuotaStopReading({ route, utilization, resetsAt, observedAt: now });
+function reading(utilization: number, route = 'subscription', resetsAt = RESET, provider = 'anthropic') {
+  return noteQuotaStopReading({ provider, route, utilization, resetsAt, observedAt: now });
+}
+
+function codexReading(utilization: number, route = 'openai-codex', resetsAt = RESET) {
+  return reading(utilization, route, resetsAt, 'openai-codex');
 }
 
 beforeEach(async () => {
@@ -51,7 +56,7 @@ beforeEach(async () => {
   await updateSettings({ providerRateLimits: { anthropic: { accounts: {
     subscription: { windows: [{ type: 'five_hour', enabled: true, threshold: 0.8, stopThreshold: 0.97 }] },
     school: { windows: [{ type: 'five_hour', enabled: true, threshold: 0.8 }] },
-  } } } });
+  } }, 'openai-codex': { windows: [{ type: 'codex_primary', enabled: true, threshold: 0.8, stopThreshold: 0.95 }] } } });
   await boot();
 });
 
@@ -66,7 +71,7 @@ afterEach(() => {
 test('below the stop threshold nothing is written', async () => {
   await reading(0.96);
   expect(stored()).toBeNull();
-  expect(quotaStopMessage('subscription')).toBeNull();
+  expect(quotaStopMessage('anthropic', 'subscription')).toBeNull();
 });
 
 test('at the stop threshold the throttle is armed first, then the state file names the route', async () => {
@@ -79,8 +84,8 @@ test('at the stop threshold the throttle is armed first, then the state file nam
     routes: { subscription: { provider: 'anthropic', window: 'five_hour', utilization: 0.97, threshold: 0.97, resetsAt: RESET } },
     exempt: ['backend-human', 'track-human'],
   });
-  expect(quotaStopMessage('subscription')).toMatch(/subscription five-hour window is at 97%/);
-  expect(quotaStopMessage('school')).toBeNull();
+  expect(quotaStopMessage('anthropic', 'subscription')).toMatch(/subscription five-hour window is at 97%/);
+  expect(quotaStopMessage('anthropic', 'school')).toBeNull();
 });
 
 test('an account without a stop threshold never stops', async () => {
@@ -95,7 +100,7 @@ test('the reset clears the stop and removes the file', async () => {
   now = RESET * 1000;
   await refreshQuotaStop();
   expect(stored()).toBeNull();
-  expect(quotaStopMessage('subscription')).toBeNull();
+  expect(quotaStopMessage('anthropic', 'subscription')).toBeNull();
 });
 
 test('a newer reading in the next window lifts the stop', async () => {
@@ -199,4 +204,50 @@ test('personRunKeys: a person\'s own runs and the subagents under them, not auto
     run({ trackSessionId: 'orphan', subagent: true, quotaPurpose: 'automatic' }),
     run({ trackSessionId: 'legacy' }),
   ])).toEqual(['child-h', 'human', 'human-b']);
+});
+
+test('a Codex account stops on its primary window, in process only: the hook file stays Claude\'s', async () => {
+  await codexReading(0.96);
+  expect(activated).toEqual([{ route: 'openai-codex', entry: {
+    provider: 'openai-codex', window: 'codex_primary', utilization: 0.96, threshold: 0.95, resetsAt: RESET,
+  } }]);
+  expect(stored()).toBeNull();
+  expect(quotaStops().map((stop) => [stop.provider, stop.route])).toEqual([['openai-codex', 'openai-codex']]);
+  expect(quotaStopMessage('openai-codex', 'openai-codex')).toMatch(/openai-codex five-hour window is at 96%/);
+  expect(quotaStopMessage('anthropic', 'openai-codex')).toBeNull();
+});
+
+test('Claude and Codex accounts with the same route name stop independently', async () => {
+  await codexReading(0.99, 'subscription');
+  expect(stored()).toBeNull();
+  expect(quotaStopMessage('openai-codex', 'subscription')).not.toBeNull();
+  expect(quotaStopMessage('anthropic', 'subscription')).toBeNull();
+});
+
+test('quotaStopFor spares a person\'s turn and the last minute before the reset', async () => {
+  await codexReading(0.99);
+  exempt = ['track-human'];
+  expect(quotaStopFor('openai-codex', 'openai-codex', ['track-auto', undefined])).toMatch(/Quota stop/);
+  expect(quotaStopFor('openai-codex', 'openai-codex', ['track-human'])).toBeNull();
+  expect(quotaStopFor('openai-codex', 'other', ['track-auto'])).toBeNull();
+  now = RESET * 1000 - 30_000;
+  expect(quotaStopFor('openai-codex', 'openai-codex', ['track-auto'])).toBeNull();
+});
+
+test('PI quota readings and live Codex usage rows feed the primary window, not the weekly one', async () => {
+  observeQuotaStopRateLimit({ rateLimitType: 'codex_secondary', utilization: 1, resetsAt: RESET + 99_999 },
+    { provider: 'openai-codex', displayName: 'OpenAI Codex', mode: 'openai-codex' });
+  await flushQuotaStop();
+  expect(quotaStops()).toEqual([]);
+  observeQuotaStopRateLimit({ rateLimitType: 'codex_primary', utilization: 0.97, resetsAt: RESET },
+    { provider: 'openai-codex', displayName: 'OpenAI Codex', mode: 'openai-codex' });
+  await flushQuotaStop();
+  expect(quotaStops()[0]?.entry.utilization).toBe(0.97);
+  now += 1000;
+  observeQuotaStopUsage([{
+    provider: 'openai-codex', billing: 'subscription', displayName: 'OpenAI Codex', modes: [],
+    observedAt: now / 1000, freshness: 'live', windows: [{ type: 'codex_primary', utilization: 0.99, resetsAt: RESET }],
+  }]);
+  await flushQuotaStop();
+  expect(quotaStops().map((stop) => [stop.route, stop.entry.utilization])).toEqual([['openai-codex', 0.99]]);
 });

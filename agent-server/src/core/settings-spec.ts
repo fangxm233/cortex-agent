@@ -1,9 +1,13 @@
+/** The hard stop only exists for five-hour windows (Anthropic's, Codex's primary): a weekly window
+ *  never stops a running turn. */
+export const STOP_WINDOW_TYPES: ReadonlySet<string> = new Set(['five_hour', 'codex_primary']);
+
 export interface ProviderRateLimitWindowPolicyOverride {
   type: string;
   label?: string;
   enabled: boolean;
   threshold?: number;
-  /** five_hour only: at this utilization a running automatic turn stops at its next tool boundary. */
+  /** Five-hour windows only (`STOP_WINDOW_TYPES`): at this utilization a running automatic turn stops at its next tool boundary. */
   stopThreshold?: number;
 }
 

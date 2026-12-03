@@ -110,7 +110,7 @@ const CLAUDE_ADAPTER = new ClaudeAdapter({
     noteRateLimitReadings(info.unifiedWindows, origin, Date.now());
     return handleRateLimitEvent(info, origin);
   },
-  quotaStopMessage,
+  quotaStopMessage: (route) => quotaStopMessage('anthropic', route),
 });
 
 /** The daemon's Claude engine adapter. Stateless: `SessionEngines` owns the sessions it opens,

@@ -17,6 +17,7 @@ import {
   type SettingSpecEntry,
   type Settings,
   type SettingType,
+  STOP_WINDOW_TYPES,
 } from './settings-spec.js';
 
 export {
@@ -121,10 +122,11 @@ function validatePolicyThreshold(value: Record<string, unknown>, path: string): 
 
 const WINDOW_POLICY_FIELDS = new Set(['type', 'label', 'enabled', 'threshold', 'stopThreshold']);
 
-/** The hard stop only exists for the five-hour window: a weekly window never stops a running turn. */
+const STOP_WINDOW_ERROR = 'stopThreshold applies only to five_hour and codex_primary windows';
+
 function validateStopThreshold(value: Record<string, unknown>, path: string): string | null {
   if (!Object.hasOwn(value, 'stopThreshold')) return null;
-  if (value.type !== 'five_hour') return `${path}.stopThreshold applies only to five_hour windows`;
+  if (!STOP_WINDOW_TYPES.has(String(value.type))) return `${path}.${STOP_WINDOW_ERROR}`;
   const error = validateThreshold(value.stopThreshold);
   return error ? `${path}.stop${error[0].toUpperCase()}${error.slice(1)}` : null;
 }
@@ -248,7 +250,7 @@ function normalizeProviderRateLimitPatch(patch: ProviderRateLimitPolicyPatch): P
 
 function validateStopPatch(stop: number | null | undefined, windowType: string | undefined): void {
   if (stop === undefined) return;
-  if (windowType !== 'five_hour') throw new TypeError('stopThreshold applies only to five_hour windows');
+  if (!windowType || !STOP_WINDOW_TYPES.has(windowType)) throw new TypeError(STOP_WINDOW_ERROR);
   const error = stop === null ? null : validateThreshold(stop);
   if (error) throw new TypeError(error);
 }
