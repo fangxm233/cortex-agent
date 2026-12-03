@@ -22,6 +22,8 @@ const CLAUDE_PROVIDER = 'anthropic';
 /** The window each provider's stop reads. */
 const STOP_WINDOWS: Record<string, string> = { anthropic: 'five_hour', 'openai-codex': 'codex_primary' };
 const DISPLAY_NAMES: Record<string, string> = { anthropic: 'Anthropic', 'openai-codex': 'OpenAI Codex' };
+/** How a stop message names the window, as the usage page does. */
+const WINDOW_NAMES: Record<string, string> = { five_hour: 'five-hour', codex_primary: 'primary' };
 /** Too close to the reset, a stop would outlive its reason (the hook keeps the same margin). */
 const RESET_MARGIN_MS = 60_000;
 
@@ -287,7 +289,7 @@ export function quotaStopFor(
 }
 
 function stopText(route: string, entry: QuotaStopEntry): string {
-  return `Quota stop: the ${route} five-hour window is at ${percent(entry.utilization)} `
+  return `Quota stop: the ${route} ${WINDOW_NAMES[entry.window] ?? entry.window} window is at ${percent(entry.utilization)} `
     + `(stop threshold ${percent(entry.threshold)}); this turn resumes after the window resets.`;
 }
 

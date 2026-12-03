@@ -213,7 +213,7 @@ test('a Codex account stops on its primary window, in process only: the hook fil
   } }]);
   expect(stored()).toBeNull();
   expect(quotaStops().map((stop) => [stop.provider, stop.route])).toEqual([['openai-codex', 'openai-codex']]);
-  expect(quotaStopMessage('openai-codex', 'openai-codex')).toMatch(/openai-codex five-hour window is at 96%/);
+  expect(quotaStopMessage('openai-codex', 'openai-codex')).toMatch(/openai-codex primary window is at 96%/);
   expect(quotaStopMessage('anthropic', 'openai-codex')).toBeNull();
 });
 
