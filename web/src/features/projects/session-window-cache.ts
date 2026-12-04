@@ -1,24 +1,27 @@
 import type { SessionInfo, SessionWindow, SessionWindowCounts } from '@cortex-agent/ui-contract';
 
 // The client's copy of the session list is the server's window of it (`sessions.window`): each
-// project's first rows plus everything that needs attention. A project the reader expands, or an old
-// session they open, is added to the cached copy AND to what the next refresh asks for, so it stays
-// loaded. Pure functions over that cache; the hooks live in useProjectSessions.ts.
+// project's first rows plus everything that needs attention. A project the reader expands or scrolls
+// further into, or an old session they open, is added to the cached copy AND to what the next refresh
+// asks for, so it stays loaded. Pure functions over that cache; the hooks live in useProjectSessions.ts.
 
 export interface SessionWindowCache extends SessionWindow {
   /** Projects loaded whole; asked for again on every refresh. */
   fullProjects: string[];
   /** Sessions kept loaded whatever their age, most recently opened first; asked for again on every refresh. */
   include: string[];
+  /** Rows per project for the projects read further into (the phone list's next pages); asked for
+   *  again on every refresh. */
+  depth: Record<string, number>;
   /** Everything is loaded: a server without `sessions.window` answered with the whole list. */
   complete: boolean;
 }
 
 /** What a refresh asks for beyond the default window. */
-export type WindowAsk = Pick<SessionWindowCache, 'fullProjects' | 'include'>;
+export type WindowAsk = Pick<SessionWindowCache, 'fullProjects' | 'include' | 'depth'>;
 
-/** Rows per project folder: the rail's folder cap. */
-export const SESSION_WINDOW_PER_PROJECT = 8;
+/** Rows per project in the window, and how many more each further page brings. */
+export const SESSION_WINDOW_PER_PROJECT = 20;
 /** Opened sessions remembered for the next refresh. */
 const INCLUDE_CAP = 20;
 
@@ -49,6 +52,18 @@ function unionFront(front: string[], rest: string[], cap = Infinity): string[] {
   return [...new Set([...front, ...rest])].slice(0, cap);
 }
 
+/** The deeper of the two for each project. */
+function deeper(a: Record<string, number>, b: Record<string, number>): Record<string, number> {
+  const out = { ...a };
+  for (const [id, rows] of Object.entries(b)) out[id] = Math.max(out[id] ?? 0, rows);
+  return out;
+}
+
+/** Rows the window holds for a project at most: its own depth or the default. */
+export function projectDepth(cache: SessionWindowCache, projectId: string): number {
+  return cache.depth[projectId] ?? SESSION_WINDOW_PER_PROJECT;
+}
+
 /** Merge rows (direct and scheduled; other origins are not part of the window) and widen the ask. */
 export function addToWindow(cache: SessionWindowCache, rows: SessionInfo[], ask: Partial<WindowAsk> = {}): SessionWindowCache {
   return {
@@ -57,6 +72,7 @@ export function addToWindow(cache: SessionWindowCache, rows: SessionInfo[], ask:
     scheduled: upsertRows(cache.scheduled, rows.filter((s) => s.origin === 'scheduled')),
     fullProjects: unionFront(cache.fullProjects, ask.fullProjects ?? []),
     include: unionFront(ask.include ?? [], cache.include, INCLUDE_CAP),
+    depth: deeper(cache.depth, ask.depth ?? {}),
   };
 }
 
@@ -68,10 +84,12 @@ export function reconcileWindow(fresh: SessionWindowCache, latest: SessionWindow
   if (!latest) return fresh;
   const projects = latest.fullProjects.filter((p) => !fresh.fullProjects.includes(p));
   const ids = latest.include.filter((id) => !fresh.include.includes(id));
-  if (projects.length === 0 && ids.length === 0) return fresh;
-  const carried = [...latest.direct, ...latest.scheduled]
-    .filter((s) => (projects.includes(s.projectId) || ids.includes(s.sessionId)) && !hasSession(fresh, s.sessionId));
-  return addToWindow(fresh, carried, { fullProjects: projects, include: ids });
+  const depth = Object.fromEntries(Object.entries(latest.depth).filter(([p, rows]) => rows > (fresh.depth[p] ?? 0)));
+  const deepened = Object.keys(depth);
+  if (projects.length === 0 && ids.length === 0 && deepened.length === 0) return fresh;
+  const carried = [...latest.direct, ...latest.scheduled].filter((s) => !hasSession(fresh, s.sessionId)
+    && (projects.includes(s.projectId) || deepened.includes(s.projectId) || ids.includes(s.sessionId)));
+  return addToWindow(fresh, carried, { fullProjects: projects, include: ids, depth });
 }
 
 /** Apply `patch` to the row of `sessionId`; the same cache when it holds no such row. */

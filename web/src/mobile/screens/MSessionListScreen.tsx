@@ -38,13 +38,13 @@ function useSessionListData(currentProjectId: string | null, lang: 'en' | 'zh', 
   return { loading: sessionsQuery.isLoading, more, ...list };
 }
 
-/** The project's older sessions, when only its first rows are loaded: "show all" loads the rest. */
+/** The project's older sessions, when only its first rows are loaded: the list's end loads the next page. */
 function useMoreSessions(projectId: string | null, shownRows: number, team: boolean): MSessionListMore | undefined {
   const window = useSessionWindow().data;
-  const { ensureProject } = useSessionLoaders();
+  const { loadMore } = useSessionLoaders();
   const partial = projectId ? partialProjectCounts(window, projectId) : null;
   if (!projectId || !partial || (team ? partial.ownTop : partial.own) <= shownRows) return undefined;
-  return { total: partial.own, onShow: () => { void ensureProject(projectId); } };
+  return { onReachEnd: () => { void loadMore(projectId).catch(() => {}); } };
 }
 
 function useStarsProp(currentProjectId: string | null, starredRows: MSessionRow[]) {

@@ -37,7 +37,7 @@ function row(sessionId: string, extra: Partial<SessionInfo> = {}): SessionInfo {
 }
 
 function windowCache(direct: SessionInfo[]): SessionWindowCache {
-  return { direct, scheduled: [], counts: {}, fullProjects: [], include: [], complete: false };
+  return { direct, scheduled: [], counts: {}, fullProjects: [], include: [], depth: {}, complete: false };
 }
 
 function Probe(): null {

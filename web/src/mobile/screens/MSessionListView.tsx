@@ -1,4 +1,4 @@
-import { type CSSProperties } from 'react';
+import { useEffect, useRef, type CSSProperties } from 'react';
 import { PlusGlyph } from '@/design';
 import { StarredSessionGroup } from '@/features/session/list/StarredSessionGroup';
 import type { ConnectionStatus } from '@/features/connection/connection-status';
@@ -218,10 +218,27 @@ const SECTION_LABEL: Record<MSessionSectionKey, 'mSectionNeedsYou' | 'mSectionAc
 };
 
 /** Stars stay on top as their own fold; the rest is sectioned by status (需要你 · 进行中 · 最近). */
-const MORE_STYLE: CSSProperties = {
-  display: 'block', width: '100%', padding: '14px 14px', border: 0, background: 'transparent',
-  color: MC.muted, fontSize: 14, textAlign: 'left', cursor: 'pointer',
-};
+/** How far ahead of the list's end the next page is asked for. */
+const LIST_END_MARGIN = '400px';
+
+/** Asks for the next page as the end of the list scrolls near. Keyed by the row count, so it is
+ *  remounted per page and a list still shorter than the screen keeps asking until it fills it. */
+function ListEnd({ onReach }: { onReach: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const reach = useRef(onReach);
+  reach.current = onReach;
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    if (typeof IntersectionObserver !== 'function') { reach.current(); return; }
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) reach.current();
+    }, { rootMargin: LIST_END_MARGIN });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return <div ref={ref} data-session-list-end="" style={{ height: 1, flex: 'none' }} />;
+}
 
 function SessionListBody({ rows, more, stars, empty, onOpen }: {
   rows: MSessionRow[];
@@ -244,11 +261,7 @@ function SessionListBody({ rows, more, stars, empty, onOpen }: {
           {section.rows.map((row) => <Row key={row.id} row={row} onOpen={onOpen} />)}
         </section>
       ))}
-      {more && (
-        <button type="button" data-session-more="" onClick={more.onShow} style={MORE_STYLE}>
-          {L.wbShowAllSessions.replace('{n}', String(more.total))}
-        </button>
-      )}
+      {more && <ListEnd key={rows.length} onReach={more.onReachEnd} />}
       {/* Room for the FAB, so the last row can scroll clear of it. */}
       <div style={{ height: 72, flex: 'none' }} />
     </MScrollBody>
@@ -256,8 +269,8 @@ function SessionListBody({ rows, more, stars, empty, onOpen }: {
 }
 
 type MSessionListStars = { projectId: string; rows: MSessionRow[]; expanded: boolean; onToggle: () => void };
-/** Only the project's first sessions are loaded: `total` is how many it has, `onShow` loads them. */
-export type MSessionListMore = { total: number; onShow: () => void };
+/** Only the project's first sessions are loaded: `onReachEnd` loads the next page. */
+export type MSessionListMore = { onReachEnd: () => void };
 type MSessionListScheduled = { unread: number; onOpen: () => void };
 
 /** The Projects panel entry: the brand mark opens it and carries the pending-approval count. */

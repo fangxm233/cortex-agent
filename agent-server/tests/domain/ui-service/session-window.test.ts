@@ -64,3 +64,8 @@ test('counts cover the whole project, leaving out starred sessions and nested wo
   ];
   assert.deepEqual(selectSessionWindow(direct, request()).counts, { p: { own: 5, ownTop: 3 } });
 });
+
+test('a project the reader scrolled into sends its own depth', () => {
+  const direct = [s('a1', 1), s('a2', 2), s('a3', 3), s('a4', 4), s('b1', 1, { projectId: 'q' }), s('b2', 2, { projectId: 'q' })];
+  assert.deepEqual(ids(direct, request({ perProject: 1, depth: { p: 3 } })), ['a2', 'a3', 'a4', 'b2']);
+});

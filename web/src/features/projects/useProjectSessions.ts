@@ -3,7 +3,7 @@ import { useQuery, useQueryClient, type QueryClient, type QueryKey } from '@tans
 import type { SessionInfo } from '@cortex-agent/ui-contract';
 import { trpcErrorCode, useTRPC, useTRPCClient } from '@/lib/trpc';
 import {
-  addToWindow, hasSession, isProjectLoaded, reconcileWindow, SESSION_WINDOW_PER_PROJECT,
+  addToWindow, hasSession, isProjectLoaded, projectDepth, reconcileWindow, SESSION_WINDOW_PER_PROJECT,
   type SessionWindowCache, type WindowAsk,
 } from './session-window-cache';
 
@@ -43,7 +43,9 @@ async function requestWindow(client: TrpcClient, ask: WindowAsk): Promise<Sessio
 
 async function fetchWindow(client: TrpcClient, queryClient: QueryClient, key: QueryKey): Promise<SessionWindowCache> {
   const asked = queryClient.getQueryData<SessionWindowCache>(key);
-  const fresh = await requestWindow(client, { fullProjects: asked?.fullProjects ?? [], include: asked?.include ?? [] });
+  const fresh = await requestWindow(client, {
+    fullProjects: asked?.fullProjects ?? [], include: asked?.include ?? [], depth: asked?.depth ?? {},
+  });
   return reconcileWindow(fresh, queryClient.getQueryData<SessionWindowCache>(key));
 }
 
@@ -99,7 +101,12 @@ export interface SessionLoaders {
   /** Keep a session loaded from now on. Null when it is in the cache already (merged synchronously);
    *  otherwise the fetch, settled once the row is in (or known not to exist). */
   ensureSession: (sessionId: string) => Promise<void> | null;
+  /** Load a project's next page of sessions (the phone list reaching its end). One at a time per project. */
+  loadMore: (projectId: string) => Promise<void>;
 }
+
+/** Projects whose next page is being fetched. */
+const pagesInFlight = new Set<string>();
 
 export function useSessionLoaders(): SessionLoaders {
   const trpc = useTRPC();
@@ -132,6 +139,18 @@ export function useSessionLoaders(): SessionLoaders {
     };
     const ensureSession = (sessionId: string): Promise<void> | null =>
       (adoptKnown(sessionId) ? null : fetchSession(sessionId).catch(() => {}));
-    return { ensureProject, ensureSession };
+    const loadMore = async (projectId: string): Promise<void> => {
+      const cache = current();
+      if (!cache || isProjectLoaded(cache, projectId) || pagesInFlight.has(projectId)) return;
+      const rows = projectDepth(cache, projectId) + SESSION_WINDOW_PER_PROJECT;
+      pagesInFlight.add(projectId);
+      try {
+        const page = await client.sessions.window.query({ perProject: rows, projectId });
+        update(page.direct, { depth: { [projectId]: rows } });
+      } finally {
+        pagesInFlight.delete(projectId);
+      }
+    };
+    return { ensureProject, ensureSession, loadMore };
   }, [trpc, client, queryClient]);
 }

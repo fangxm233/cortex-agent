@@ -224,7 +224,7 @@ export async function handleSessionsList(deps: UiServiceDeps, params: QueryParam
 
 // ── sessions.window ─────────────────────────────────────────────────
 
-const DEFAULT_PER_PROJECT = 8;
+const DEFAULT_PER_PROJECT = 20;
 
 /** Running, or blocked on the user, its lead or a waitpoint — the states the rail must show. */
 async function liveTest(deps: UiServiceDeps, records: Session[]): Promise<(s: Session) => boolean> {
@@ -242,15 +242,17 @@ function toCandidate(s: Session, live: (s: Session) => boolean): WindowCandidate
   };
 }
 
+/** With `projectId`, one project's page: its direct sessions only. */
 export async function handleSessionsWindow(deps: UiServiceDeps, params: QueryParams<'sessions.window'>): Promise<SessionWindow> {
-  const direct = await deps.sessionStore.listByOrigin('direct');
+  const direct = await deps.sessionStore.listByOrigin('direct', params.projectId);
   const live = await liveTest(deps, direct);
   const { ids, counts } = selectSessionWindow(direct.map(s => toCandidate(s, live)), {
     perProject: params.perProject ?? DEFAULT_PER_PROJECT,
     fullProjects: new Set(params.fullProjects ?? []),
     include: new Set(params.include ?? []),
+    depth: params.depth,
   });
-  const scheduled = await deps.sessionStore.listByOrigin('scheduled');
+  const scheduled = params.projectId ? [] : await deps.sessionStore.listByOrigin('scheduled');
   const rows = await buildSessionInfos(deps, [...direct.filter(s => ids.has(s.sessionId)), ...scheduled]);
   return {
     direct: rows.filter(r => r.origin === 'direct'),
