@@ -36,7 +36,10 @@ const RailBannerTrigger = forwardRef<
         // Same fixed height as the approvals banner stacked beneath it (LeftRail attention zone).
         height: 34,
         padding: '0 12px',
-        border: '1px solid var(--pill-waiting-bg)',
+        // Unfilled, the quiet banner needs an ink-derived edge: the pale fill tone vanishes on the rail.
+        border: quiet
+          ? '1px solid color-mix(in srgb, var(--pill-waiting-fg) 45%, transparent)'
+          : '1px solid var(--pill-waiting-bg)',
         background: quiet ? 'transparent' : 'var(--pill-waiting-bg)',
         color: 'var(--pill-waiting-fg)',
         borderRadius: 'var(--r-control)',
@@ -85,7 +88,9 @@ export function MobileRateLimitStatus({
       title={status.label}
       onClick={onOpen}
       style={{
-        border: `1px solid ${MC.amberBorder}`,
+        border: status.tone === 'quiet'
+          ? `1px solid color-mix(in srgb, ${MC.amberInk} 45%, transparent)`
+          : `1px solid ${MC.amberBorder}`,
         background: status.tone === 'quiet' ? 'transparent' : MC.amberBg,
         color: MC.amberText,
         borderRadius: 'var(--r-pill)',
