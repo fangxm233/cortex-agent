@@ -137,13 +137,18 @@ test('a wake held by the hourly cap is delivered by a later sweep with no furthe
   assert.equal(/first/.test(h.sent[1]), false);
 });
 
-test('expiry carries a mailbox fire that was still waiting for delivery', async () => {
+test('a mailbox fire still waiting for delivery goes out before the expiry notice', async () => {
   const h = await harness();
   let up = false;
+  const ids: Array<string | undefined> = [];
   h.sweep.notifier = {
     repo: h.repo,
     now: () => BASE + 20_000,
-    deliver: async (_c, text) => { if (!up) throw new Error('adapter down'); h.sent.push(text); },
+    deliver: async (_c, text, _tag, id) => {
+      ids.push(id);
+      if (!up) throw new Error('adapter down');
+      h.sent.push(text);
+    },
   };
   const { waitpoint, secret } = await createWaitpoint(
     { label: 'monitor', intent: 'each epoch', owner: owner(), maxSignals: 5, ttlMs: 10_000 },
@@ -157,12 +162,16 @@ test('expiry carries a mailbox fire that was still waiting for delivery', async 
   up = true;
   h.setNow(BASE + 20_000);
   await sweepWaitpoints(h.sweep);
-  assert.equal(h.sent.length, 1);
-  assert.match(h.sent[0], /expired after/);
-  assert.match(h.sent[0], /woke you 1 time\(s\) \(of 5 allowed\)/);
+  // The failed fire was frozen at its first attempt; it is retried as-is, then the expiry follows.
+  assert.equal(h.sent.length, 2);
+  assert.equal(ids[1], ids[0], 'the retry reuses the frozen handoff identity');
   assert.match(h.sent[0], /epoch 7 done/, 'the pending fire must not be lost to the expiry notice');
   assert.match(h.sent[0], /loss 0\.3/);
-  assert.equal(/never finished or never reported/.test(h.sent[0]), false);
+  assert.equal(/expired/.test(h.sent[0]), false);
+  assert.match(h.sent[1], /expired after/);
+  assert.match(h.sent[1], /woke you 1 time\(s\) \(of 5 allowed\)/);
+  assert.equal(/never finished or never reported/.test(h.sent[1]), false);
+  assert.equal((await h.repo.get(waitpoint.id))!.delivery.pending, false);
 });
 
 test('a delivery failure is retried by the next sweep rather than lost', async () => {
