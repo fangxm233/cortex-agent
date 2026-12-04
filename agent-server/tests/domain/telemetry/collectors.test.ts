@@ -100,6 +100,7 @@ test('failures are classified; user cancels and supersedes are counted; worker a
   assert.equal(classifyTurnFailure('429 Too Many Requests'), 'rate_limit');
   assert.equal(classifyTurnFailure('something odd'), 'other');
   assert.equal(classifyTurnFailure('PI turn idle for 60min'), 'timeout');
+  assert.equal(classifyTurnFailure('PI turn idle for 60min (last event tool_execution_start, 1 tool running)'), 'timeout');
   assert.equal(classifyTurnFailure('Claude turn idle for 60min'), 'timeout');
 });
 

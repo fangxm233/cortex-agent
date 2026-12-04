@@ -17,6 +17,7 @@ import {
 } from './event-parser.js';
 import type { PiSessionRequest } from './session-options.js';
 import type { PiRawEvent, PiRuntimeFactory, PiRuntimeHandle } from './runtime.js';
+import { TurnActivity } from './turn-activity.js';
 import {
   EventQueue,
   PISteeringQueue,
@@ -149,6 +150,7 @@ export class PISession {
   private textBlockId: string | null = null;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private turnIdleTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly turnActivity = new TurnActivity();
   /** Accumulator for the current in-flight Cortex turn. */
   private pendingTurn: PendingPiTurn | null = null;
   private readonly steering = new PISteeringQueue();
@@ -265,8 +267,9 @@ export class PISession {
 
   private startTurnIdleTimer(): void {
     this.turnIdleTimer = setTimeout(() => {
-      log.info(`Session ${this.sessionKey} turn idle for 60min, killing`);
-      this.kill(new Error('PI turn idle for 60min'));
+      const activity = this.turnActivity.describe();
+      log.info(`Session ${this.sessionKey} turn idle for 60min (${activity}; tools: ${this.turnActivity.runningTools().join(', ') || 'none'}), killing`);
+      this.kill(new Error(`PI turn idle for 60min (${activity})`));
       this.onClose?.(this.sessionKey, this);
     }, PI_TURN_IDLE_TIMEOUT);
     this.turnIdleTimer.unref?.();
@@ -371,6 +374,7 @@ export class PISession {
     if (event.type === 'cortex_subagent_usage' && this.turnStream === null) return;
     this.resetIdleTimer();
     this.bumpTurnIdleTimer();
+    this.turnActivity.observe(event);
     this.observeLoop(event);
     const seen = withoutUnseenImages(event, this.handle?.session.model);
     for (const evt of piEventToNormalized(seen, this.parserState)) {
@@ -701,6 +705,7 @@ export class PISession {
     // Turn-scoped counter on a session-scoped parser state: without this reset a pooled session's
     // second turn would start its progress heartbeat at the first turn's final count.
     this.parserState.turnProgressCount = 0;
+    this.turnActivity.reset();
     this.pendingTurn = {
       resolve,
       reject,
