@@ -1,7 +1,8 @@
-// Which direct sessions `sessions.window` sends. The rail shows each project's first few sessions
+// Which direct sessions `sessions.window` sends. The rail shows each project's first sessions
 // (unread first, then most recent; a lead's workers nest under it) and offers the rest behind a
 // "show all"; everything that needs the user's eye has to be on screen however old it is. So the
-// window is: each project's first `perProject` rows — counted with and without worker nesting, since
+// window is: each project's first `perProject` rows (or its own `depth`, for a project the reader
+// scrolled further into) — counted with and without worker nesting, since
 // team mode decides which the client uses — plus every starred, unread or live session, the
 // sessions the client names, whole projects the client has expanded, and the team around all of
 // them: a worker's lead and a lead's workers, so nesting and the lead's roll-up stay correct.
@@ -24,6 +25,8 @@ export interface WindowRequest {
   fullProjects: ReadonlySet<string>;
   /** Sessions sent whatever their age. */
   include: ReadonlySet<string>;
+  /** Rows per project overriding `perProject`. */
+  depth?: Readonly<Record<string, number>>;
 }
 
 /** Over ALL of a project's direct sessions, not just the ones sent. `own` leaves out starred
@@ -92,7 +95,8 @@ export function selectSessionWindow(direct: WindowCandidate[], request: WindowRe
   const ids = new Set<string>();
   const counts: Record<string, SessionWindowCounts> = {};
   for (const [projectId, rows] of groupByProject(direct)) {
-    const window = projectWindow(rows, request.perProject, request.fullProjects.has(projectId));
+    const rowsWanted = request.depth?.[projectId] ?? request.perProject;
+    const window = projectWindow(rows, rowsWanted, request.fullProjects.has(projectId));
     counts[projectId] = window.counts;
     for (const s of window.picked) ids.add(s.sessionId);
   }

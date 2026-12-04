@@ -72,6 +72,15 @@ test('sessions.window sends expanded projects whole and the named sessions', asy
   assert.ok(!direct.has('d5'));
 });
 
+test('sessions.window answers for one project when asked, without scheduled runs', async () => {
+  const page = await handleSessionsWindow(deps(), { perProject: 1, projectId: 'p1', depth: { p1: 5 } });
+  assert.ok(page.direct.every(s => s.projectId === 'p1'));
+  // p1 top by recency: worker, d11, d10, d9, d8 (flat) and d11..d7 nested; lead with its worker; live.
+  assert.deepEqual(page.direct.map(s => s.sessionId).sort(), ['d10', 'd11', 'd7', 'd8', 'd9', 'lead', 'old-running', 'worker']);
+  assert.deepEqual(page.scheduled, []);
+  assert.deepEqual(Object.keys(page.counts), ['p1']);
+});
+
 test('sessions.get builds one row, null for an unknown id', async () => {
   const row = await handleSessionsGet(deps(), { sessionId: 'old-running' });
   assert.equal(row?.running, true);

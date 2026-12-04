@@ -49,7 +49,7 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
       }
       // The session window: the shell's session lists select out of it.
       if (options.queryKey?.[0] === 'sessions.window') {
-        const cache = { direct: harness.sessions, scheduled: [], counts: {}, fullProjects: [], include: [], complete: true };
+        const cache = { direct: harness.sessions, scheduled: [], counts: {}, fullProjects: [], include: [], depth: {}, complete: true };
         return { data: options.select ? options.select(cache) : cache, isPending: false, isError: harness.listError, refetch: harness.retryList };
       }
       // Direct list carries the harness sessions; the 27a scheduled list and schedule records are
@@ -94,7 +94,7 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
     useQueryClient: () => ({
       invalidateQueries: harness.invalidateQueries,
       getQueryData: (key: unknown[]) => (key[0] === 'sessions.window'
-        ? { direct: harness.sessions, scheduled: [], counts: {}, fullProjects: [], include: [], complete: true } : undefined),
+        ? { direct: harness.sessions, scheduled: [], counts: {}, fullProjects: [], include: [], depth: {}, complete: true } : undefined),
       setQueryData: vi.fn(), setQueriesData: vi.fn(), getQueriesData: () => [], ensureQueryData: async () => undefined,
     }),
   };

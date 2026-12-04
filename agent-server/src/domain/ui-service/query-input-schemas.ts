@@ -18,6 +18,10 @@ export const sessionsWindowInput = z.object({
   fullProjects: z.array(z.string().max(128)).max(200).optional(),
   /** Sessions to send whatever their age: the ones open on this client. */
   include: z.array(z.string().max(128)).max(50).optional(),
+  /** Rows to send for these projects instead of `perProject`: the ones the reader scrolled further into. */
+  depth: z.record(z.string().max(128), z.number().int().min(1).max(10_000)).optional(),
+  /** Only this project's direct sessions (and no scheduled runs): one project's next page. */
+  projectId: z.string().max(128).optional(),
 });
 
 export const sessionsGetInput = z.object({

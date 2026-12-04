@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionInfo } from '@cortex-agent/ui-contract';
 import {
-  addToWindow, partialProjectCounts, patchWindowRow, reconcileWindow, removeFromWindow, type SessionWindowCache,
+  addToWindow, partialProjectCounts, patchWindowRow, projectDepth, reconcileWindow, removeFromWindow,
+  SESSION_WINDOW_PER_PROJECT, type SessionWindowCache,
 } from './session-window-cache';
 
 function row(sessionId: string, projectId = 'p', origin: SessionInfo['origin'] = 'direct'): SessionInfo {
@@ -10,7 +11,7 @@ function row(sessionId: string, projectId = 'p', origin: SessionInfo['origin'] =
 
 function cache(extra: Partial<SessionWindowCache> = {}): SessionWindowCache {
   return { direct: [row('a'), row('b')], scheduled: [row('r', 'p', 'scheduled')], counts: { p: { own: 9, ownTop: 7 } },
-    fullProjects: [], include: [], complete: false, ...extra };
+    fullProjects: [], include: [], depth: {}, complete: false, ...extra };
 }
 
 const ids = (rows: SessionInfo[]) => rows.map((s) => s.sessionId);
@@ -40,6 +41,16 @@ describe('session window cache', () => {
     expect(merged.include).toEqual(['old']);
     expect(merged.fullProjects).toEqual(['z']);
     expect(reconcileWindow(fresh, cache())).toBe(fresh);
+  });
+
+  it('keeps the deeper page of each project and carries it over a refresh', () => {
+    expect(projectDepth(cache(), 'p')).toBe(SESSION_WINDOW_PER_PROJECT);
+    const paged = addToWindow(cache(), [row('c'), row('d')], { depth: { p: 40 } });
+    expect(projectDepth(paged, 'p')).toBe(40);
+    expect(addToWindow(paged, [], { depth: { p: 20 } }).depth).toEqual({ p: 40 });
+    const merged = reconcileWindow(cache({ direct: [row('a')] }), paged);
+    expect(ids(merged.direct)).toEqual(['a', 'b', 'c', 'd']);
+    expect(merged.depth).toEqual({ p: 40 });
   });
 
   it('patches one row and removes rows, leaving untouched arrays as they were', () => {
