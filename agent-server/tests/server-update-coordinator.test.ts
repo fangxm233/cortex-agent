@@ -231,8 +231,12 @@ describe('shared server update discovery', () => {
     const f = fixture();
     let resolve!: (version: string) => void;
     f.getLatest.mockImplementation(() => new Promise((done) => { resolve = done; }));
-    const check = f.coordinator.check();
+    let settled = false;
+    const check = f.coordinator.check().finally(() => { settled = true; });
+    // The npm lookup's own 15s timeout must win, so its stderr detail reaches the log.
     await vi.advanceTimersByTimeAsync(15_001);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(5_000);
     expect(await check).toEqual(failed('timeout'));
     resolve('9999.1.1');
     await tick();

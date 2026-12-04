@@ -35,7 +35,8 @@ interface PendingPrompt {
   answer: Promise<UpdateChoice | null>;
 }
 
-const DISCOVERY_TIMEOUT_MS = 15_000;
+/** Above the npm lookup's own 15s timeout, so that one fires first and keeps npm's stderr. */
+const DISCOVERY_TIMEOUT_MS = 20_000;
 const TIMED_OUT = Symbol('timed out');
 const VERSION_RE = /^\d+\.\d+\.\d+(?:-\d+)?$/;
 

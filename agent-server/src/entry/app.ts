@@ -42,6 +42,7 @@ import { prewarmPiSdk } from '@core/pi-sdk.js';
 import { startAllRemoteClients, releaseUnregisteredDevices } from '@domain/remote/client-lifecycle.js';
 import { initClientHotReload } from '@domain/remote/client-hot-reload.js';
 import { createServerUpdateCoordinator } from '@domain/system/server-update-check.js';
+import { startServerUpdateSchedule } from '@domain/system/server-update-schedule.js';
 import { emitSystemNotice } from '@domain/system/system-notice.js';
 import { conversationLedger } from '@store/conversation-ledger-repo.js';
 import { conversationHistory } from '@store/conversation-history-repo.js';
@@ -644,21 +645,8 @@ let quotaRecoveryReady = false;
     startAllRemoteClients,
   );
 
-  // DR-0013: server auto-update — first check after 60s, then every 24h.
-  // Both timers are unref'd so they never hold the process open, and the default latest-version
-  // probe is async (runFile), so neither blocks the event loop.
-  const runUpdateCheck = async (): Promise<void> => {
-    const result = await serverUpdateCoordinator.check();
-    if (result.status !== 'error') return;
-    // log.error feeds the telemetry error digest, so it carries only the failure class; npm's words stay local.
-    log.error(`Server auto-update check failed: ${result.failure ?? result.reason}`);
-    if (result.detail) log.warn(`Server auto-update check detail: ${result.detail}`);
-  };
-  const bootUpdateCheck = setTimeout(() => { void runUpdateCheck(); }, 60_000);
-  bootUpdateCheck.unref?.();
-
-  const dailyUpdateCheck = setInterval(() => { void runUpdateCheck(); }, 24 * 60 * 60 * 1000);
-  dailyUpdateCheck.unref?.();
+  // DR-0013: server auto-update — first check after 60s, then daily, with retries after a failure.
+  startServerUpdateSchedule({ check: () => serverUpdateCoordinator.check(), log });
 
   await scheduler.start();
   markBootPhase('scheduler');
