@@ -2,7 +2,7 @@ import type { BoardInfo, SessionInfo } from '@cortex-agent/ui-contract';
 import type { Vocab } from '@/i18n';
 import { shortSessionId } from '@/features/session/metadata/short-session-id';
 
-// Pure mapping from the real tRPC query result (sessions.list) into the prototype's ⌘K flat-row
+// Pure mapping from the real tRPC query results (the loaded sessions and title matches) into the prototype's ⌘K flat-row
 // item model (prototype.dc.html L1304–1311 + the `allCmdk` demo shape L2489–2499). Each row =
 // label + sub + a kind tag that picks its group; page rows navigate via React Router and modal rows
 // open in place. §8.3: the row structure is 1:1 with the prototype, real entities are the only variable.
@@ -125,6 +125,18 @@ function browserItem(b: CmdkBrowser, sessions: SessionInfo[]): CmdkItem {
     focusId: b.sessionId, projectId: session?.projectId ?? '', browserSessionId: b.sessionId,
     keywords: tokens(b.sessionId, b.device, b.url, b.title),
   };
+}
+
+/** The sessions the palette searches: the loaded ones plus the server's title matches for the
+ *  query, each once, most recent first. */
+export function paletteSessions(
+  loaded: { direct: SessionInfo[]; scheduled: SessionInfo[] } | undefined,
+  hits: SessionInfo[] | undefined,
+): SessionInfo[] {
+  const byId = new Map<string, SessionInfo>();
+  for (const s of [...(loaded?.direct ?? []), ...(loaded?.scheduled ?? []), ...(hits ?? [])]) byId.set(s.sessionId, s);
+  const at = (s: SessionInfo) => s.lastUsedAt || s.createdAt;
+  return [...byId.values()].sort((a, b) => at(b).localeCompare(at(a)));
 }
 
 export function buildCmdkItems({ sessions, boards = [], browsers = [] }: CmdkSources): CmdkItem[] {

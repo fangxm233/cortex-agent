@@ -14,16 +14,7 @@ function staticQuery(key: string, value: unknown) {
   };
 }
 
-vi.mock('@/lib/trpc', () => ({
-  useTRPC: () => ({
-    projects: {
-      list: staticQuery('projects.list', [
-        { id: 'alpha', kind: 'research', contextDir: '/alpha', hasMission: true, conduits: {} },
-        { id: 'beta', kind: 'research', contextDir: '/beta', hasMission: true, conduits: {} },
-      ]),
-    },
-    sessions: {
-      list: staticQuery('sessions.list', [
+const SESSION_ROWS = vi.hoisted(() => [
         {
           sessionId: 'old', backendSessionId: null, projectId: 'alpha', backend: 'claude',
           kind: 'local', origin: 'direct', createdAt: '2026-07-01T00:00:00Z',
@@ -38,9 +29,22 @@ vi.mock('@/lib/trpc', () => ({
           running: false, backgroundRunning: false, awaitingInput: false, numTurns: null,
           costUsd: null, unread: false, scheduleId: null,
         },
+]);
+
+vi.mock('@/lib/trpc', () => ({
+  useTRPC: () => ({
+    projects: {
+      list: staticQuery('projects.list', [
+        { id: 'alpha', kind: 'research', contextDir: '/alpha', hasMission: true, conduits: {} },
+        { id: 'beta', kind: 'research', contextDir: '/beta', hasMission: true, conduits: {} },
       ]),
     },
+    sessions: { window: { queryKey: () => ['sessions.window'] } },
   }),
+  useTRPCClient: () => ({
+    sessions: { window: { query: async () => ({ direct: SESSION_ROWS, scheduled: [], counts: {} }) } },
+  }),
+  trpcErrorCode: () => null,
 }));
 
 let observed: ReturnType<typeof useCurrentProject> | null = null;
@@ -63,6 +67,8 @@ describe('CurrentProjectProvider', () => {
           <CurrentProjectProvider><Probe /></CurrentProjectProvider>
         </Wrapper>,
       );
+      // The session window arrives from an async request; react-query notifies on a later tick.
+      await new Promise((resolve) => setTimeout(resolve, 10));
     });
 
     expect(observed?.currentProjectId).toBe('beta');
@@ -89,14 +95,18 @@ describe('CurrentProjectProvider', () => {
           <CurrentProjectProvider><LocalProbe /></CurrentProjectProvider>
         </QueryClientProvider>,
       );
+      await new Promise((resolve) => setTimeout(resolve, 10));
     });
     expect(current).toBe('beta');
 
-    const sessions = queryClient.getQueryData<Array<Record<string, unknown>>>(['sessions.list']) ?? [];
+    const window = queryClient.getQueryData<{ direct: Array<Record<string, unknown>> }>(['sessions.window']);
     await act(async () => {
-      queryClient.setQueryData(['sessions.list'], sessions.map((session) => (
-        session.sessionId === 'old' ? { ...session, lastUsedAt: '2026-07-03T00:00:00Z' } : session
-      )));
+      queryClient.setQueryData(['sessions.window'], {
+        ...window,
+        direct: (window?.direct ?? []).map((session) => (
+          session.sessionId === 'old' ? { ...session, lastUsedAt: '2026-07-03T00:00:00Z' } : session
+        )),
+      });
       // react-query notifies observers on a later tick.
       await new Promise((resolve) => setTimeout(resolve, 0));
     });

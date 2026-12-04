@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import type { SessionInfo } from '@cortex-agent/ui-contract';
 import { Command } from 'cmdk';
 import { useTRPC } from '@/lib/trpc';
 import { useVocab } from '@/i18n';
 import { useCurrentProject } from '@/features/projects/CurrentProjectProvider';
+import { useSessionWindow } from '@/features/projects/useProjectSessions';
 import { useSelectedSession } from '@/features/session/state/SelectedSessionProvider';
 import { useSettings } from '@/features/settings/useSettings';
 import { useDockIntake } from '@/design/dock-intake';
 import { useAgentBrowsers } from '@/features/agent-browser/useAgentBrowsers';
 import {
-  groupPaletteRows, labelSegments, paletteGroupLabel, selectPaletteRows, type PaletteRow,
+  groupPaletteRows, labelSegments, paletteGroupLabel, paletteSessions, selectPaletteRows, type PaletteRow,
 } from './palette-items';
 
 // ⌘K command palette — a search row over headed groups of results (Panels mockup): real sessions
@@ -172,17 +174,40 @@ function Row({ row, group, query, onSelect }: { row: PaletteRow; group: string; 
 }
 
 const STALE = 30_000;
+const SEARCH_DEBOUNCE_MS = 200;
+
+function useDebounced<T>(value: T, ms: number): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), ms);
+    return () => clearTimeout(timer);
+  }, [value, ms]);
+  return settled;
+}
+
+/** The loaded sessions, plus — once typing pauses — the server's title matches among all of them. */
+function usePaletteSessions(open: boolean, query: string): SessionInfo[] {
+  const trpc = useTRPC();
+  const loaded = useSessionWindow().data;
+  const q = useDebounced(query.trim(), SEARCH_DEBOUNCE_MS);
+  const search = useQuery({
+    ...trpc.sessions.search.queryOptions({ query: q }),
+    enabled: open && q.length > 0, staleTime: STALE, retry: false, placeholderData: keepPreviousData,
+  });
+  const hits = q ? search.data : undefined;
+  return useMemo(() => paletteSessions(loaded, hits), [loaded, hits]);
+}
 
 function usePaletteRows(open: boolean, query: string): PaletteRow[] {
   const trpc = useTRPC();
   const L = useVocab();
-  const sessions = useQuery(trpc.sessions.list.queryOptions({}, { enabled: open, staleTime: STALE }));
+  const sessions = usePaletteSessions(open, query);
   const boards = useQuery(trpc.boards.list.queryOptions({}, { enabled: open, staleTime: STALE }));
   const browsers = useAgentBrowsers({ enabled: open });
   return useMemo(
-    () => selectPaletteRows(query, { sessions: sessions.data ?? [], boards: boards.data ?? [], browsers: browsers.data ?? [] },
+    () => selectPaletteRows(query, { sessions, boards: boards.data ?? [], browsers: browsers.data ?? [] },
       { kindWords: { board: L.palKindBoard, session: L.palKindSession, browser: L.palKindBrowser } }),
-    [query, sessions.data, boards.data, browsers.data, L],
+    [query, sessions, boards.data, browsers.data, L],
   );
 }
 

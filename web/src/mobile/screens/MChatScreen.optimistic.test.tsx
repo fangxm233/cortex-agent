@@ -39,6 +39,11 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
   return {
     ...actual,
     useQuery: (options: any) => {
+      // The session window: the shell's session lists select out of it.
+      if (options.queryKey?.[0] === 'sessions.window') {
+        const cache = { direct: harness.sessions, scheduled: [], counts: {}, fullProjects: [], include: [], complete: true };
+        return { data: options.select ? options.select(cache) : cache, isPending: false };
+      }
       if (options.__kind === 'sessions.list') return { data: harness.sessions, isPending: false };
       if (options.__kind === 'fs.list') return { data: harness.fsListings[options.input.path], isPending: false, error: null };
       if (options.__kind === 'sessions.transcript') {
@@ -93,14 +98,19 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
       if (options.__kind === 'sessions.setAllowedPaths') return { mutate: harness.setAllowedPathsMutate, isPending: false, error: null };
       return { mutate: vi.fn(), isPending: false };
     },
-    useQueryClient: () => ({ invalidateQueries: harness.invalidateQueries }),
+    useQueryClient: () => ({
+      invalidateQueries: harness.invalidateQueries,
+      getQueryData: (key: unknown[]) => (key[0] === 'sessions.window'
+        ? { direct: harness.sessions, scheduled: [], counts: {}, fullProjects: [], include: [], complete: true } : undefined),
+      setQueryData: vi.fn(), setQueriesData: vi.fn(), getQueriesData: () => [], ensureQueryData: async () => undefined,
+    }),
   };
 });
 
 vi.mock('@/lib/trpc', () => ({
   // The transcript hook holds a raw client so it can ask for a delta; the mocked useQuery above
   // never runs its queryFn, so this only has to exist.
-  useTRPCClient: () => ({ sessions: { transcript: { query: vi.fn() } } }),
+  useTRPCClient: () => ({ sessions: { transcript: { query: vi.fn() }, get: { query: vi.fn(async () => null) } } }),
   useTRPC: () => {
     const query = (kind: string) => ({
       queryOptions: (input: unknown) => ({ __kind: kind, input }),
@@ -110,6 +120,9 @@ vi.mock('@/lib/trpc', () => ({
     return {
       sessions: {
         list: query('sessions.list'),
+        window: { queryKey: () => ['sessions.window'], queryFilter: () => ({ __kind: 'sessions.window' }) },
+        get: query('sessions.get'),
+        search: query('sessions.search'),
         transcript: query('sessions.transcript'),
         send: mutation('sessions.send'),
         createAndSend: mutation('sessions.createAndSend'),

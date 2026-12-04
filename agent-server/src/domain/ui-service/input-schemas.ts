@@ -121,13 +121,13 @@ export const perfSessionOpenInput = z.object({
   sessionId: z.string().min(1).max(128),
   /** Selecting the session → its transcript rows on screen. */
   totalMs: perfMs,
-  /** The transcript request inside that span; null when none ran (a cached transcript). */
-  transcriptMs: perfMs.nullable(),
+  /** The transcript request inside that span; absent when none ran (a cached transcript). */
+  transcriptMs: perfMs.optional(),
   /** A transcript was already cached when the session was selected. */
   cached: z.boolean(),
   rows: z.number().int().nonnegative().max(1_000_000),
-  /** Main-thread long tasks in the span; null where the platform does not report them. */
-  longTaskMs: perfMs.nullable(),
+  /** Main-thread long tasks in the span; absent where the platform does not report them. */
+  longTaskMs: perfMs.optional(),
 });
 
 // models.catalog — discover selectable models and the connections that serve them.

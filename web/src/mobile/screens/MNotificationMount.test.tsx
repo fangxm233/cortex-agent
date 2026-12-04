@@ -16,7 +16,13 @@ vi.mock('react-router-dom', () => ({ useLocation: () => ({ pathname: h.pathname 
 vi.mock('@/i18n', () => ({ useLang: () => 'zh', useVocabOptional: () => ({ notificationOpenAction: '打开 Cortex' }) }));
 vi.mock('@/lib/native-bridge', () => ({ mobileNotificationStatus: h.status, setNativeVisibleSession: h.visible }));
 vi.mock('@/lib/trpc', () => {
-  const client = { sessions: { list: { query: h.sessions } }, approvals: { list: { query: h.approvals } } };
+  // `sessions.get` answered from the harness's list of the server's sessions.
+  const get = async ({ sessionId }: { sessionId: string }) => {
+    const rows = (await h.sessions()) as Array<{ sessionId: string }>;
+    const row = rows.find((s) => s.sessionId === sessionId);
+    return row ? { origin: 'direct', ...row } : null;
+  };
+  const client = { sessions: { get: { query: get } }, approvals: { list: { query: h.approvals } } };
   return { useTRPCClient: () => client };
 });
 vi.mock('@/features/projects/CurrentProjectProvider', () => ({ useCurrentProject: () => ({ setCurrentProject: h.project }) }));

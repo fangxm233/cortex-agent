@@ -1,8 +1,15 @@
 import { useEffect, useRef } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useTRPC } from '@/lib/trpc';
+import { patchSessionRows } from '@/features/projects/session-list-refresh';
 
 const MARK_READ_DEBOUNCE_MS = 800;
+
+/** The server stamped these read: say so in the cached rows rather than refetching every list. */
+function markRowsRead(queryClient: QueryClient, trpc: ReturnType<typeof useTRPC>, sessionIds: string[]): void {
+  const lastReadAt = new Date().toISOString();
+  for (const id of sessionIds) patchSessionRows(queryClient, trpc, id, (row) => ({ ...row, unread: false, lastReadAt }));
+}
 
 /**
  * Unread tracking write side: stamp the OPEN session read (`sessions.markRead` → registry
@@ -11,19 +18,17 @@ const MARK_READ_DEBOUNCE_MS = 800;
  *
  * Fires (debounced, only while `document.visibilityState === 'visible'`):
  *  • on session select / mount;
- *  • on live activity while viewing (`activitySignal` — liveTail length + running edge), so the
+ *  • on a change of `activitySignal` while viewing (the chat passes its running state), so the
  *    turn-end lastUsedAt bump never leaves the currently-open session marked unread;
  *  • on the tab becoming visible again (returning to a backgrounded tab = reading it now).
- * On success, invalidates sessions.list so the unread highlight clears everywhere.
+ * On success, marks the cached rows read so the unread highlight clears everywhere.
  */
 export function useMarkSessionRead(sessionId: string, activitySignal: unknown): void {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const markRead = useMutation(
     trpc.sessions.markRead.mutationOptions({
-      onSuccess: () => {
-        queryClient.invalidateQueries(trpc.sessions.list.queryFilter());
-      },
+      onSuccess: (_data, { sessionId }) => markRowsRead(queryClient, trpc, [sessionId]),
     }),
   );
   // Keep the latest mutate in a ref so effects don't re-run on mutation identity changes.
@@ -59,7 +64,7 @@ export function useMarkSessionRead(sessionId: string, activitySignal: unknown): 
  * Unread tracking, explicit form: stamp a whole set of sessions read in one round trip
  * (`sessions.markManyRead`) without opening any of them. Backs the run list's「mark all read」,
  * where a repeating schedule has piled up runs the user does not intend to read one by one.
- * Invalidates sessions.list on success so the dots clear in the rail and the run list at once.
+ * Marks the cached rows read on success so the dots clear in the rail and the run list at once.
  */
 export function useMarkManyRead(): {
   markManyRead: (sessionIds: string[]) => void;
@@ -69,9 +74,7 @@ export function useMarkManyRead(): {
   const queryClient = useQueryClient();
   const markMany = useMutation(
     trpc.sessions.markManyRead.mutationOptions({
-      onSuccess: () => {
-        queryClient.invalidateQueries(trpc.sessions.list.queryFilter());
-      },
+      onSuccess: (_data, { sessionIds }) => markRowsRead(queryClient, trpc, sessionIds),
     }),
   );
   return {

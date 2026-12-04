@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useCurrentProject } from '@/features/projects/CurrentProjectProvider';
-import { useAllSessions, useProjectSessions } from '@/features/projects/useProjectSessions';
+import { useAllSessions, useProjectSessions, useSessionLoaders } from '@/features/projects/useProjectSessions';
 import {
   resolveSelectedSessionId,
   draftCleanInput,
@@ -49,6 +49,7 @@ export function SelectedSessionProvider({ children }: { children: ReactNode }) {
   const scheduledSessionsQuery = useProjectSessions(currentProjectId, 'scheduled');
   const allDirectQuery = useAllSessions('direct');
   const allScheduledQuery = useAllSessions('scheduled');
+  const { ensureSession } = useSessionLoaders();
   const [override, setOverride] = useState<string | null>(null);
   const [draftReloadToken, setDraftReloadToken] = useState(0);
   // A just-created session whose authoritative sessions.list row has not landed yet.
@@ -87,15 +88,27 @@ export function SelectedSessionProvider({ children }: { children: ReactNode }) {
     }
   }, [pendingCreatedId, sessions]);
 
+  // The open session stays loaded however many newer sessions push it out of the window.
+  useEffect(() => {
+    if (selectedSessionId && selectedSessionId !== DRAFT_SENTINEL) void ensureSession(selectedSessionId);
+  }, [selectedSessionId, ensureSession]);
+
   // A project switch invalidates pending metadata from the previous project's new session.
   useEffect(() => {
     setPendingCreatedSession(null);
   }, [currentProjectId]);
 
+  // A session outside the loaded window (an old one picked from search, a notification) is loaded
+  // first, so the selection does not resolve against a list that lacks it and fall back elsewhere.
   const setSelectedSession = useCallback((id: string) => {
-    setPendingCreatedSession(null);
-    setOverride(id);
-  }, []);
+    const select = () => {
+      setPendingCreatedSession(null);
+      setOverride(id);
+    };
+    const loading = ensureSession(id);
+    if (loading) void loading.then(select);
+    else select();
+  }, [ensureSession]);
   const selectCreatedSession = useCallback((id: string) => {
     setPendingCreatedSession({
       sessionId: id,

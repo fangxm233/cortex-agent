@@ -547,3 +547,28 @@ describe('buildRailTree board-bound sessions', () => {
     expect(rows.map((s) => s.sessionId).sort()).toEqual([bound.sessionId, loose.sessionId].sort());
   });
 });
+
+describe('buildRailTree for a project held in part', () => {
+  it('sizes "show all" from the server counts, and from the loaded hits while filtering', () => {
+    const base = input({
+      projects: [project('atlas')],
+      directSessions: Array.from({ length: 9 }, () => session('atlas')),
+      partialCounts: { atlas: { own: 271, ownTop: 240 } },
+    });
+    const flat = buildRailTree(base).projects[0];
+    expect(flat.sessions).toHaveLength(8);
+    expect(flat.hiddenSessions).toBe(263);
+    expect(flat.totalSessions).toBe(271);
+    expect(buildRailTree({ ...base, teamEnabled: true }).projects[0].hiddenSessions).toBe(232);
+    expect(buildRailTree({ ...base, filter: 'session' }).projects[0]).toMatchObject({ hiddenSessions: 0, totalSessions: 9 });
+  });
+
+  it('offers "show fewer" once the expanded project is loaded whole', () => {
+    const base = input({
+      projects: [project('atlas')],
+      directSessions: Array.from({ length: 12 }, () => session('atlas')),
+      showAll: new Set(['atlas']),
+    });
+    expect(buildRailTree(base).projects[0]).toMatchObject({ showingAll: true, hiddenSessions: 0, totalSessions: 12 });
+  });
+});

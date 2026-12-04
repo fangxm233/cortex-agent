@@ -42,7 +42,12 @@ vi.mock('@/features/projects/CurrentProjectProvider', () => ({
 }));
 
 vi.mock('@/lib/trpc', () => ({
-  useTRPCClient: () => ({ sessions: { list: { query: harness.sessions } } }),
+  // `sessions.get` answered from the harness's list of the server's sessions.
+  useTRPCClient: () => ({ sessions: { get: { query: async ({ sessionId }: { sessionId: string }) => {
+    const rows = (await harness.sessions()) as Array<{ sessionId: string }>;
+    const row = rows.find((s) => s.sessionId === sessionId);
+    return row ? { origin: 'direct', ...row } : null;
+  } } } }),
 }));
 
 vi.mock('./useNotificationFeed', () => ({

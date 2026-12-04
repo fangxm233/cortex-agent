@@ -27,7 +27,7 @@ function useNotificationActions(): void {
     void onOsNotificationAction(async (data) => {
       if (!data || controller.signal.aborted) return false;
       const route = await resolveNotificationRoute(data, {
-        sessions: () => client.sessions.list.query({ origin: 'direct' }),
+        session: (sessionId) => client.sessions.get.query({ sessionId }),
         approvals: () => client.approvals.list.query({ status: 'pending' }),
       });
       const status = data.scope === undefined ? null : await mobileNotificationStatus();

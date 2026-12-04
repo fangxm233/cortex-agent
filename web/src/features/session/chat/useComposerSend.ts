@@ -16,6 +16,7 @@ import { quoteMessage } from '@/features/session/transcript/message-quote';
 import { useSlashSkills } from '@/features/session/composer/useSlashSkills';
 import { saveDraftClean } from '@/features/session/composer/composer-draft';
 import { useComposerDraft, type ComposerDraftScope, type ComposerDraftState } from './useComposerDraft';
+import { invalidateSessionLists } from '@/features/projects/session-list-refresh';
 
 export type SlashFeedbackKey = ReturnType<typeof slashFeedbackKey>;
 
@@ -163,7 +164,7 @@ export function useComposerSend(options: ComposerSendOptions): ComposerSend {
     // The created session took the draft's clean choice and paths; the next draft starts without them.
     saveDraftClean(sentKey, false);
     const follow = options.optimistic.accept(clientId, { acceptedAt: data.acceptedAt, createdSessionId: data.sessionId });
-    queryClient.invalidateQueries(trpc.sessions.list.queryFilter());
+    void invalidateSessionLists(queryClient, trpc);
     if (!follow) return;
     draft.releaseDraftBucket();
     options.onCreated(data.sessionId);

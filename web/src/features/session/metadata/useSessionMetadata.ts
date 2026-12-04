@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTRPC } from '@/lib/trpc';
+import { invalidateSessionLists } from '@/features/projects/session-list-refresh';
 
 export interface MetadataSession {
   sessionId: string;
@@ -46,7 +47,7 @@ function useMetadataMutations() {
   const rename = useMutation(trpc.sessions.rename.mutationOptions());
   const remove = useMutation(trpc.sessions.delete.mutationOptions());
   // Invalidate even if the originating view was unmounted while the request was in flight.
-  function invalidate() { void client.invalidateQueries(trpc.sessions.list.queryFilter()); }
+  function invalidate() { void invalidateSessionLists(client, trpc); }
   return {
     star: async (sessionId: string, starred: boolean) => {
       const result = await star.mutateAsync({ sessionId, starred });

@@ -34,7 +34,8 @@ function useBoardDecisions(boardId: string) {
 export function useBoardLive(boardId: string): BoardLive {
   const trpc = useTRPC();
   const boardQuery = useQuery({ ...trpc.boards.get.queryOptions({ boardId }), retry: false });
-  const sessionsQuery = useQuery({ ...trpc.sessions.list.queryOptions({}), refetchOnMount: false });
+  // A server that predates the board filter sends every session; the filter below still holds.
+  const sessionsQuery = useQuery({ ...trpc.sessions.list.queryOptions({ boardId }), refetchOnMount: false });
   const decisions = useBoardDecisions(boardId);
   const sessions = useMemo(
     () => (sessionsQuery.data ?? []).filter((s) => s.boardId === boardId),

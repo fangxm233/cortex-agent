@@ -13,6 +13,7 @@ import {
 import { contextUsageFromLivePayload, resolveContextUsage } from '@/features/session/composer/context-usage';
 import { resolveTodos, todoSnapshotFromLivePayload } from '@/features/session/rail/todo-vm';
 import { useAssistantDeltaStream } from './useAssistantDeltaStream';
+import { invalidateSessionLists } from '@/features/projects/session-list-refresh';
 import { activeSubagentTranscriptIds } from '@/features/session/transcript/SubagentTranscriptDetail';
 
 // Live `session.message` feed for the center chat (S4 chat, task aba0). Listens on the SHARED live
@@ -266,7 +267,6 @@ export function useSessionMessageLiveSync(
     setLiveTurns(null);
     setLiveContextUsage(null);
     setLiveTodos(null);
-    queryClient.invalidateQueries(trpc.sessions.list.queryFilter());
     invalidateTranscriptQuery(queryClient, trpc, sessionId);
     invalidateActiveSubagentTranscriptQueries(queryClient, trpc, sessionId);
   }, [reconnectEpoch, sessionId, queryClient, trpc]);
@@ -296,9 +296,6 @@ export function useSessionMessageLiveSync(
           setThinkingPreview((prev) => finalizeAssistantPreview(prev, undefined));
           if (idleTimer.current) clearTimeout(idleTimer.current);
         }
-        // Keep the sessions.list snapshot (running dots, labels, ordering) in sync on BOTH
-        // edges so the left rail reflects the turn without waiting for a focus refetch.
-        queryClient.invalidateQueries(trpc.sessions.list.queryFilter());
         // Child lifecycle can change only in the runtime registry, with no transcript row.
         // Refetch its authority; parent running/idle must never stand in for child status.
         invalidateTranscriptQuery(queryClient, trpc, sessionId);
@@ -327,7 +324,6 @@ export function useSessionMessageLiveSync(
           ? null
           : contextUsageFromLivePayload(payload?.contextUsage);
         setLiveContextUsage(usage);
-        queryClient.invalidateQueries(trpc.sessions.list.queryFilter());
         return;
       }
       // Message edit + rewind (sessions.rewind, possibly from ANOTHER client): the transcript
@@ -339,7 +335,7 @@ export function useSessionMessageLiveSync(
         setThinkingPreview((prev) => finalizeAssistantPreview(prev, undefined));
         setPending([]);
         invalidateTranscriptQuery(queryClient, trpc, sessionId);
-        queryClient.invalidateQueries(trpc.sessions.list.queryFilter());
+        void invalidateSessionLists(queryClient, trpc);
         invalidateActiveSubagentTranscriptQueries(queryClient, trpc, sessionId);
         return;
       }

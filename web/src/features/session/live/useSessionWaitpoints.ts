@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MonitorInfo, WaitpointInfo } from '@cortex-agent/ui-contract';
 import { useTRPC } from '@/lib/trpc';
+import { invalidateSessionLists } from '@/features/projects/session-list-refresh';
 
 /** Slow on purpose: the turn edges do the real work (see shouldPoll). This interval only has to
  *  catch what happens BETWEEN turns — a `progress` signal landing, a delivery retry, the expiry
@@ -61,7 +62,7 @@ export function useSessionWaitpoints(
     trpc.monitors.stop.mutationOptions({
       onSuccess: () => {
         queryClient.invalidateQueries(trpc.monitors.list.queryFilter());
-        queryClient.invalidateQueries(trpc.sessions.list.queryFilter());
+        void invalidateSessionLists(queryClient, trpc);
       },
     }),
   );

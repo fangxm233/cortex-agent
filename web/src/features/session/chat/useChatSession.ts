@@ -22,6 +22,8 @@ import {
 import {
   currentTurnClock, resolveTurns, type PendingUserMessage, type TurnClock,
 } from '@/features/session/transcript/transcript-vm';
+import { invalidateSessionLists } from '@/features/projects/session-list-refresh';
+import { useSessionOpenTiming } from './useSessionOpenTiming';
 
 const EMPTY_TRANSCRIPT: SessionTranscript = { sessionId: '', turns: [] };
 
@@ -97,7 +99,7 @@ function useSessionRewind(sessionId: string): SessionRewind {
     onSettled: () => {
       if (!sessionId) return;
       queryClient.invalidateQueries(trpc.sessions.transcript.queryFilter({ sessionId }));
-      queryClient.invalidateQueries(trpc.sessions.list.queryFilter());
+      void invalidateSessionLists(queryClient, trpc);
       invalidateActiveSubagentTranscriptQueries(queryClient, trpc, sessionId);
     },
   }));
@@ -116,6 +118,7 @@ function useSessionRewind(sessionId: string): SessionRewind {
 export function useChatSession(sessionId: string, active: SessionInfo | null, options: ChatSessionOptions): ChatSession {
   const transcriptQuery = useTranscriptQuery(sessionId);
   const older = useOlderTranscript(sessionId, transcriptQuery.data);
+  useSessionOpenTiming(options.isDraft ? '' : sessionId, transcriptQuery.data, transcriptQuery.isError);
   // `deltas: true` — an open chat shows the reply token by token. The transcript is passed back in
   // only so a pending row self-heals if its delivered event is lost.
   const { getMessageSnapshot, pendingUser, ...live } = useSessionMessageLiveSync(sessionId, active?.running, active?.backgroundRunning, {
@@ -136,8 +139,9 @@ export function useChatSession(sessionId: string, active: SessionInfo | null, op
   const compact = useSessionCompact(sessionId, { running: live.running, hasBackendHistory: !!active?.backendSessionId });
   const cacheHeat = useCacheHeat(options.isDraft ? null : sessionId, live.running);
   const interactionActions = useInteractionActions(sessionId);
-  // The open session is being read: stamp it on open and again on live activity while viewed.
-  useMarkSessionRead(sessionId, `${live.liveTail.length}:${live.running}`);
+  // The open session is being read: stamp it on open and again at each turn edge while viewed —
+  // the end of a turn is what moves lastUsedAt past the last stamp.
+  useMarkSessionRead(sessionId, live.running);
   const waitpoints = useSessionWaitpoints(options.isDraft ? null : sessionId, active?.waitingOn ?? 0);
   const rewind = useSessionRewind(sessionId);
   const runTitle = useScheduledRunTitle(active, options.scheduledRuns);

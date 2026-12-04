@@ -13,9 +13,9 @@ import { groupSessions, pendingDecisionRows, recentMemoryFiles } from './overvie
 // the queries, so the page stays testable without a tRPC client and every query key lives here.
 //
 // The session lists are the rail's own queries (useProjectSessions selects the project out of the
-// shared sessions.list cache) and the same team-mode switch, so Needs you / In progress read the
-// same snapshot the rail's dots do and stay live through the rail's session.status subscription —
-// no second one is opened here.
+// shared session window, which always holds every session with a dot) and the same team-mode switch,
+// so Needs you / In progress read the same snapshot the rail's dots do and stay live through the
+// app-wide session sync — no second subscription is opened here.
 
 /** How many recent runs the page lists. */
 const RECENT_RUNS = 6;

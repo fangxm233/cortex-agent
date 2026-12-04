@@ -2,7 +2,8 @@ export interface NotificationRoute { path: string; projectId?: string }
 interface SessionTarget { sessionId: string; projectId: string | null }
 interface ApprovalTarget { id: string; projectId: string | null }
 export interface NotificationLookups {
-  sessions: () => Promise<SessionTarget[]>;
+  /** The session with this id, null when there is none. */
+  session: (sessionId: string) => Promise<SessionTarget | null>;
   approvals: () => Promise<ApprovalTarget[]>;
 }
 
@@ -26,9 +27,8 @@ async function sessionRoute(data: Record<string, unknown>, lookup: NotificationL
   const id = notificationTargetId(data.sessionId);
   if (!id) return { path: '/m/sessions' };
   const path = `/m/session/${encodeURIComponent(id)}`;
-  const sessions = await lookup.sessions().catch(() => null);
-  if (!sessions) return { path };
-  const session = sessions.find((entry) => entry.sessionId === id);
+  const session = await lookup.session(id).catch(() => undefined);
+  if (session === undefined) return { path };
   if (!session) return { path: '/m/sessions' };
   return { path, projectId: session.projectId ?? undefined };
 }

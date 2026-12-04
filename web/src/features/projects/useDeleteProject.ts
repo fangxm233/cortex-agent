@@ -4,6 +4,7 @@ import { confirmDialog } from '@/design/dialog-store';
 import { useToastOptional } from '@/design/Toast';
 import { fmt, useVocab } from '@/i18n';
 import { useTRPC } from '@/lib/trpc';
+import { invalidateSessionLists } from './session-list-refresh';
 
 /** Confirm, then delete a project with its sessions; resolves true once it is gone. */
 export function useDeleteProject(): (projectId: string, sessionCount: number) => Promise<boolean> {
@@ -27,7 +28,7 @@ export function useDeleteProject(): (projectId: string, sessionCount: number) =>
     }
     await Promise.all([
       queryClient.invalidateQueries(trpc.projects.list.queryFilter()),
-      queryClient.invalidateQueries(trpc.sessions.list.queryFilter()),
+      invalidateSessionLists(queryClient, trpc),
     ]);
     return true;
   }, [L, mutateAsync, queryClient, toast, trpc]);

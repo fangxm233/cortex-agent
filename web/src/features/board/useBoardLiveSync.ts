@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useTRPC } from '@/lib/trpc';
 import { useLiveEvents } from '@/features/live/LiveEventsProvider';
 import { BOARD_LIVE_EVENTS, type LiveEvent } from '@/features/live/live-events';
+import { invalidateSessionLists } from '@/features/projects/session-list-refresh';
 
 function payloadOf(ev: LiveEvent): Record<string, unknown> {
   return ev.payload && typeof ev.payload === 'object' ? (ev.payload as Record<string, unknown>) : {};
@@ -25,7 +26,7 @@ export function useBoardLiveSync(): void {
       return;
     }
     if (ev.type === 'session.board') {
-      void queryClient.invalidateQueries(trpc.sessions.list.queryFilter());
+      void invalidateSessionLists(queryClient, trpc);
       return;
     }
     void queryClient.invalidateQueries(trpc.boards.list.queryFilter());

@@ -24,9 +24,9 @@ function useSessionRoute(navigate: NavigateSession): Route {
     if (!current()) return false;
     if (!target.sessionId) return true; // System notices only restore/focus the window.
     const id = target.sessionId;
-    const sessions = validTarget(id) ? await client.sessions.list.query({ origin: 'direct' }) : [];
+    const session = validTarget(id) ? await client.sessions.get.query({ sessionId: id }).catch(() => null) : null;
     if (!current()) return false;
-    navigate(sessions.find((session) => session.sessionId === id) ?? null);
+    navigate(session?.origin === 'direct' ? session : null);
     return true;
   }, [client, navigate]);
 }

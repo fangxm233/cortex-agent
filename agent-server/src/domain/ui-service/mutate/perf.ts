@@ -6,8 +6,8 @@ const log = createLogger('ui-perf');
 /** From here an open is logged as a warning: long enough for the reader to notice the wait. */
 const SLOW_OPEN_MS = 1500;
 
-function ms(value: number | null): string {
-  return value === null ? '-' : `${Math.round(value)}ms`;
+function ms(value: number | undefined): string {
+  return value === undefined ? '-' : `${Math.round(value)}ms`;
 }
 
 /** One line per opened session, so a slow open can be found and taken apart afterwards. */

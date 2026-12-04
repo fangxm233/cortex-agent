@@ -4,7 +4,7 @@ import type { SessionCacheRequest, SessionInfo } from '@cortex-agent/ui-contract
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { fmt, useLang, useVocab } from '@/i18n';
 import { useCurrentProject } from '@/features/projects/CurrentProjectProvider';
-import { useAllSessions } from '@/features/projects/useProjectSessions';
+import { useAllSessions, useSessionLoaders } from '@/features/projects/useProjectSessions';
 import { useChatSession } from '@/features/session/chat/useChatSession';
 import { useComposerSend } from '@/features/session/chat/useComposerSend';
 import { useComposerPaths } from '@/features/session/composer/useComposerPaths';
@@ -47,6 +47,12 @@ function useRouteSession() {
     const list = [...(sessionsQuery.data ?? []), ...(scheduledSessionsQuery.data ?? [])];
     return list.find((s) => s.sessionId === routeParam) ?? null;
   }, [sessionsQuery.data, scheduledSessionsQuery.data, routeParam]);
+  // A deep link or notification may open a session outside the loaded window; it stays loaded
+  // while open.
+  const { ensureSession } = useSessionLoaders();
+  useEffect(() => {
+    if (!isDraft && routeParam) void ensureSession(routeParam);
+  }, [isDraft, routeParam, ensureSession]);
   const { currentProjectId, setCurrentProject } = useCurrentProject();
   const activeProjectId = isDraft ? null : active?.projectId ?? null;
   useEffect(() => {

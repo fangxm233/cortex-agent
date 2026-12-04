@@ -98,6 +98,6 @@ test('sessions.list filters by board', async () => {
 });
 
 test('perf.sessionOpen acknowledges every report', async () => {
-  const report = { sessionId: 'abcdef123456', totalMs: 3400, transcriptMs: 2900, cached: false, rows: 120, longTaskMs: null };
+  const report = { sessionId: 'abcdef123456', totalMs: 3400, transcriptMs: 2900, cached: false, rows: 120 };
   assert.deepEqual(await handlePerfSessionOpen(deps(), report, { client: 'desktop' }), { ok: true, data: { ok: true } });
 });

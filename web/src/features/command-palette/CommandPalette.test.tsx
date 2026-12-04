@@ -11,16 +11,19 @@ vi.mock('@/features/projects/CurrentProjectProvider', () => ({ useCurrentProject
 vi.mock('@/features/session/state/SelectedSessionProvider', () => ({ useSelectedSession: () => ({ setSelectedSession: h.session }) }));
 vi.mock('@/features/settings/useSettings', () => ({ useSettings: () => ({ open: h.settings }) }));
 vi.mock('@/lib/trpc', () => ({ useTRPC: () => ({
-  sessions: { list: { queryOptions: () => ({ queryKey: ['sessions'] }) } },
+  sessions: { search: { queryOptions: () => ({ queryKey: ['search'] }) } },
   boards: { list: { queryOptions: () => ({ queryKey: ['boards'] }) } },
 }) }));
+vi.mock('@/features/projects/useProjectSessions', () => ({
+  useSessionWindow: () => ({ data: { direct: [{ sessionId: 's1', projectId: 'orchard', label: 'Session' }], scheduled: [] } }),
+}));
 const BOARDS = [
   { id: 'b-recent', projectId: 'orchard', slug: 'recent', title: 'Recent board', createdAt: '2026-07-01T00:00:00Z', updatedAt: '2026-07-09T00:00:00Z' },
   { id: 'b-older', projectId: 'orchard', slug: 'older', title: 'Older board', createdAt: '2026-07-01T00:00:00Z', updatedAt: '2026-07-02T00:00:00Z' },
 ];
 vi.mock('@tanstack/react-query', () => ({
-  useQuery: (o: { queryKey: string[] }) => ({ data: o.queryKey[0] === 'boards' ? BOARDS
-    : o.queryKey[0] === 'agent-browser' ? [] : [{ sessionId: 's1', projectId: 'orchard', label: 'Session' }] }),
+  keepPreviousData: undefined,
+  useQuery: (o: { queryKey: string[] }) => ({ data: o.queryKey[0] === 'boards' ? BOARDS : [] }),
 }));
 vi.mock('cmdk', () => {
   const wrapper = ({ children }: { children: ReactNode }) => <div>{children}</div>;

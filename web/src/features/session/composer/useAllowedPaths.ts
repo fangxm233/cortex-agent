@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { AllowedPath } from '@cortex-agent/ui-contract';
 import { useTRPC } from '@/lib/trpc';
 import { addAllowedPath, removeAllowedPath, setAllowedPathWrite } from './allowed-paths';
+import { invalidateSessionLists } from '@/features/projects/session-list-refresh';
 
 /** A clean conversation's authorized paths, as the composer edits them. */
 export interface AllowedPathsControl {
@@ -37,7 +38,7 @@ function useSessionPathsWriter(sessionId: string) {
     mutation.mutate({ sessionId, allowedPaths: paths }, {
       // The row brings the stored list back; until then the edit shows as made.
       onSuccess: async () => {
-        await queryClient.invalidateQueries(trpc.sessions.list.queryFilter());
+        await invalidateSessionLists(queryClient, trpc);
         if (seq.current === mine) setLocal(null);
       },
       onError: () => { if (seq.current === mine) setLocal(null); },

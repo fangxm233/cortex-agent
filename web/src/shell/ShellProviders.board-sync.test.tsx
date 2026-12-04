@@ -19,7 +19,10 @@ vi.mock('@/lib/trpc', () => {
   const client = { subscribe: { subscribe: (_: unknown, handlers: SubHandlers) => { h.subs.push(handlers); return { unsubscribe: () => {} }; } } };
   const trpc = {
     config: { get: { queryFilter: h.filter('config') } },
-    sessions: { list: { queryFilter: h.filter('sessions.list') } },
+    sessions: {
+      list: { queryFilter: h.filter('sessions.list') }, window: { queryFilter: h.filter('sessions.window') },
+      get: { queryFilter: h.filter('sessions.get') },
+    },
     boards: {
       list: { queryFilter: h.filter('boards.list') }, get: { queryFilter: h.filter('boards.get') },
       decisions: { queryFilter: h.filter('boards.decisions') }, style: { queryFilter: h.filter('boards.style') },
@@ -58,10 +61,10 @@ afterEach(() => {
 const invalidated = () => h.invalidate.mock.calls.map((c) => (c[0] as { queryKey: string[] }).queryKey[0]);
 
 describe('board sync in the shared shell providers', () => {
-  it('refetches the session list when a session is bound to a board', () => {
+  it('refetches the session lists when a session is bound to a board', () => {
     act(() => { mounted = create(<ShellProviders><span /></ShellProviders>); });
     act(() => h.subs[0]!.onData({ type: 'session.board', payload: { sessionId: 's1', channel: 'web' } }));
-    expect(invalidated()).toEqual(['sessions.list']);
+    expect(invalidated()).toEqual(['sessions.window', 'sessions.list', 'sessions.get']);
   });
 
   it('refetches the board queries on a board update', () => {

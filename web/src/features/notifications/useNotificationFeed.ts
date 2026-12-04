@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import type { SessionInfo } from '@cortex-agent/ui-contract';
 import { useVocabOptional, type Vocab } from '@/i18n';
-import { useTRPC } from '@/lib/trpc';
 import { isMobileShell } from '@/lib/desktop-config';
 import { shortSessionId } from '@/features/session/metadata/short-session-id';
+import { useAllSessions } from '@/features/projects/useProjectSessions';
 import { buildNotification, buildSystemNotice, type NotificationItem } from './notification-vm';
 import { useDmNotifications, type DmAssistantMessage } from './useDmNotifications';
 import { useSystemNotices, type SystemNoticeMessage } from './useSystemNotices';
@@ -53,9 +52,10 @@ function toDirectMap(sessions: readonly DirectSession[] | undefined): Map<string
   return map;
 }
 
+/** The loaded direct sessions. A session that just ended a turn is among them: it is the most
+ *  recent of its project, and was live a moment ago. */
 function useDirectLookup(): DirectLookup {
-  const trpc = useTRPC();
-  const query = useQuery(trpc.sessions.list.queryOptions({ origin: 'direct' }));
+  const query = useAllSessions('direct');
   const map = useMemo(() => toDirectMap(query.data), [query.data]);
   const refresh = useCallback(async () => {
     const result = await query.refetch();

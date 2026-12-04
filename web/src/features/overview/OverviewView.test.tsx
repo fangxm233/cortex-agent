@@ -105,7 +105,6 @@ vi.mock('@/lib/trpc', () => ({
     executions: { list: staticQuery('executions.list', executions) },
     issues: { list: staticQuery('issues.list', []) },
     sessions: {
-      list: staticQuery('sessions.list', (input: Record<string, unknown>) => sessions[input.origin as string] ?? []),
       pendingInteraction: staticQuery('sessions.pendingInteraction', {
         askUser: { questions: [{ question: 'Warmup 500 or 1000 steps?' }] },
       }),
@@ -116,6 +115,12 @@ vi.mock('@/lib/trpc', () => ({
     },
     memory: { tree: staticQuery('memory.tree', { projectId: 'nimbus', files: [], dirs: [] }) },
     config: { get: staticQuery('config.get', { settings: [{ key: 'teamEnabled', value: true }] }) },
+  }),
+}));
+
+vi.mock('@/features/projects/useProjectSessions', () => ({
+  useProjectSessions: (projectId: string | null, origin: string) => ({
+    data: (sessions[origin] ?? []).filter((s) => s.projectId === projectId),
   }),
 }));
 

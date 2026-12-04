@@ -18,21 +18,11 @@ const harness = vi.hoisted(() => ({
   queryInputs: [] as unknown[],
 }));
 
-vi.mock('@tanstack/react-query', () => ({
-  useQuery: () => ({ data: harness.sessions, refetch: harness.refetch }),
-}));
-
-vi.mock('@/lib/trpc', () => ({
-  useTRPC: () => ({
-    sessions: {
-      list: {
-        queryOptions: (input: unknown) => {
-          harness.queryInputs.push(input);
-          return { queryKey: ['sessions.list', input] };
-        },
-      },
-    },
-  }),
+vi.mock('@/features/projects/useProjectSessions', () => ({
+  useAllSessions: (origin: unknown) => {
+    harness.queryInputs.push(origin);
+    return { data: harness.sessions, refetch: harness.refetch };
+  },
 }));
 
 vi.mock('./useDmNotifications', () => ({
@@ -127,7 +117,7 @@ describe('useNotificationFeed', () => {
       sessionId: 'open-1', label: 'Open', projectId: 'atlas',
     });
     mountFeed({ isSessionOpen: (sessionId) => sessionId === 'open-1' });
-    expect(harness.queryInputs).toContainEqual({ origin: 'direct' });
+    expect(harness.queryInputs).toContain('direct');
 
     act(() => {
       emitAssistant('direct-1', 'first');

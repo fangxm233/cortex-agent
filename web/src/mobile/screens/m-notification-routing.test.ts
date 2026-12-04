@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { notificationTargetId, resolveNotificationRoute, sessionPathId } from './m-notification-routing';
 
 const lookups = () => ({
-  sessions: vi.fn(async () => [{ sessionId: 'session/with?#', projectId: 'actual-project' }]),
+  session: vi.fn(async (id: string) => (id === 'session/with?#' ? { sessionId: id, projectId: 'actual-project' } : null)),
   approvals: vi.fn(async () => [{ id: 'approval/with?#', projectId: 'other-project' }]),
 });
 
@@ -31,12 +31,13 @@ describe('mobile notification target validation', () => {
     expect(await resolveNotificationRoute({ kind: 'javascript:alert(1)' }, lookup)).toEqual({ path: '/m/sessions' });
     expect(await resolveNotificationRoute({ kind: 'approvals', approvalId: 'deleted' }, lookup)).toEqual({ path: '/m/approvals' });
     expect(await resolveNotificationRoute({ kind: 'session', sessionId: '\ud800' }, lookup)).toEqual({ path: '/m/sessions' });
-    expect(lookup.sessions).not.toHaveBeenCalled();
+    expect(await resolveNotificationRoute({ kind: 'session', sessionId: 'deleted' }, lookup)).toEqual({ path: '/m/sessions' });
+    expect(lookup.session).toHaveBeenCalledTimes(1);
   });
 
   it('opens valid targets without a project when lookups are offline', async () => {
     const lookup = lookups();
-    lookup.sessions.mockRejectedValue(new Error('offline'));
+    lookup.session.mockRejectedValue(new Error('offline'));
     lookup.approvals.mockRejectedValue(new Error('offline'));
     expect(await resolveNotificationRoute({ sessionId: 'session/with?#' }, lookup))
       .toEqual({ path: '/m/session/session%2Fwith%3F%23' });

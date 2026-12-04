@@ -218,8 +218,14 @@ const SECTION_LABEL: Record<MSessionSectionKey, 'mSectionNeedsYou' | 'mSectionAc
 };
 
 /** Stars stay on top as their own fold; the rest is sectioned by status (需要你 · 进行中 · 最近). */
-function SessionListBody({ rows, stars, empty, onOpen }: {
+const MORE_STYLE: CSSProperties = {
+  display: 'block', width: '100%', padding: '14px 14px', border: 0, background: 'transparent',
+  color: MC.muted, fontSize: 14, textAlign: 'left', cursor: 'pointer',
+};
+
+function SessionListBody({ rows, more, stars, empty, onOpen }: {
   rows: MSessionRow[];
+  more?: MSessionListMore;
   stars?: MSessionListStars;
   empty: string;
   onOpen: (id: string) => void;
@@ -238,6 +244,11 @@ function SessionListBody({ rows, stars, empty, onOpen }: {
           {section.rows.map((row) => <Row key={row.id} row={row} onOpen={onOpen} />)}
         </section>
       ))}
+      {more && (
+        <button type="button" data-session-more="" onClick={more.onShow} style={MORE_STYLE}>
+          {L.wbShowAllSessions.replace('{n}', String(more.total))}
+        </button>
+      )}
       {/* Room for the FAB, so the last row can scroll clear of it. */}
       <div style={{ height: 72, flex: 'none' }} />
     </MScrollBody>
@@ -245,6 +256,8 @@ function SessionListBody({ rows, stars, empty, onOpen }: {
 }
 
 type MSessionListStars = { projectId: string; rows: MSessionRow[]; expanded: boolean; onToggle: () => void };
+/** Only the project's first sessions are loaded: `total` is how many it has, `onShow` loads them. */
+export type MSessionListMore = { total: number; onShow: () => void };
 type MSessionListScheduled = { unread: number; onOpen: () => void };
 
 /** The Projects panel entry: the brand mark opens it and carries the pending-approval count. */
@@ -261,8 +274,9 @@ export interface MSessionListProject {
   onSwitch: () => void;
 }
 
-export function MSessionListView({ rows, stars, presence, project, projects, newLabel, scheduled, onOpen, onNew }: {
+export function MSessionListView({ rows, more, stars, presence, project, projects, newLabel, scheduled, onOpen, onNew }: {
   rows: MSessionRow[];
+  more?: MSessionListMore;
   stars?: MSessionListStars;
   /** Live link state → the brand tile's presence dot. */
   presence: ConnectionStatus;
@@ -285,7 +299,7 @@ export function MSessionListView({ rows, stars, presence, project, projects, new
   return (
     <MScreen label="1a sessions" floatingHeader overlay={fab}
       header={<SessionListHeader title={L.sessions} presence={presence} project={project} projects={projects} scheduled={scheduled} />}>
-      <SessionListBody rows={rows} stars={stars} empty={L.slEmpty} onOpen={onOpen} />
+      <SessionListBody rows={rows} more={more} stars={stars} empty={L.slEmpty} onOpen={onOpen} />
     </MScreen>
   );
 }

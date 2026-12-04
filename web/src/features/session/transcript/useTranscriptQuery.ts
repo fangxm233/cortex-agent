@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { SessionTranscript } from '@cortex-agent/ui-contract';
 import { useTRPC, useTRPCClient } from '@/lib/trpc';
 import { deltaBase, mergeTranscriptDelta, prependTranscriptPage } from './transcript-delta';
+import { recordTranscriptFetch } from './transcript-fetch-log';
 
 // Every surface that shows a transcript goes through here, so the cursor is kept in exactly one
 // place: the cached response itself. Live events keep invalidating the query as before — the
@@ -29,20 +30,29 @@ export function useTranscriptQuery(sessionId: string) {
     ...options,
     enabled: !!sessionId,
     queryFn: async (): Promise<SessionTranscript> => {
-      const input = { sessionId, compactSubagents: true, tailRows: TRANSCRIPT_TAIL_ROWS } as const;
-      // Read the cached value ONCE and merge against that same object: a concurrent write cannot
-      // then leave us folding a delta onto a transcript it was not computed from. The one write
-      // allowed meanwhile is an older page put in front of it, which keeps the cursor.
-      const previous = queryClient.getQueryData<SessionTranscript>(options.queryKey);
-      if (previous?.cursor) {
-        const response = await client.sessions.transcript.query({ ...input, since: previous.cursor });
-        const latest = queryClient.getQueryData<SessionTranscript>(options.queryKey);
-        const merged = mergeTranscriptDelta(deltaBase(previous, latest), response);
-        if (merged) return merged;
+      const start = performance.now();
+      try {
+        return await readTranscript();
+      } finally {
+        recordTranscriptFetch(sessionId, start, performance.now());
       }
-      return await client.sessions.transcript.query(input);
     },
   });
+
+  async function readTranscript(): Promise<SessionTranscript> {
+    const input = { sessionId, compactSubagents: true, tailRows: TRANSCRIPT_TAIL_ROWS } as const;
+    // Read the cached value ONCE and merge against that same object: a concurrent write cannot
+    // then leave us folding a delta onto a transcript it was not computed from. The one write
+    // allowed meanwhile is an older page put in front of it, which keeps the cursor.
+    const previous = queryClient.getQueryData<SessionTranscript>(options.queryKey);
+    if (previous?.cursor) {
+      const response = await client.sessions.transcript.query({ ...input, since: previous.cursor });
+      const latest = queryClient.getQueryData<SessionTranscript>(options.queryKey);
+      const merged = mergeTranscriptDelta(deltaBase(previous, latest), response);
+      if (merged) return merged;
+    }
+    return await client.sessions.transcript.query(input);
+  }
 }
 
 export interface OlderTranscript {

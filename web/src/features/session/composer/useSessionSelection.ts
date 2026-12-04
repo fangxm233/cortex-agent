@@ -15,6 +15,7 @@ import {
   resolveTransitionAgent, resolveTransitionSelection,
   type DraftSelection, type PendingCreatedSession, type SelectionChange,
 } from '@/features/session/state/selected-session';
+import { invalidateSessionLists } from '@/features/projects/session-list-refresh';
 
 export interface SessionSelectionInput {
   sessionId: string;
@@ -53,7 +54,7 @@ function useSelectionMutations() {
   };
   const refreshConfig = () => { void client.invalidateQueries(trpc.config.get.queryFilter()); };
   const refreshSessions = () => {
-    void client.invalidateQueries(trpc.sessions.list.queryFilter());
+    void invalidateSessionLists(client, trpc);
     // Another model, login or agent may no longer read the session's prompt cache.
     void client.invalidateQueries(trpc.sessions.cacheHeat.queryFilter());
     refreshConfig();

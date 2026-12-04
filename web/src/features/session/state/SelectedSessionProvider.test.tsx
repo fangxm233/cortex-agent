@@ -24,7 +24,9 @@ vi.mock('@/features/projects/useProjectSessions', () => ({
     isSuccess: origin === 'direct' ? lists.directLoaded : lists.scheduledLoaded,
   }),
   useAllSessions: (origin: string) => ({ data: origin === 'direct' ? lists.sessions : [] }),
+  useSessionLoaders: () => LOADERS,
 }));
+const LOADERS = vi.hoisted(() => ({ ensureSession: () => null, ensureProject: async () => {} }));
 vi.mock('@/features/session/composer/composer-draft', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/features/session/composer/composer-draft')>()),
   prefillProjectDraft: vi.fn(),

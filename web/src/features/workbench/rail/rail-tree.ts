@@ -1,5 +1,5 @@
 import type {
-  ProjectConduitInfo, ScheduleInfo, SessionInfo,
+  ProjectConduitInfo, ScheduleInfo, SessionInfo, SessionWindowCounts,
 } from '@cortex-agent/ui-contract';
 import { shortSessionId } from '@/features/session/metadata/short-session-id';
 import { buildScheduleRows, unreadScheduleCount, type ScheduleRow } from '@/features/session/list/schedule-rail';
@@ -95,6 +95,9 @@ export interface RailTreeInput {
   teamEnabled?: boolean;
   /** Lead sessions whose worker list is open — keyed by session id. */
   expandedLeads?: ReadonlySet<string>;
+  /** Server counts for the projects whose sessions are only partly loaded (the rest load on "show
+   *  all"); a project missing here is loaded whole. */
+  partialCounts?: Readonly<Record<string, SessionWindowCounts>>;
   /** Free-text session filter; empty string means no filter. */
   filter: string;
   sort: RailSortMode;
@@ -159,6 +162,25 @@ export function projectOfSession(
     directSessions.find((s) => s.sessionId === sessionId) ??
     scheduledSessions.find((s) => s.sessionId === sessionId);
   return hit?.projectId ?? null;
+}
+
+/**
+ * A folder's full size: its top-level rows (what the cap counts) and its sessions. For a project the
+ * client holds only part of, these are the server's counts — unless a filter is on, which counts
+ * only the loaded hits.
+ */
+function folderSize(
+  partial: SessionWindowCounts | undefined,
+  filtering: boolean,
+  nested: boolean,
+  loadedRows: number,
+  loadedSessions: number,
+): { rows: number; sessions: number } {
+  if (!partial || filtering) return { rows: loadedRows, sessions: loadedSessions };
+  return {
+    rows: Math.max(loadedRows, nested ? partial.ownTop : partial.own),
+    sessions: Math.max(loadedSessions, partial.own),
+  };
 }
 
 export function buildRailTree(input: RailTreeInput): RailTree {
@@ -248,6 +270,7 @@ export function buildRailTree(input: RailTreeInput): RailTree {
     const rows = orderSessions(matching);
     const uncapped = showAll.has(project.id);
     const visible = filtering || uncapped ? rows : rows.slice(0, FOLDER_SESSION_CAP);
+    const size = folderSize(input.partialCounts?.[project.id], filtering, !!nesting, rows.length, own.length);
 
     const activityMs = lastActivity[project.id];
     const hasSignal = attention > 0;
@@ -266,11 +289,11 @@ export function buildRailTree(input: RailTreeInput): RailTree {
       starredSessions: orderSessions(matchingStars).map(toSessionRow),
       starsExpanded: filtering || !input.starsCollapsed?.has(project.id),
       sessions: visible.map(toTopRow),
-      hiddenSessions: Math.max(0, rows.length - visible.length),
+      hiddenSessions: Math.max(0, size.rows - visible.length),
       // A filter uncaps the folder on its own, so it offers no "show fewer" — closing the search is
       // the way back from that one.
-      showingAll: uncapped && !filtering && rows.length > FOLDER_SESSION_CAP,
-      totalSessions: own.length,
+      showingAll: uncapped && !filtering && size.rows > FOLDER_SESSION_CAP,
+      totalSessions: size.sessions,
       schedules: scheduleRows,
       schedulesExpanded: schedulesExpanded.has(project.id),
       scheduleUnread: unreadScheduleCount(scheduleRows),

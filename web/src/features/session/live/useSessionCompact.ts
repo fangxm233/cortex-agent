@@ -5,6 +5,7 @@ import type {
   ContextCompactAction,
   ContextCompactDisabledReason,
 } from '@/features/session/composer/ContextUsageControl';
+import { invalidateSessionLists } from '@/features/projects/session-list-refresh';
 
 interface SessionCompactOptions {
   running: boolean;
@@ -28,7 +29,7 @@ export function useSessionCompact(
     onSuccess: (data) => {
       setStatus(data.status);
       setError(null);
-      queryClient.invalidateQueries(trpc.sessions.list.queryFilter());
+      void invalidateSessionLists(queryClient, trpc);
     },
     onError: (failure) => {
       setStatus(null);

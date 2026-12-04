@@ -47,6 +47,11 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
           },
         };
       }
+      // The session window: the shell's session lists select out of it.
+      if (options.queryKey?.[0] === 'sessions.window') {
+        const cache = { direct: harness.sessions, scheduled: [], counts: {}, fullProjects: [], include: [], complete: true };
+        return { data: options.select ? options.select(cache) : cache, isPending: false, isError: harness.listError, refetch: harness.retryList };
+      }
       // Direct list carries the harness sessions; the 27a scheduled list and schedule records are
       // empty here (no scheduled runs in these scenarios).
       if (options.__kind === 'sessions.list') {
@@ -86,14 +91,19 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
       }
       return { mutate: vi.fn(), isPending: false };
     },
-    useQueryClient: () => ({ invalidateQueries: harness.invalidateQueries }),
+    useQueryClient: () => ({
+      invalidateQueries: harness.invalidateQueries,
+      getQueryData: (key: unknown[]) => (key[0] === 'sessions.window'
+        ? { direct: harness.sessions, scheduled: [], counts: {}, fullProjects: [], include: [], complete: true } : undefined),
+      setQueryData: vi.fn(), setQueriesData: vi.fn(), getQueriesData: () => [], ensureQueryData: async () => undefined,
+    }),
   };
 });
 
 vi.mock('@/lib/trpc', () => ({
   // The transcript hook holds a raw client so it can ask for a delta; the mocked useQuery above
   // never runs its queryFn, so this only has to exist.
-  useTRPCClient: () => ({ sessions: { transcript: { query: vi.fn() } } }),
+  useTRPCClient: () => ({ sessions: { transcript: { query: vi.fn() }, get: { query: vi.fn(async () => null) } } }),
   useTRPC: () => {
     const query = (kind: string) => ({
       queryOptions: (input: unknown) => ({ __kind: kind, input }),
@@ -117,6 +127,9 @@ vi.mock('@/lib/trpc', () => ({
       },
       sessions: {
         list: query('sessions.list'),
+        window: { queryKey: () => ['sessions.window'], queryFilter: () => ({ __kind: 'sessions.window' }) },
+        get: query('sessions.get'),
+        search: query('sessions.search'),
         transcript: query('sessions.transcript'),
         pendingInteraction: query('sessions.pendingInteraction'),
         send: mutation('sessions.send'),
@@ -226,7 +239,7 @@ vi.mock('@/features/session/transcript/MessageStream', async () => {
 import { CenterChat } from './CenterChat';
 
 const SESSION = {
-  sessionId: 's1', label: null, running: false, backgroundRunning: false,
+  sessionId: 's1', projectId: 'atlas', label: null, running: false, backgroundRunning: false,
   contextUsage: null, contextCompactionSupported: false, backendSessionId: null,
   selection: DEFAULT_SELECTION, numTurns: null, costUsd: null,
 };

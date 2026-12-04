@@ -18,7 +18,6 @@ import { useCurrentProject } from '@/features/projects/CurrentProjectProvider';
 import { useTeamEnabled } from '@/features/team/useTeamEnabled';
 import { useSelectedSession } from '@/features/session/state/SelectedSessionProvider';
 import { useLang, useVocab } from '@/i18n';
-import { useSessionsLiveSync } from '@/features/session/live/useSessionsLiveSync';
 import { useMarkManyRead } from '@/features/session/live/useMarkSessionRead';
 import type { ConnectionDot } from '@/features/connection/connection-status';
 import { RailRateLimitStatus, useRateLimitStatus } from '@/features/rate-limit';
@@ -27,7 +26,7 @@ import { IconButton, PlusGlyph } from '@/design';
 import { MENU_FOCUS } from '@/design/MenuChrome';
 import { usesCommandKey } from '@/lib/desktop-platform';
 import { glassPanelStyle } from '@/design/GlassPanel';
-import { useAllSessions } from '@/features/projects/useProjectSessions';
+import { useRailSessions } from './useRailSessions';
 import { useNewProjectModal } from '@/features/projects/useNewProjectModal';
 import { setRailCollapsed, useRailCollapsed } from './rail-collapsed';
 import { RailResizeHandle } from './RailResizeHandle';
@@ -121,25 +120,16 @@ export function LeftRail(): JSX.Element {
   const projectsQuery = useQuery(trpc.projects.list.queryOptions({}));
   // Every query below is UNSCOPED: the tree shows all projects at once, so scoping any of them to a
   // single project would be the exact restriction this rail exists to remove.
-  const directSessionsQuery = useAllSessions('direct');
-  const scheduledSessionsQuery = useAllSessions('scheduled');
   const schedulesQuery = useQuery(trpc.schedules.list.queryOptions({}));
   const scheduleModal = useScheduleModal();
   const teamEnabled = useTeamEnabled();
-  // Keep every row's running dot live: one unscoped session.status subscription → refetch the list.
-  useSessionsLiveSync();
 
   const { currentProjectId, setCurrentProject, setProjectOrder } = useCurrentProject();
   const { selectedSessionId, setSelectedSession } = useSelectedSession();
 
   const projects = useMemo(() => projectsQuery.data ?? [], [projectsQuery.data]);
-  const directSessions = useMemo(() => directSessionsQuery.data ?? [], [directSessionsQuery.data]);
-  const scheduledSessions = useMemo(
-    () => scheduledSessionsQuery.data ?? [],
-    [scheduledSessionsQuery.data],
-  );
-
   const rail = useRailTreeState();
+  const { directSessions, scheduledSessions, partialCounts, loadProject } = useRailSessions(rail.view.filter);
   const { openProject, revealStars, retireDrag } = rail;
   const [runModalId, setRunModalId] = useState<string | null>(null);
   const markMany = useMarkManyRead();
@@ -167,13 +157,14 @@ export function LeftRail(): JSX.Element {
         selectedSessionId,
         fallbackProjectId: currentProjectId,
         teamEnabled,
+        partialCounts,
         ...rail.view,
         now,
         lang,
       }),
     [
       projects, directSessions, scheduledSessions, schedulesQuery.data,
-      selectedSessionId, currentProjectId, teamEnabled, rail.view, now, lang,
+      selectedSessionId, currentProjectId, teamEnabled, partialCounts, rail.view, now, lang,
     ],
   );
 
@@ -448,7 +439,7 @@ export function LeftRail(): JSX.Element {
             onToggleSchedules={rail.toggleSchedules}
             onToggleStars={rail.toggleStars}
             onToggleWorkers={onToggleWorkers}
-            onShowAll={rail.showAllIn}
+            onShowAll={(projectId) => { rail.showAllIn(projectId); loadProject(projectId); }}
             onShowFewer={rail.showFewer}
             onOpenSession={onOpenSession}
             onNewSessionIn={newSessionIn}

@@ -32,6 +32,8 @@ vi.mock('@/lib/trpc', () => {
       monitors: { list: { queryFilter } },
       sessions: {
         list: { queryFilter },
+        window: { queryFilter },
+        get: { queryFilter },
         transcript: { queryFilter },
         subagentTranscript: { queryFilter },
         pendingInteraction: { queryFilter },

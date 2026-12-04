@@ -4,16 +4,16 @@ import { useQuery } from '@tanstack/react-query';
 import { useTRPC } from '@/lib/trpc';
 import { useLang, useVocab, type Vocab } from '@/i18n';
 import { unreadScheduleCount, type ScheduleRow } from '@/features/session/list/schedule-rail';
-import { useSessionsLiveSync } from '@/features/session/live/useSessionsLiveSync';
 import { useTeamEnabled } from '@/features/team/useTeamEnabled';
 import { useCurrentProject } from '@/features/projects/CurrentProjectProvider';
 import { useConnectionStatus } from '@/features/connection/ConnectionStatusProvider';
 import { MScreen, MC } from '@/mobile/ui/kit';
-import { MSessionListView } from './MSessionListView';
+import { MSessionListView, type MSessionListMore } from './MSessionListView';
 import { MScheduleSheet } from './MScheduleSheet';
 import { buildProjectSessionList, type MSessionRow } from './m-session-list-vm';
 import { useStarredGroups } from '@/features/session/list/useStarredGroups';
-import { useProjectSessions } from '@/features/projects/useProjectSessions';
+import { useProjectSessions, useSessionLoaders, useSessionWindow } from '@/features/projects/useProjectSessions';
+import { partialProjectCounts } from '@/features/projects/session-window-cache';
 import { MProjectSwitchSheet } from './MProjectSwitchSheet';
 import { MNewProjectSheet, useNewProjectSheet } from './useMNewProjectSheet';
 import { MHomeDrawer } from './MHomeDrawer';
@@ -24,7 +24,6 @@ import { setProjectsPanel } from '@/mobile/mobile-navigation';
 function useSessionListData(currentProjectId: string | null, lang: 'en' | 'zh', L: Vocab) {
   const trpc = useTRPC();
   const team = useTeamEnabled();
-  useSessionsLiveSync();
   const sessionsQuery = useProjectSessions(currentProjectId, 'direct');
   const scheduledQuery = useProjectSessions(currentProjectId, 'scheduled');
   const schedulesQuery = useQuery(
@@ -35,7 +34,17 @@ function useSessionListData(currentProjectId: string | null, lang: 'en' | 'zh', 
       scheduledQuery.data ?? [], schedulesQuery.data ?? [], Date.now(), lang, L, team),
     [currentProjectId, sessionsQuery.data, scheduledQuery.data, schedulesQuery.data, lang, L, team],
   );
-  return { loading: sessionsQuery.isLoading, ...list };
+  const more = useMoreSessions(currentProjectId, list.rows.length, team);
+  return { loading: sessionsQuery.isLoading, more, ...list };
+}
+
+/** The project's older sessions, when only its first rows are loaded: "show all" loads the rest. */
+function useMoreSessions(projectId: string | null, shownRows: number, team: boolean): MSessionListMore | undefined {
+  const window = useSessionWindow().data;
+  const { ensureProject } = useSessionLoaders();
+  const partial = projectId ? partialProjectCounts(window, projectId) : null;
+  if (!projectId || !partial || (team ? partial.ownTop : partial.own) <= shownRows) return undefined;
+  return { total: partial.own, onShow: () => { void ensureProject(projectId); } };
 }
 
 function useStarsProp(currentProjectId: string | null, starredRows: MSessionRow[]) {
@@ -125,7 +134,7 @@ export function MSessionListScreen() {
   const presence = useConnectionStatus();
   const [sheet, setSheet] = useState<SessionSheet>(null);
   const switcher = useProjectSwitcher(setSheet);
-  const { loading, rows, starredRows, scheduleRows } = useSessionListData(switcher.currentProjectId, lang, L);
+  const { loading, rows, starredRows, scheduleRows, more } = useSessionListData(switcher.currentProjectId, lang, L);
   const stars = useStarsProp(switcher.currentProjectId, starredRows);
   const panel = useProjectsPanel();
   const needsYou = usePendingApprovals();
@@ -143,7 +152,7 @@ export function MSessionListScreen() {
   const project = { name: switcher.currentProjectId, switchLabel: L.projSwitch, onSwitch: () => setSheet('projects') };
   return (
     <ProjectsDrawer panel={panel}>
-      <MSessionListView rows={rows} stars={stars} presence={presence} project={project}
+      <MSessionListView rows={rows} more={more} stars={stars} presence={presence} project={project}
         projects={{ needsYou, onOpen: () => panel.setOpen(true) }} newLabel={L.wbNewSession} scheduled={scheduled}
         onOpen={(id) => navigate(`/m/session/${id}`)} onNew={() => navigate('/m/session/new')} />
       <SessionListSheets sheet={sheet} setSheet={setSheet} scheduleRows={scheduleRows} switcher={switcher} />
