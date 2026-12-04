@@ -132,7 +132,13 @@ export class JsonRepository<T> {
    */
   async write(next: T): Promise<void> {
     await this.ensureSwept();
-    await atomicWrite(this.opts.filePath, this.serialize(next));
+    try {
+      await atomicWrite(this.opts.filePath, this.serialize(next));
+    } catch (error) {
+      // A caller may have edited the cached value in place; the next read must come from disk.
+      this.cache = null;
+      throw error;
+    }
     this.cache = next;
   }
 

@@ -37,6 +37,27 @@ test('mutate - 10 concurrent increments produce count === 10 (no lost updates)',
   assert.equal(final.count, 10);
 });
 
+test('mutate - a failed write leaves no in-place edit behind in the cache', async () => {
+  const filePath = path.join(tmpDir, 'failed-write.json');
+  const repo = new JsonRepository<{ state: string }>({
+    filePath,
+    defaultValue: () => ({ state: 'armed' }),
+  });
+  await repo.write({ state: 'armed' });
+
+  // A directory at the target makes the rename fail after the callback has edited `cur`.
+  await fs.rm(filePath);
+  await fs.mkdir(filePath);
+  await assert.rejects(repo.mutate((cur) => {
+    cur.state = 'expired';
+    return { next: cur, result: undefined };
+  }));
+  await fs.rmdir(filePath);
+  await fs.writeFile(filePath, JSON.stringify({ state: 'armed' }));
+
+  assert.equal((await repo.read()).state, 'armed');
+});
+
 // ── Group 2: atomic write / mid-write crash simulation ─────────
 
 test('atomicWrite - no .tmp. files remain after successful write', async () => {

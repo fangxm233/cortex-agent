@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import { writeFileSync, renameSync, mkdirSync, chmodSync } from 'node:fs';
 import path from 'node:path';
 import * as os from 'node:os';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { withFileLock } from './file-lock.js';
 import { inTestProcess } from './test-process.js';
 
@@ -81,6 +82,28 @@ export async function mutateFileAtomically(
   }, { signal: options.signal });
 }
 
+/** Windows refuses a rename onto a file another handle holds open (an antivirus or indexer scan)
+ *  with EPERM/EBUSY/EACCES. The hold lasts milliseconds, so a few short retries ride it out. */
+const RENAME_RETRY_DELAYS_MS = [50, 100, 150, 200];
+const TRANSIENT_RENAME_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
+
+export async function renameRetryingOnWindows(
+  from: string,
+  to: string,
+  rename: (from: string, to: string) => void = renameSync,
+  platform: NodeJS.Platform = process.platform,
+): Promise<void> {
+  for (const delay of platform === 'win32' ? RENAME_RETRY_DELAYS_MS : []) {
+    try {
+      return rename(from, to);
+    } catch (error) {
+      if (!TRANSIENT_RENAME_CODES.has((error as NodeJS.ErrnoException).code ?? '')) throw error;
+    }
+    await sleep(delay);
+  }
+  rename(from, to);
+}
+
 export async function atomicWrite(
   filePath: string,
   data: string,
@@ -98,7 +121,7 @@ export async function atomicWrite(
     throwIfWriteAborted(options.signal);
     if (options.mode !== undefined) await fs.chmod(tmp, options.mode);
     throwIfWriteAborted(options.signal);
-    renameSync(tmp, filePath);
+    await renameRetryingOnWindows(tmp, filePath);
     committed = true;
   } finally {
     if (!committed) await fs.rm(tmp, { force: true });
