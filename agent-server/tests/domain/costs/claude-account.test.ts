@@ -85,6 +85,25 @@ describe('Claude account parsing', () => {
     assert.equal(parsed.resetCredits?.nextCreditId, undefined);
   });
 
+  test('grants held back by the cooldown stay listed with the cooldown end', () => {
+    const parsed = parseClaudeUsage({
+      ...USAGE_BODY,
+      cedar_ember: {
+        ...USAGE_BODY.cedar_ember,
+        grants: [
+          grant('grant_cooling', { usable_now: false, unavailable_reason: 'cooldown' }),
+          grant('grant_cooled_spent', { usable_now: false, unavailable_reason: 'cooldown', resets_left: 0 }),
+          grant('grant_blocked', { usable_now: false, unavailable_reason: 'blocked' }),
+        ],
+        next_grant_id: null,
+        cooldown_until: '2026-10-09T07:16:05.731515+00:00',
+      },
+    });
+    assert.deepEqual(parsed.resetCredits?.credits.map((credit) => credit.id), ['grant_cooling']);
+    assert.equal(parsed.resetCredits?.availableCount, 1);
+    assert.equal(parsed.resetCredits?.cooldownUntil, Math.floor(iso('2026-10-09T07:16:05.731Z')));
+  });
+
   test('an account outside the reset program reports no credits rather than an error', () => {
     const parsed = parseClaudeUsage({ five_hour: USAGE_BODY.five_hour });
     assert.equal(parsed.resetCredits, null);

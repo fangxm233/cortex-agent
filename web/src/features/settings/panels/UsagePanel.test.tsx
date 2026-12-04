@@ -483,6 +483,17 @@ describe('desktop Settings Usage panel banked resets', () => {
     act(() => renderer.unmount());
   });
 
+  it('shows when cooling resets can be used again instead of a reset button', () => {
+    currentUsage = withResets.map((record) => (record.provider === 'anthropic'
+      ? { ...record, resetCredits: { ...record.resetCredits!, cooldownUntil: NOW + 600 } }
+      : record));
+    const renderer = mount();
+    const claude = resetBlock(renderer, 'anthropic');
+    expect(claude.findAllByProps({ 'data-usage-reset-use': true })).toHaveLength(0);
+    expect(claude.findByProps({ 'data-usage-reset-cooldown': true }).props.children).toMatch(/^Cooling down until /);
+    act(() => renderer.unmount());
+  });
+
   it('offers each kind of Claude reset on its own line and spends the chosen kind\'s credit', () => {
     currentUsage = withResets.map((record) => (record.provider === 'anthropic'
       ? { ...record, resetCredits: { availableCount: 2, atLimit: true, credits: [

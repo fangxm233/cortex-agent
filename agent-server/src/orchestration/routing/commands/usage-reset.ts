@@ -7,7 +7,7 @@ import {
 } from '@domain/costs/reset-account.js';
 import { kindsClearing, resetCreditKinds, type ResetCreditKind } from '@domain/costs/reset-kinds.js';
 import { usageService } from '@domain/costs/usage-service.js';
-import { nextResetCredit, type ProviderUsage, type UsageResetCredit } from '@domain/costs/usage-store.js';
+import { nextResetCredit, resetsCoolingDown, type ProviderUsage, type UsageResetCredit } from '@domain/costs/usage-store.js';
 import type { ActionBinding, CommandActionRouter } from '@orch/interactions/command-action-router.js';
 import type { ActionContext, ActionElement } from '@platform/index.js';
 import {
@@ -54,8 +54,10 @@ function resetRow(records: ProviderUsage[], provider: string, account?: string):
     && (record.route ?? undefined) === account);
 }
 
+/** Resets the account can spend now; while they cool down there is nothing to offer. */
 function rowHasResets(row: ProviderUsage | undefined): boolean {
-  return (row?.resetCredits?.availableCount ?? 0) > 0;
+  return (row?.resetCredits?.availableCount ?? 0) > 0
+    && !resetsCoolingDown(row?.resetCredits, Math.floor(Date.now() / 1000));
 }
 
 /** The product name, with the account beside it for any login but the default. */

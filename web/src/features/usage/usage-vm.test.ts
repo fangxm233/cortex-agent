@@ -324,6 +324,7 @@ describe('banked resets', () => {
         nextExpiresAt: NOW + 29 * 86400 + 3 * 3600,
         nextExpiresAtLabel: clockOrDate((NOW + 29 * 86400 + 3 * 3600) * 1000, NOW * 1000, 'en'), confirm: CODEX_CONFIRM,
       }],
+      cooldownUntilLabel: null,
     });
   });
 
@@ -335,8 +336,24 @@ describe('banked resets', () => {
         key: '', summary: 'Banked resets 1', available: 1, creditId: null,
         nextExpiresAt: null, nextExpiresAtLabel: null, confirm: CODEX_CONFIRM,
       }],
+      cooldownUntilLabel: null,
     });
     expect(buildUsageView([codex], null, NOW, 'en').providers[0].resets).toBeNull();
+  });
+
+  it('keeps resets held back by a cooldown and names when it ends, until it has passed', () => {
+    const cooling = {
+      ...claude,
+      resetCredits: {
+        availableCount: 2,
+        cooldownUntil: NOW + 600,
+        credits: [{ id: 'fable', title: null, expiresAt: NOW + 90 * 86400, clears: ['five_hour'], count: 2 }],
+      },
+    };
+    const resets = buildUsageView([cooling], null, NOW, 'en').providers[0].resets;
+    expect(resets?.kinds.map((kind) => kind.available)).toEqual([2]);
+    expect(resets?.cooldownUntilLabel).toBe(clockOrDate((NOW + 600) * 1000, NOW * 1000, 'en'));
+    expect(buildUsageView([cooling], null, NOW + 601, 'en').providers[0].resets?.cooldownUntilLabel).toBeNull();
   });
 
   const FULL = ['five_hour', 'seven_day', 'seven_day_overage_included'];

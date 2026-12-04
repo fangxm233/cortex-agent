@@ -732,7 +732,9 @@ up this way on the next collection.
 
 Each reading also lists the account's banked resets: how many are available
 and when the earliest one expires, per kind of reset when the account holds
-more than one kind (see below). An account reading never starts a
+more than one kind (see below). After a Claude reset is spent, the account
+holds its remaining resets back for a cooldown; they stay listed with the time
+the cooldown ends, and no reset is offered until then. An account reading never starts a
 throttle, but it lifts that provider's throttle windows that have fallen below
 their threshold, so a reset spent from another device also releases work
 Cortex paused.

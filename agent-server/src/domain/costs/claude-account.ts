@@ -85,10 +85,12 @@ function scopedWeeklyWindow(limits: unknown): AccountWindow | null {
   return null;
 }
 
-function usableGrant(raw: unknown): UsageResetCredit | null {
+/** A grant still holding resets: spendable now, or held back only by the account's cooldown. */
+function heldGrant(raw: unknown): UsageResetCredit | null {
   if (!isRecord(raw) || typeof raw.id !== 'string' || !GRANT_ID.test(raw.id)) return null;
   const left = finite(raw.resets_left) ?? 0;
-  if (raw.usable_now !== true || raw.paused === true || left <= 0) return null;
+  const held = raw.usable_now === true || raw.unavailable_reason === 'cooldown';
+  if (!held || raw.paused === true || left <= 0) return null;
   return {
     id: raw.id,
     title: typeof raw.label === 'string' ? raw.label : null,
@@ -105,17 +107,19 @@ function byExpiry(a: UsageResetCredit, b: UsageResetCredit): number {
 function resetCredits(status: Record<string, unknown>): UsageResetCredits {
   const grants = (Array.isArray(status.grants) ? status.grants : [])
     .flatMap((raw) => {
-      const grant = usableGrant(raw);
+      const grant = heldGrant(raw);
       return grant ? [grant] : [];
     })
     .sort(byExpiry);
-  // The account's own pick counts only when it names a grant that is usable right now.
+  // The account's own pick counts only when it names a grant that is listed.
   const next = grants.find((grant) => grant.id === status.next_grant_id)?.id;
+  const cooldownUntil = isoSeconds(status.cooldown_until);
   return {
     availableCount: grants.reduce((sum, grant) => sum + (grant.count ?? 1), 0),
     atLimit: status.at_limit === true,
     credits: grants,
     ...(next ? { nextCreditId: next } : {}),
+    ...(cooldownUntil !== null ? { cooldownUntil } : {}),
   };
 }
 

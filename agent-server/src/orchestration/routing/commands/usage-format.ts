@@ -1,7 +1,7 @@
 import { t } from '@core/i18n.js';
 import type { MessageKey } from '@core/locales/en.js';
 import { isFullResetKind, resetCreditKinds, type ResetCreditKind } from '@domain/costs/reset-kinds.js';
-import type { ProviderUsage, UsageFreshness, UsageWindow } from '@domain/costs/usage-store.js';
+import { resetsCoolingDown, type ProviderUsage, type UsageFreshness, type UsageWindow } from '@domain/costs/usage-store.js';
 
 const WINDOW_LABEL_KEYS = {
   five_hour: 'cmd.usage.window.fiveHour',
@@ -66,6 +66,12 @@ function expirySuffix(expiresAt: number | null): string {
   return expiresAt === null ? '' : t('cmd.usage.resetExpirySuffix', { time: formatEpoch(expiresAt) });
 }
 
+function cooldownSuffix(record: ProviderUsage): string {
+  const until = record.resetCredits?.cooldownUntil;
+  if (until === undefined || !resetsCoolingDown(record.resetCredits, Math.floor(Date.now() / 1000))) return '';
+  return t('cmd.usage.resetCooldownSuffix', { time: formatEpoch(until) });
+}
+
 /** A window a reset clears, named after the row's own window of that type (e.g. `7 day (Fable)`). */
 export function clearedWindowLabel(record: ProviderUsage | undefined, type: string): string {
   const labeled = record?.windows.find((window) => window.type === type && window.label);
@@ -84,7 +90,7 @@ export function resetKindName(record: ProviderUsage | undefined, clears: string[
 
 function formatResetKind(record: ProviderUsage, kind: ResetCreditKind): string {
   const name = resetKindName(record, kind.clears);
-  const expiry = expirySuffix(kind.expiresAt);
+  const expiry = expirySuffix(kind.expiresAt) + cooldownSuffix(record);
   return name === null
     ? t('cmd.usage.resetCreditsLine', { count: kind.count, expiry })
     : t('cmd.usage.resetKindLine', { kind: name, count: kind.count, expiry });
@@ -95,7 +101,8 @@ function formatResetCredits(record: ProviderUsage): string[] {
   if (!record.resetCredits) return [];
   const kinds = resetCreditKinds(record.resetCredits);
   if (kinds.every((kind) => kind.clears.length === 0)) {
-    return [t('cmd.usage.resetCreditsLine', { count: record.resetCredits.availableCount, expiry: expirySuffix(earliestExpiry(record)) })];
+    const expiry = expirySuffix(earliestExpiry(record)) + cooldownSuffix(record);
+    return [t('cmd.usage.resetCreditsLine', { count: record.resetCredits.availableCount, expiry })];
   }
   return kinds.map((kind) => formatResetKind(record, kind));
 }

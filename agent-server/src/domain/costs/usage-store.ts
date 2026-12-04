@@ -41,6 +41,13 @@ export interface UsageResetCredits {
   credits: UsageResetCredit[];
   /** The listed credit the account itself offers next, when it names one. */
   nextCreditId?: string;
+  /** Epoch seconds until which the account spends no reset; the credits stay listed meanwhile. */
+  cooldownUntil?: number;
+}
+
+/** Whether the account holds resets but may not spend one before `cooldownUntil`. */
+export function resetsCoolingDown(credits: UsageResetCredits | null | undefined, nowSec: number): boolean {
+  return credits?.cooldownUntil !== undefined && credits.cooldownUntil > nowSec;
 }
 
 /** The credit a redeem without an explicit choice spends: the account's pick, else the earliest. */

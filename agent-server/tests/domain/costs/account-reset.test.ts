@@ -146,6 +146,20 @@ describe('redeemUsageReset — Codex', () => {
     },
   );
 
+  test('while resets cool down no claim is sent', async () => {
+    const cooling: AccountReading = {
+      ...CLAUDE_EXHAUSTED,
+      resetCredits: { ...CLAUDE_EXHAUSTED.resetCredits!, cooldownUntil: SENT_AT + 60 },
+    };
+    const { deps, calls } = harness('anthropic', { usage: cooling });
+
+    const result = await redeemUsageReset('anthropic', undefined, deps);
+
+    assert.equal(result.status, 'cooldown');
+    assert.deepEqual(calls.redeem, []);
+    assert.deepEqual(calls.cleared, []);
+  });
+
   test('without a sign-in nothing is redeemed', async () => {
     const { deps, calls } = harness('openai-codex', { usage: null });
 

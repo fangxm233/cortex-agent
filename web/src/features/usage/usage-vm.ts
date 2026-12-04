@@ -98,6 +98,8 @@ export interface UsageResetsView {
   /** The provider's named account the row belongs to; null on its default login. */
   connection: string | null;
   kinds: UsageResetKindView[];
+  /** When the account may spend a reset again; null unless it is cooling down. */
+  cooldownUntilLabel: string | null;
 }
 
 export interface UsageResetOutcomeView {
@@ -477,7 +479,13 @@ function buildResets(record: ProviderUsage, nowSec: number, lang: Lang): UsageRe
   const kinds = groups.length > 0
     ? groups.map((group) => kindView(group, ctx))
     : [countOnlyKind(record, credits.credits.length > 0 ? 0 : credits.availableCount, lang)];
-  return { provider: resetProvider(record), connection: record.route ?? null, kinds };
+  const cooling = credits.cooldownUntil !== undefined && credits.cooldownUntil > nowSec;
+  return {
+    provider: resetProvider(record),
+    connection: record.route ?? null,
+    kinds,
+    cooldownUntilLabel: cooling ? localMoment(credits.cooldownUntil!, nowSec, lang) : null,
+  };
 }
 
 export function resetOutcomeView(status: ResetStatus): UsageResetOutcomeView {

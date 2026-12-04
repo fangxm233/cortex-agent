@@ -337,6 +337,8 @@ interface ResetKindLineProps {
   canUse: boolean;
   using: boolean;
   disabled: boolean;
+  /** Shown in place of the button while the account's resets cool down. */
+  cooling: string | null;
   onUse: () => void;
 }
 
@@ -352,7 +354,9 @@ function ResetKindLine(props: ResetKindLineProps) {
             {props.using ? L.usageResetUsing : L.usageResetUse}
           </SButton>
         )
-        : null}
+        : props.cooling
+          ? <span data-usage-reset-cooldown style={{ ...META_TEXT, marginLeft: 'auto' }}>{props.cooling}</span>
+          : null}
     </div>
   );
 }
@@ -360,15 +364,17 @@ function ResetKindLine(props: ResetKindLineProps) {
 /** Banked resets on a Codex or Claude row, one line per kind; spending one always takes a
  *  second, explicit confirm. */
 function ResetCredits({ resets, reset }: { resets: UsageResetsView; reset: UsageResetState }) {
+  const L = useVocab();
   const [confirming, setConfirming] = useState<string | null>(null);
+  const cooling = resets.cooldownUntilLabel === null ? null : fmt(L.usageResetCoolingUntil, { at: resets.cooldownUntilLabel });
   const attempt = resetAttemptFor(reset, resets.provider, resets.connection);
   const provider = resets.provider;
   const pending = resets.kinds.find((kind) => kind.key === confirming);
   return (
     <div data-usage-resets={[provider ?? '', resets.connection].filter(Boolean).join(':')} style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: ROW_STYLE.padding }}>
       {resets.kinds.map((kind) => (
-        <ResetKindLine key={kind.key} kind={kind} disabled={reset.isRedeeming}
-          canUse={provider !== null && kind.available > 0 && confirming === null}
+        <ResetKindLine key={kind.key} kind={kind} disabled={reset.isRedeeming} cooling={cooling}
+          canUse={provider !== null && kind.available > 0 && confirming === null && cooling === null}
           using={attempt.isRedeeming && attempt.creditId === kind.creditId}
           onUse={() => setConfirming(kind.key)} />
       ))}

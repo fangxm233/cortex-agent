@@ -9,7 +9,7 @@ import { clearThrottle } from './rate-limit-throttle.js';
 import { throttleKey } from './throttle-key.js';
 import type { ResetAccount, ResetProvider, ResetStatus } from './reset-account.js';
 import { usageService } from './usage-service.js';
-import { nextResetCredit, type ProviderUsage, type UsageWindow } from './usage-store.js';
+import { nextResetCredit, resetsCoolingDown, type ProviderUsage, type UsageWindow } from './usage-store.js';
 
 const log = createLogger('account-reset');
 
@@ -150,6 +150,9 @@ async function redeemOnce(
   const listed = current?.resetCredits ? nextResetCredit(current.resetCredits) : null;
   const chosen = creditId ?? listed?.id;
   const since = Math.floor(deps.now() / 1000);
+  if (resetsCoolingDown(current?.resetCredits, since)) {
+    return { ...owner, status: 'cooldown', cleared: [], usage: await deps.usage.getStatus() };
+  }
   const outcome = current ? await deps.account.redeemReset(chosen ?? undefined) : null;
   if (!current || !outcome) {
     return { ...owner, status: 'signed_out', cleared: [], usage: await deps.usage.getStatus() };

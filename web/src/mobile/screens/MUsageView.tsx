@@ -286,6 +286,8 @@ interface ResetKindLineProps {
   canUse: boolean;
   using: boolean;
   disabled: boolean;
+  /** Shown in place of the button while the account's resets cool down. */
+  cooling: string | null;
   onUse: () => void;
 }
 
@@ -300,7 +302,9 @@ function ResetKindLine(props: ResetKindLineProps) {
             {props.using ? props.L.usageResetUsing : props.L.usageResetUse}
           </MButton>
         )
-        : null}
+        : props.cooling
+          ? <span data-usage-reset-cooldown style={{ ...META, marginLeft: 'auto' }}>{props.cooling}</span>
+          : null}
     </div>
   );
 }
@@ -309,14 +313,15 @@ function ResetKindLine(props: ResetKindLineProps) {
  *  second, explicit confirm. */
 function ResetRow({ resets, reset, L }: { resets: UsageResetsView; reset: UsageResetState; L: Vocab }) {
   const [confirming, setConfirming] = useState<string | null>(null);
+  const cooling = resets.cooldownUntilLabel === null ? null : fmt(L.usageResetCoolingUntil, { at: resets.cooldownUntilLabel });
   const attempt = resetAttemptFor(reset, resets.provider, resets.connection);
   const provider = resets.provider;
   const pending = resets.kinds.find((kind) => kind.key === confirming);
   return (
     <div data-usage-resets={[provider ?? '', resets.connection].filter(Boolean).join(':')} style={{ padding: '9px 0 0', borderTop: RULE }}>
       {resets.kinds.map((kind) => (
-        <ResetKindLine key={kind.key} L={L} kind={kind} disabled={reset.isRedeeming}
-          canUse={provider !== null && kind.available > 0 && confirming === null}
+        <ResetKindLine key={kind.key} L={L} kind={kind} disabled={reset.isRedeeming} cooling={cooling}
+          canUse={provider !== null && kind.available > 0 && confirming === null && cooling === null}
           using={attempt.isRedeeming && attempt.creditId === kind.creditId}
           onUse={() => setConfirming(kind.key)} />
       ))}
