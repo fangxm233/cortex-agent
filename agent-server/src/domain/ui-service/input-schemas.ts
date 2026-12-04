@@ -15,6 +15,9 @@ import {
 } from '@domain/pi-providers/custom-provider-model.js';
 import {
   sessionsListInput,
+  sessionsWindowInput,
+  sessionsGetInput,
+  sessionsSearchInput,
   sessionsTranscriptInput,
   sessionsSubagentTranscriptInput,
   sessionsDebugDetailsInput,
@@ -37,6 +40,9 @@ import {
 } from './query-input-schemas.js';
 export {
   sessionsListInput,
+  sessionsWindowInput,
+  sessionsGetInput,
+  sessionsSearchInput,
   sessionsTranscriptInput,
   sessionsSubagentTranscriptInput,
   sessionsDebugDetailsInput,
@@ -107,6 +113,22 @@ export const usageSharingSetInput = z.object({
 // shared wire schema; the server redacts and folds it in.
 export const telemetryInfoInput = z.object({});
 export const telemetryReportInput = WebTelemetryReportSchema;
+
+// perf.sessionOpen — how long opening a session took on one client. Written to the server log only;
+// it is not part of the anonymous telemetry.
+const perfMs = z.number().nonnegative().max(600_000);
+export const perfSessionOpenInput = z.object({
+  sessionId: z.string().min(1).max(128),
+  /** Selecting the session → its transcript rows on screen. */
+  totalMs: perfMs,
+  /** The transcript request inside that span; null when none ran (a cached transcript). */
+  transcriptMs: perfMs.nullable(),
+  /** A transcript was already cached when the session was selected. */
+  cached: z.boolean(),
+  rows: z.number().int().nonnegative().max(1_000_000),
+  /** Main-thread long tasks in the span; null where the platform does not report them. */
+  longTaskMs: perfMs.nullable(),
+});
 
 // models.catalog — discover selectable models and the connections that serve them.
 export const modelsCatalogInput = z.object({});
@@ -933,6 +955,9 @@ export const approvalsRequestInput = z
 export const queryInputSchemas = {
   'projects.list': projectsListInput,
   'sessions.list': sessionsListInput,
+  'sessions.window': sessionsWindowInput,
+  'sessions.get': sessionsGetInput,
+  'sessions.search': sessionsSearchInput,
   'sessions.transcript': sessionsTranscriptInput,
   'sessions.subagentTranscript': sessionsSubagentTranscriptInput,
   'sessions.debugDetails': sessionsDebugDetailsInput,
@@ -1041,6 +1066,7 @@ export const mutateInputSchemas = {
   'connections.remove': connectionsRemoveInput,
   'usageSharing.set': usageSharingSetInput,
   'telemetry.report': telemetryReportInput,
+  'perf.sessionOpen': perfSessionOpenInput,
   'hooks.create': hooksCreateInput,
   'hooks.update': hooksUpdateInput,
   'hooks.setEnabled': hooksSetEnabledInput,

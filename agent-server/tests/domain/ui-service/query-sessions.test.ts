@@ -1,7 +1,8 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { resetSettingsForTests } from '../../../src/core/settings.js';
-import { handleSessionsList, handleSessionsTranscript } from '../../../src/domain/ui-service/query/sessions.js';
+import { handleSessionsTranscript } from '../../../src/domain/ui-service/query/sessions.js';
+import { handleSessionsList } from '../../../src/domain/ui-service/query/session-list.js';
 import type { EngineSelection, UiServiceDeps } from '../../../src/domain/ui-service/types.js';
 import { makeUiDeps, type UiDepsOverrides } from './ui-deps-fixture.js';
 

@@ -6,6 +6,28 @@ export const sessionsListInput = z.object({
   /** Restrict to a single initiation origin. The workbench left rail passes 'direct' so
    *  only user conversations show; thread/scheduled sessions live in their own views. */
   origin: z.enum(['direct', 'thread', 'scheduled']).optional(),
+  /** Only the sessions that belong to this board. */
+  boardId: z.string().max(128).optional(),
+});
+
+/** The rail's share of the session list: see `query/session-window.ts`. */
+export const sessionsWindowInput = z.object({
+  /** Rows per project folder (default 8). */
+  perProject: z.number().int().min(1).max(200).optional(),
+  /** Projects to send whole: the ones the reader expanded. */
+  fullProjects: z.array(z.string().max(128)).max(200).optional(),
+  /** Sessions to send whatever their age: the ones open on this client. */
+  include: z.array(z.string().max(128)).max(50).optional(),
+});
+
+export const sessionsGetInput = z.object({
+  sessionId: z.string().min(1).max(128),
+});
+
+export const sessionsSearchInput = z.object({
+  query: z.string().trim().min(1).max(200),
+  origin: z.enum(['direct', 'thread', 'scheduled']).optional(),
+  limit: z.number().int().min(1).max(200).optional(),
 });
 
 export const sessionsTranscriptInput = z.object({

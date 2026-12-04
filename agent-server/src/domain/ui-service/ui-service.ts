@@ -9,7 +9,6 @@ import {
 } from './mutate/quota.js';
 import { handleSetStarred, handleRenameSession } from './mutate/session-metadata.js';
 import {
-  handleSessionsList,
   handleSessionsTranscript,
   handleSessionsSubagentTranscript,
   handleSessionsDebugDetails,
@@ -39,6 +38,8 @@ import { handleConnectionsList } from './query/connections.js';
 import { handleUsageSharingGet } from './query/usage-sharing.js';
 import { handleTelemetryInfo } from './query/telemetry.js';
 import { handleTelemetryReport } from './mutate/telemetry.js';
+import { handlePerfSessionOpen } from './mutate/perf.js';
+import { handleSessionsList, handleSessionsWindow, handleSessionsGet, handleSessionsSearch } from './query/session-list.js';
 import { handleModelsCatalog } from './query/models.js';
 import { handleHooksList } from './query/hooks.js';
 import { handleMachinesList } from './query/machines.js';
@@ -156,6 +157,9 @@ export type MutateHandlerMap = {
 export const queryHandlers = {
   'projects.list': (deps) => handleProjectsList(deps),
   'sessions.list': (deps, params) => handleSessionsList(deps, params),
+  'sessions.window': (deps, params) => handleSessionsWindow(deps, params),
+  'sessions.get': (deps, params) => handleSessionsGet(deps, params),
+  'sessions.search': (deps, params) => handleSessionsSearch(deps, params),
   'sessions.transcript': (deps, params) => handleSessionsTranscript(deps, params),
   'sessions.subagentTranscript': (deps, params) => handleSessionsSubagentTranscript(deps, params),
   'sessions.debugDetails': (deps, params) => handleSessionsDebugDetails(deps, params),
@@ -264,6 +268,7 @@ export const mutateHandlers = {
   'connections.remove': (deps, args) => handleConnectionsRemove(deps, args),
   'usageSharing.set': (deps, args) => handleUsageSharingSet(deps, args),
   'telemetry.report': (deps, args, ctx) => handleTelemetryReport(deps, args, ctx),
+  'perf.sessionOpen': (deps, args, ctx) => handlePerfSessionOpen(deps, args, ctx),
   'hooks.create': (deps, args) => handleHooksCreate(deps, args),
   'hooks.update': (deps, args) => handleHooksUpdate(deps, args),
   'hooks.setEnabled': (deps, args) => handleHooksSetEnabled(deps, args),

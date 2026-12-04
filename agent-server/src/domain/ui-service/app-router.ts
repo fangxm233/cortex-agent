@@ -8,6 +8,9 @@ import {
   projectsDeleteInput,
   sessionsDeleteInput,
   sessionsListInput,
+  sessionsWindowInput,
+  sessionsGetInput,
+  sessionsSearchInput,
   sessionsTranscriptInput,
   sessionsSubagentTranscriptInput,
   sessionsDebugDetailsInput,
@@ -83,6 +86,7 @@ import {
   usageSharingSetInput,
   telemetryInfoInput,
   telemetryReportInput,
+  perfSessionOpenInput,
   hooksListInput,
   hooksCreateInput,
   hooksUpdateInput,
@@ -236,6 +240,9 @@ function projectsRouter(service: UiService) {
 function sessionsRouter(service: UiService) {
   return router({
     list: makeQuery(service, 'sessions.list', sessionsListInput),
+    window: makeQuery(service, 'sessions.window', sessionsWindowInput),
+    get: makeQuery(service, 'sessions.get', sessionsGetInput),
+    search: makeQuery(service, 'sessions.search', sessionsSearchInput),
     transcript: makeQuery(service, 'sessions.transcript', sessionsTranscriptInput),
     subagentTranscript: makeQuery(service, 'sessions.subagentTranscript', sessionsSubagentTranscriptInput),
     debugDetails: makeQuery(service, 'sessions.debugDetails', sessionsDebugDetailsInput),
@@ -405,6 +412,12 @@ function telemetryRouter(service: UiService) {
   });
 }
 
+function perfRouter(service: UiService) {
+  return router({
+    sessionOpen: makeMutation(service, 'perf.sessionOpen', perfSessionOpenInput),
+  });
+}
+
 function systemRouter(service: UiService) {
   return router({
     daemonStatus: makeQuery(service, 'system.daemonStatus', systemDaemonStatusInput),
@@ -540,6 +553,7 @@ export function createAppRouter(service: UiService) {
     connections: connectionsRouter(service),
     usageSharing: usageSharingRouter(service),
     telemetry: telemetryRouter(service),
+    perf: perfRouter(service),
     hooks: hooksRouter(service),
     machines: machinesRouter(service),
     fs: fsRouter(service),

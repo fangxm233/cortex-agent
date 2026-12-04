@@ -429,6 +429,24 @@ export interface SessionInfo {
   lastReadAt?: string | null;
 }
 
+/** Counts over ALL of a project's direct sessions, which the window may hold only some of: `own`
+ *  leaves out starred sessions, `ownTop` also the workers that nest under their lead. */
+export interface SessionWindowCounts {
+  own: number;
+  ownTop: number;
+}
+
+/** `sessions.window`: the share of the session list the rail and the open chats need. */
+export interface SessionWindow {
+  /** Each project's first rows, everything starred, unread, running or blocked, the expanded projects
+   *  whole, the requested sessions, and the team around them. */
+  direct: SessionInfo[];
+  /** Every scheduled run. */
+  scheduled: SessionInfo[];
+  /** By project id; a project with no direct session has no entry. */
+  counts: Record<string, SessionWindowCounts>;
+}
+
 // ── sessions.transcript DTO (S4 chat) ─────────────────────────────
 // Wraps conversation-history's per-session event stream, grouped into turns (each `user`
 // event opens a turn). Streaming assistant partials are already collapsed at the source
@@ -1854,6 +1872,9 @@ export type QueryParamMap = { [S in QueryScope]: z.output<QueryInputSchemas[S]> 
 export interface QueryReturnMap {
   'projects.list': ProjectConduitInfo[];
   'sessions.list': SessionInfo[];
+  'sessions.window': SessionWindow;
+  'sessions.get': SessionInfo | null;
+  'sessions.search': SessionInfo[];
   'sessions.transcript': SessionTranscript;
   'sessions.subagentTranscript': SessionSubagentTranscript;
   'sessions.debugDetails': TranscriptDebugDetails | null;
@@ -1967,6 +1988,7 @@ export interface MutateReturnMap {
   'connections.remove': ConnectionsRemoveReturn;
   'usageSharing.set': UsageSharingSettings;
   'telemetry.report': { ok: true };
+  'perf.sessionOpen': { ok: true };
   'hooks.create': HooksCreateReturn;
   'hooks.update': HooksUpdateReturn;
   'hooks.setEnabled': HooksSetEnabledReturn;
