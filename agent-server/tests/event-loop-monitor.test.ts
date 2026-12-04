@@ -86,3 +86,21 @@ test('a second start is ignored while one monitor is running', () => {
   assert.equal(first.enabled, true);
   assert.equal(second.enabled, false, 'the second histogram is never enabled');
 });
+
+test('a window the process slept through is logged but not reported', () => {
+  vi.useFakeTimers();
+  const readings: number[] = [];
+  startEventLoopMonitor({
+    intervalMs: 1000,
+    createHistogram: () => fakeHistogram(),
+    onReading: (reading) => readings.push(reading.p99Ms),
+  });
+
+  vi.advanceTimersByTime(1000);
+  // A suspended process wakes to an overdue tick: the wall clock has moved on far past the window.
+  vi.setSystemTime(Date.now() + 15 * 60_000);
+  vi.advanceTimersByTime(1000);
+  vi.advanceTimersByTime(1000);
+
+  assert.equal(readings.length, 2, 'the window spanning the suspend is dropped, the next one counts');
+});
