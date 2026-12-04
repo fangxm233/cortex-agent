@@ -47,6 +47,8 @@ export interface Logger {
 let currentDate = '';
 let stream: fs.WriteStream | null = null;
 let lastCleanup = '';
+/** The day the file sink failed; logging to file resumes with the next day's file. */
+let failedDate = '';
 
 function dateTag(): string {
   const d = new Date();
@@ -57,16 +59,26 @@ function dateTag(): string {
   ].join('');
 }
 
-function getStream(): fs.WriteStream {
+/** A failed write (a full disk) arrives later as an 'error' event, which would crash the process
+ *  if nothing listened. The file sink stays off for the rest of the day instead. */
+function openLogFile(file: string): fs.WriteStream {
+  const opened = fs.createWriteStream(file, { flags: 'a' });
+  opened.on('error', () => {
+    failedDate = currentDate;
+    if (stream === opened) stream = null;
+    opened.destroy();
+  });
+  return opened;
+}
+
+function getStream(): fs.WriteStream | null {
   const tag = dateTag();
+  if (failedDate === tag) return null;
   if (tag !== currentDate || !stream) {
     stream?.end();
     fs.mkdirSync(LOGS_DIR, { recursive: true });
     currentDate = tag;
-    stream = fs.createWriteStream(
-      path.join(LOGS_DIR, `server-${tag}.log`),
-      { flags: 'a' },
-    );
+    stream = openLogFile(path.join(LOGS_DIR, `server-${tag}.log`));
     // attempt cleanup at most once per calendar day
     if (lastCleanup !== tag) {
       lastCleanup = tag;
@@ -102,7 +114,7 @@ function rotateLogFile(tag: string): fs.WriteStream {
   // Rotate current to .1.log
   try { fs.renameSync(`${base}.log`, `${base}.1.log`); } catch { /* ignore */ }
   // Open fresh log
-  return fs.createWriteStream(`${base}.log`, { flags: 'a' });
+  return openLogFile(`${base}.log`);
 }
 
 function cleanOldLogs(): void {
@@ -166,7 +178,7 @@ function write(level: Level, mod: string, args: unknown[]): void {
   }
   if (!processLogPolicy.files) return;
   const line = `${prefix} ${level} ${args.map(formatArg).join(' ')}\n`;
-  try { getStream().write(line); } catch { /* don't crash on write failure */ }
+  try { getStream()?.write(line); } catch { /* don't crash on write failure */ }
 }
 
 // ── Factory ─────────────────────────────────────────────

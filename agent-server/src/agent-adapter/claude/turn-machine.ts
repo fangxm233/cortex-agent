@@ -1,4 +1,4 @@
-import { createWriteStream, mkdirSync } from 'fs';
+import { createWriteStream, mkdirSync, type WriteStream } from 'fs';
 import { Writable } from 'stream';
 import * as path from 'path';
 import { readableTimestamp } from '@core/utils.js';
@@ -131,6 +131,14 @@ export interface TurnHost {
   clearTurnIdleTimer(): void;
 }
 
+/** A failed transcript write (a full disk) arrives as an 'error' event that would otherwise crash the
+ *  server; the transcript is a debug capture, so the turn carries on without it. */
+function openTranscriptLog(file: string): WriteStream {
+  const stream = createWriteStream(file, { flags: 'a' });
+  stream.on('error', (error) => log.warn(`Transcript log ${path.basename(file)} stopped: ${error.message}`));
+  return stream;
+}
+
 /** The turn half of a persistent Claude session: everything from a line on stdout to a settled
  *  turn, an accounting snapshot, or a continuation delivery. */
 export class ClaudeTurnMachine {
@@ -199,8 +207,8 @@ export class ClaudeTurnMachine {
     const ts = readableTimestamp();
     const rawPath = path.join(LOGS_DIR, `claude-output-${ts}.jsonl`);
     const txtPath = path.join(LOGS_DIR, `claude-output-${ts}.txt`);
-    const rawStream = createWriteStream(rawPath, { flags: 'a' });
-    const txtStream = createWriteStream(txtPath, { flags: 'a' });
+    const rawStream = openTranscriptLog(rawPath);
+    const txtStream = openTranscriptLog(txtPath);
     const releaseCapture = activeClaudeCaptureRegistry.register(ts, [rawPath, txtPath]);
     txtStream.write(`=== Cortex session started at ${new Date().toISOString()} ===\n=== channel=${this.host.channel}, session=${this.host.sessionId} ===\n\n`);
     txtStream.write(`[user-input] ${userMessage}\n\n`);
