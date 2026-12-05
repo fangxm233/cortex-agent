@@ -1,10 +1,10 @@
-# 监视器（Monitor）
+# 监视器（Monitor） {#monitors}
 
 监视器是 Cortex 替会话在后台运行并盯着的一条命令。命令往 stdout 打印的每一行都是一个事件。事件会被成批合并，每一批唤醒一次会话并带上新的行。智能体因此不必再用 `sleep 60; tail train.log` 轮询：那样每查一次都要把整段对话重新读一遍。命令没有输出时，监视器不产生任何开销。
 
 监视器在 Claude 和 PI 会话上表现一致，可以在本机运行，也可以在已连接的设备上运行。
 
-## 启动
+## 启动 {#starting-one}
 
 ```
 monitor_start({
@@ -31,7 +31,7 @@ Wake 3 of 30. Stop it with monitor_stop("mon_3fa2c1d0"); it ends by 23:40.
 
 在聊天界面里，它显示为一行 **监视** 提示，下面是智能体的回复。两次唤醒之间，会话会显示它正在监视，见[在 UI 里看](#seeing-it-in-the-ui)。如果会话正在进行一轮，新行会并入这一轮，而不是排在它后面。
 
-### 怎么写命令
+### 怎么写命令 {#writing-the-command}
 
 - 只有 stdout 的行是事件。要包含 stderr，在命令末尾加 `2>&1`。
 - 在命令里过滤：用 `grep --line-buffered`（或带 `fflush()` 的 `awk`），只让有用的行到达会话。不过滤的训练日志会把唤醒次数耗在噪声上，直到触发上限而结束。
@@ -53,7 +53,7 @@ Wake 3 of 30. Stop it with monitor_stop("mon_3fa2c1d0"); it ends by 23:40.
 读取一直失败的监视器（通常是设备掉线）会带一个 `自 HH:MM 起无响应` 徽标，并在胶囊上加一个小圆点。
 这种状态持续十分钟，监视器就会按下文所述结束。
 
-## 行如何变成唤醒
+## 行如何变成唤醒 {#how-lines-become-wakes}
 
 | 规则 | 取值 |
 |---|---|
@@ -64,7 +64,7 @@ Wake 3 of 30. Stop it with monitor_stop("mon_3fa2c1d0"); it ends by 23:40.
 | 截止时间 | `timeout_minutes`（默认 60，最大 1440） |
 | 读取频率 | 本机每 2 秒，设备每 15 秒 |
 
-## 监视器如何结束
+## 监视器如何结束 {#how-a-monitor-ends}
 
 除 `monitor_stop` 外，每种结束方式都会发一次最终唤醒，其中带上还没送达的行。
 
@@ -81,7 +81,7 @@ Wake 3 of 30. Stop it with monitor_stop("mon_3fa2c1d0"); it ends by 23:40.
 
 删除会话会停止它的监视器。子智能体没有监视器工具，因为它们没有可唤醒的会话。
 
-## 重启
+## 重启 {#restarts}
 
 命令与 Cortex 服务器分离运行，有自己的进程组，并把输出写进文件：
 
@@ -90,7 +90,7 @@ Wake 3 of 30. Stop it with monitor_stop("mon_3fa2c1d0"); it ends by 23:40.
 
 Cortex 把每个监视器的读取偏移保存在 `$CORTEX_HOME/data/monitors.json`。服务器重启后，监视器从已读到的偏移继续。读取设备用的是经 cortex-client 连接发送的普通 `bash` 命令，设备上不需要额外安装任何东西。不支持 Windows 设备。
 
-## 监视器与等待点
+## 监视器与等待点 {#monitors-and-waitpoints}
 
 要在自己启动的任务报告完成时被唤醒一次，用[等待点](./waitpoints.md)：任务调用 `cortex-signal`，Cortex 不运行任何东西。
 
