@@ -107,6 +107,7 @@ test('a rewind transfers its admission to the edited resend ahead of waiting sen
   const adapter = new MockAdapter();
   const runner = new AgentRunner({
     tryInject: async () => false,
+    admit: async () => false,
     track: () => {},
     execute: async (ctx) => { executions.push(ctx.userMessage); },
   });

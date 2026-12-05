@@ -54,6 +54,14 @@ function Probe() {
   return null;
 }
 
+/** Let async query results land, one act-wrapped tick at a time, until `check` passes. */
+async function settle(check: () => void): Promise<void> {
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
+    check();
+  });
+}
+
 function Wrapper({ children }: { children: ReactNode }) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
@@ -67,11 +75,9 @@ describe('CurrentProjectProvider', () => {
           <CurrentProjectProvider><Probe /></CurrentProjectProvider>
         </Wrapper>,
       );
-      // The session window arrives from an async request; react-query notifies on a later tick.
-      await new Promise((resolve) => setTimeout(resolve, 10));
     });
-
-    expect(observed?.currentProjectId).toBe('beta');
+    // The session window arrives from an async request; react-query notifies on a later tick.
+    await settle(() => expect(observed?.currentProjectId).toBe('beta'));
     expect(observed?.projects.map((project) => project.id)).toEqual(['alpha', 'beta']);
 
     act(() => observed?.setCurrentProject('alpha'));
@@ -95,9 +101,8 @@ describe('CurrentProjectProvider', () => {
           <CurrentProjectProvider><LocalProbe /></CurrentProjectProvider>
         </QueryClientProvider>,
       );
-      await new Promise((resolve) => setTimeout(resolve, 10));
     });
-    expect(current).toBe('beta');
+    await settle(() => expect(current).toBe('beta'));
 
     const window = queryClient.getQueryData<{ direct: Array<Record<string, unknown>> }>(['sessions.window']);
     await act(async () => {

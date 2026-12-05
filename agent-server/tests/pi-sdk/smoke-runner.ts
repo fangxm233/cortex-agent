@@ -67,7 +67,7 @@ function assertEvents(events: PiRawEvent[], quotas: CodexQuotaReading[]): void {
   assert.ok(events.some(event => event.type === 'message_update'), 'streaming events forwarded');
   assert.equal(quotas.length, 6, 'real response headers trigger every quota callback');
   for (const reading of quotas) assert.deepEqual(reading, {
-    provider: 'openai-codex', planType: 'smoke',
+    provider: 'openai-codex', planType: 'smoke', status: 200,
     windows: [{ type: 'codex_primary', utilization: 0.25, resetsAt: 2000000000 }],
   });
 }

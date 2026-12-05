@@ -9,7 +9,9 @@ vi.mock('@/lib/trpc', () => ({ useTRPC: () => ({ sessions: {
   setStarred: { mutationOptions: () => ({ mutationFn: rpc.star }) },
   rename: { mutationOptions: () => ({ mutationFn: rpc.rename }) },
   delete: { mutationOptions: () => ({ mutationFn: rpc.remove }) },
+  window: { queryFilter: () => ({ queryKey: ['sessions', 'window'] }) },
   list: { queryFilter: () => ({ queryKey: ['sessions', 'list'] }) },
+  get: { queryFilter: () => ({ queryKey: ['sessions', 'get'] }) },
 } }) }));
 vi.mock('@/i18n', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/i18n')>();
@@ -66,7 +68,7 @@ describe.each([false, true])('shared metadata menu (touch=%s)', (touch) => {
     expect(rpc.star).toHaveBeenLastCalledWith({ sessionId: 'stable-1', starred: true }, expect.anything());
     await click('Unstar');
     expect(rpc.star).toHaveBeenLastCalledWith({ sessionId: 'stable-1', starred: false }, expect.anything());
-    expect(client.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['sessions', 'list'] });
+    expect(client.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['sessions', 'window'] });
   });
   it('disables actions for a draft', async () => {
     mount(null, touch);
@@ -95,7 +97,7 @@ it('rejects empty and overlong trimmed titles; saves only a trimmed display labe
   change(`  ${'x'.repeat(60)}  `); await save();
   expect(rpc.rename).toHaveBeenCalledWith({ sessionId: 'stable-1', label: 'x'.repeat(60) }, expect.anything());
   expect(renderer.root.findAllByType('input')).toHaveLength(0);
-  expect(client.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['sessions', 'list'] });
+  expect(client.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['sessions', 'window'] });
 });
 it('retains the draft and shows a failed rename, allowing retry', async () => {
   rpc.rename.mockRejectedValueOnce(new Error('Rename failed'));
@@ -156,7 +158,7 @@ describe('delete', () => {
     await click('Delete');
     expect(dialog.confirm).toHaveBeenCalledWith(expect.objectContaining({ tone: 'danger', title: 'Delete “Current title”?' }));
     expect(rpc.remove).toHaveBeenCalledWith({ sessionId: 'stable-1' }, expect.anything());
-    expect(client.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['sessions', 'list'] });
+    expect(client.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['sessions', 'window'] });
     expect(onDeleted).toHaveBeenCalledTimes(1);
   });
   it('does nothing when the confirmation is declined', async () => {

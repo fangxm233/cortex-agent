@@ -11,7 +11,9 @@ vi.mock('@/lib/trpc', () => ({ useTRPC: () => ({ sessions: {
   setStarred: { mutationOptions: () => ({ mutationFn: rpc.star }) },
   rename: { mutationOptions: () => ({ mutationFn: rpc.rename }) },
   delete: { mutationOptions: () => ({ mutationFn: rpc.remove }) },
+  window: { queryFilter: () => ({ queryKey: ['sessions', 'window'] }) },
   list: { queryFilter: () => ({ queryKey: ['sessions', 'list'] }) },
+  get: { queryFilter: () => ({ queryKey: ['sessions', 'get'] }) },
 } }) }));
 vi.mock('@/i18n', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/i18n')>();

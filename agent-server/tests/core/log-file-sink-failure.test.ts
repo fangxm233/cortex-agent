@@ -26,6 +26,8 @@ function captureUncaught(): Error[] {
 test('a log file that fails to open or write turns the file sink off instead of crashing', async () => {
   restoreFns.push(setProcessLogPolicy({ consoleToStderr: false, files: true, console: false }));
   // A directory at the log path fails the stream asynchronously, the way ENOSPC fails a write.
+  // A seeded test home may already hold today's log as a file.
+  fs.rmSync(todayLogFile(), { force: true, recursive: true });
   fs.mkdirSync(todayLogFile(), { recursive: true });
   const uncaught = captureUncaught();
   const log = createLogger('sink-test');

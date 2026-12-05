@@ -100,7 +100,7 @@ test('evidence-enabled preflight rate limit creates no attempt evidence and keep
 
 // --- the skip gate and its notice ---
 
-test('a single-attempt run skips the engine when its connection is rate-limited and narrates the error', async (t) => {
+test('a single-attempt run skips the engine when its connection is rate-limited and leaves the notice to its caller', async (t) => {
   const rl = await home.initThrottle(['subscription']);
   t.onTestFinished(() => rl._testReset());
   const { observer, events } = collector();
@@ -111,13 +111,12 @@ test('a single-attempt run skips the engine when its connection is rate-limited 
   assert.ok(result.rateLimitMessage?.includes('subscription'));
   assert.equal(result.rateLimitProvider, 'anthropic');
   assert.equal(result.sessionId, null);
-  // No engine was spawned: the only prose is the synthesized terminal card.
+  // No engine was spawned and the input never went out: the caller keeps it unsent and shows the
+  // quota pause, so the run itself writes no error card.
+  assert.equal(result.inputNotDispatched, true);
   assert.deepEqual(
-    events
-      .filter((event): event is Extract<RunEvent, { type: 'assistant_text' }> =>
-        event.type === 'assistant_text')
-      .map((event) => ({ text: event.text, level: event.noticeLevel })),
-    [{ text: 'Rate limited', level: 'error' }],
+    events.filter((event) => event.type === 'assistant_text'),
+    [],
   );
 });
 
