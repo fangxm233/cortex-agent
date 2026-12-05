@@ -1,6 +1,6 @@
 {
   "name": "@cortex-agent/client",
-  "version": "2026.10.15",
+  "version": "2026.12.5",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
   "description": "Cortex remote agent client — receives commands from @cortex-agent/server via WebSocket",
