@@ -1,5 +1,5 @@
 // The work a quota pause is holding, by session, and what a person can do with it: send it on now
-// (it runs as their turn, past the soft pause and the stop) or drop it.
+// (it runs as their turn, past every quota pause and the stop) or drop it.
 import { createLogger } from '@core/log.js';
 import { runRegistry } from '@core/run-registry.js';
 import { resolveRateLimitProvider } from '@domain/agents/provider-run-lifecycle.js';

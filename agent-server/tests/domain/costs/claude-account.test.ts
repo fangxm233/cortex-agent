@@ -190,6 +190,13 @@ describe('HttpClaudeAccountClient', () => {
     assert.equal(vi.mocked(fetch).mock.calls.length, 0);
   });
 
+  test('an expired login is a read failure that says so, not a silent absence', async () => {
+    const fetch = vi.fn() as unknown as typeof globalThis.fetch;
+    const expired = new HttpClaudeAccountClient({ credentials: async () => null, loginExpired: () => true, fetch });
+    await assert.rejects(expired.readUsage(), /expired/i);
+    assert.equal(vi.mocked(fetch).mock.calls.length, 0);
+  });
+
   test('a claim names the program, the grant and an idempotency key', async () => {
     const fetch = vi.fn(async () => json({
       result: 'reset', reason: null, resets_left: 0, cleared: ['five_hour', 'seven_day'],

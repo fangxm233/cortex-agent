@@ -47,6 +47,7 @@ export const uiextraEn = {
   'ux.usage.codexFailed': 'OpenAI Codex usage collection failed: ${error}',
   'ux.usage.codexAccountFailed': 'OpenAI Codex account read failed, showing the last observed usage: ${error}',
   'ux.usage.claudeAccountFailed': 'Claude account read failed, showing the last observed usage: ${error}',
+  'ux.usage.claudeLoginExpired': 'the login has expired; usage updates again after the next Claude Code run on this account',
   'ux.usage.spendFailed': 'Spend could not be read, showing the last known figures: ${error}',
 } as const;
 
@@ -92,5 +93,6 @@ export const uiextraZh: Record<keyof typeof uiextraEn, string> = {
   'ux.usage.codexFailed': 'OpenAI Codex 用量采集失败：${error}',
   'ux.usage.codexAccountFailed': 'OpenAI Codex 账号读取失败，显示上次观测的用量：${error}',
   'ux.usage.claudeAccountFailed': 'Claude 账号读取失败，显示上次观测的用量：${error}',
+  'ux.usage.claudeLoginExpired': '登录已过期，该账号下次运行 Claude Code 后恢复更新',
   'ux.usage.spendFailed': '无法读取花费，显示上次已知的数值：${error}',
 };

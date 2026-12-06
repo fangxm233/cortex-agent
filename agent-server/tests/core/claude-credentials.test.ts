@@ -9,6 +9,7 @@ import {
   claudeCredentialsPath,
   claudeKeychainCredential,
   claudeKeychainService,
+  claudeLoginExpired,
   claudeSubscriptionLogin,
   officialApiKeyConnection,
   resolveAnthropicApiKey,
@@ -153,6 +154,13 @@ test('an expired access token is not a credential — only Claude Code can refre
     now: () => 2_000_000,
   });
   assert.equal(credential, null);
+});
+
+test('only a signed-in store whose access token has run out counts as an expired login', () => {
+  const deps = (files: Record<string, string>) => ({ claudeConfigDir: CLAUDE_DIR, readFile: reader(files), now: () => 2_000_000 });
+  assert.equal(claudeLoginExpired(deps({ [CREDENTIALS]: oauthFile({ expiresAt: 1_000 }) })), true);
+  assert.equal(claudeLoginExpired(deps({ [CREDENTIALS]: oauthFile({ expiresAt: 4_000_000_000_000 }) })), false);
+  assert.equal(claudeLoginExpired(deps({})), false);
 });
 
 test('a host with no store at all yields no credential rather than an error', () => {

@@ -23,14 +23,13 @@ export function runQuotaPurpose(context: AdmissionContext): 'human' | 'automatic
     ? 'automatic' : 'human';
 }
 
-/** A person's turn passes the throttle and soft policy, never a confirmed hard quota latch. A run
- *  not opened by a person passes the throttle only when it declares itself theirs (a child of a
- *  person's turn). */
+/** A person's turn, or a run declared theirs (a child of their turn), goes to the provider past the
+ *  throttle and every quota pause, hard ones included; only the provider's own refusal stops it.
+ *  Any other run stops at either. */
 export function shouldSkipAttempt(selection: EngineSelection, opts: AdmissionContext): boolean {
   const purpose = runQuotaPurpose(opts);
-  if (quotaPauseFor(selection, purpose)) return true;
   const person = purpose === 'human' && (opts.isUserInitiated || opts.quotaPurpose === 'human');
-  return !person && configIsRateLimited(selection);
+  return !person && (quotaPauseFor(selection, purpose) !== null || configIsRateLimited(selection));
 }
 
 export function attemptProvider(selection: Parameters<typeof resolveRateLimitProvider>[0]): string {

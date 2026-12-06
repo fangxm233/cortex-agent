@@ -26,7 +26,6 @@ export interface QuotaTurnDeps {
   hasWaiting(sessionId: string): Promise<boolean>;
   hasItem?(id: string): Promise<boolean>;
   save(item: DeferredDeliveryItem): Promise<unknown>;
-  holdHuman(ctx: AgentRunnerCtx, target: DeferredDeliveryTarget): Promise<void>;
   notify(target: DeferredDeliveryTarget, pause: QuotaPause): Promise<void>;
   retry(batchId: string, attemptId: string, reason: string): Promise<void>;
   uncertain(batchId: string, attemptId: string, reason: string): Promise<void>;
@@ -65,7 +64,7 @@ const defaultDeps: QuotaTurnDeps = {
   context: quotaTurnContext, ensureTarget: ensureTurnTarget, pause: turnQuotaPause,
   hasWaiting: id => deferredDeliveries.hasWaiting(id),
   hasItem: id => deferredDeliveries.repo.hasItem(id),
-  save: item => deferredDeliveries.defer(item), holdHuman: retainHumanUnsent,
+  save: item => deferredDeliveries.defer(item),
   notify: publishQuotaPause,
   retry: (...args) => deferredDeliveries.repo.retryBatch(...args),
   uncertain: async (...args) => {
@@ -81,29 +80,23 @@ export async function alreadyDeferredAutomatic(ctx: AgentRunnerCtx, deps: QuotaT
   return !!target && !!await deps.hasItem?.(deliveryItemId(ctx, target));
 }
 
-/** True means durably held, not delivered/consumed. Failures propagate to the source's outbox. */
+/** True means durably held, not delivered/consumed. Failures propagate to the source's outbox.
+ *  A person's turn, and held work they send on by hand, goes to the provider past every quota
+ *  pause, hard ones included: only the provider's own refusal holds it (`retainRejectedTurn`). */
 export async function admitOrDeferTurn(ctx: AgentRunnerCtx, deps: QuotaTurnDeps = defaultDeps): Promise<boolean> {
   const context = await deps.context(ctx.channel);
   if (await rejectChangedTarget(ctx, context.target, deps)) return true;
   const purpose = deliveryPurpose(ctx.message);
-  if (purpose === 'automatic' && !ctx.deferredBatch && !ctx.queuedDelivery && context.target
-    && await deps.hasItem?.(deliveryItemId(ctx, context.target))) return true;
-  const pause = deps.pause(context.selection, quotaGatePurpose(ctx.message));
-  const backlog = purpose === 'automatic' && !ctx.deferredBatch && !ctx.queuedDelivery && context.target
-    && await deps.hasWaiting(context.target.sessionId);
+  const fresh = purpose === 'automatic' && !ctx.deferredBatch && !ctx.queuedDelivery ? context.target : null;
+  if (fresh && await deps.hasItem?.(deliveryItemId(ctx, fresh))) return true;
+  const gate = quotaGatePurpose(ctx.message);
+  const pause = gate === 'human' ? null : deps.pause(context.selection, gate);
+  const backlog = !!fresh && await deps.hasWaiting(fresh.sessionId);
   if (!pause && !backlog) return false;
   const target = context.target ?? await deps.ensureTarget(ctx);
-  await retainAdmittedTurn(ctx, target, purpose, pause, deps);
-  return true;
-}
-
-async function retainAdmittedTurn(
-  ctx: AgentRunnerCtx, target: DeferredDeliveryTarget, purpose: DeliveryPurpose,
-  pause: QuotaPause | null, deps: QuotaTurnDeps,
-): Promise<void> {
-  if (purpose === 'human') await deps.holdHuman(ctx, target);
-  else await retainAutomatic(ctx, target, deps);
+  await retainAutomatic(ctx, target, deps);
   if (pause) await deps.notify(target, pause);
+  return true;
 }
 
 async function rejectChangedTarget(

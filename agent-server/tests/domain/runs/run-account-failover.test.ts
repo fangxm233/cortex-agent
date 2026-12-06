@@ -96,11 +96,11 @@ function pauseRoutes(routes: string[], kind: 'soft' | 'hard' = 'hard'): void {
 describe('quota admission at the actual attempt', () => {
   beforeEach(() => home.rl._testReset());
 
-  it('blocks hard quota for human input without opening or killing a backend', async () => {
+  it('stops background work at a hard quota without opening a backend; a person\'s turn still opens', async () => {
     pauseRoutes(['subscription']);
-    const own = await run(request(true));
-    expect(own.result.rateLimited).toBe(true);
+    expect((await run(request(false))).result.rateLimited).toBe(true);
     expect(attempt.startAttempt).not.toHaveBeenCalled();
+    expect((await run(request(true))).started?.attempt.connection).toBe('subscription');
   });
 
   it('soft quota blocks automatic context even when the old flag says user initiated', async () => {
@@ -118,8 +118,9 @@ describe('quota admission at the actual attempt', () => {
     expect((await run(request(true))).started?.attempt.connection).toBe('school');
     attempt.startAttempt.mockClear();
     pauseRoutes(['subscription', 'school']);
-    expect((await run(request(true))).result.rateLimited).toBe(true);
+    expect((await run(request(false))).result.rateLimited).toBe(true);
     expect(attempt.startAttempt).not.toHaveBeenCalled();
+    expect((await run(request(true))).started?.attempt.connection).toBe('subscription');
   });
 
   it('rechecks the chosen failover candidate immediately before opening it', async () => {
@@ -130,17 +131,17 @@ describe('quota admission at the actual attempt', () => {
       if (selection.connection === 'school' && ++candidateChecks === 1) return null;
       return { kind: 'hard', provider: 'anthropic', route: selection.connection!, windows: [] };
     });
-    expect((await run(request(true))).result.rateLimited).toBe(true);
+    expect((await run(request(false))).result.rateLimited).toBe(true);
     expect(attempt.startAttempt).not.toHaveBeenCalled();
   });
 
   it('pins and checks a computed Claude connection rather than only a null session choice', async () => {
     pauseRoutes(['subscription']);
-    const req = request(true);
+    const req = request(false);
     req.selection = { ...req.selection, connection: null };
     expect((await run(req)).result.rateLimited).toBe(true);
     expect(attempt.startAttempt).not.toHaveBeenCalled();
-    expect(quota.pause).toHaveBeenCalledWith(expect.objectContaining({ connection: 'subscription' }), 'human');
+    expect(quota.pause).toHaveBeenCalledWith(expect.objectContaining({ connection: 'subscription' }), 'automatic');
   });
 });
 

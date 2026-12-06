@@ -1006,7 +1006,7 @@ test('a fresh reading never activates a throttle or lifts an outage', async (t) 
 });
 
 
-test('hard quota rejection precedes missing reset and disabled soft policy guards', async (t) => {
+test('hard quota rejection precedes disabled soft policy and a soft clear; a missing reset is bounded by the window', async (t) => {
   const quota = await import('../src/domain/costs/quota-admission.js');
   t.onTestFinished(() => quota.disposeQuotaAdmission());
   const mod = await freshModuleWithCleanup(t);
@@ -1023,7 +1023,7 @@ test('hard quota rejection precedes missing reset and disabled soft policy guard
   assert.equal(quota.quotaPauseFor(selection, 'maintenance')?.kind, 'hard');
   await mod.clearThrottle('anthropic::work');
   assert.equal(quota.quotaPauseFor(selection, 'human')?.kind, 'hard');
-  assert.equal(blocks[0].windows[0].resetsAt, null);
+  assert.ok(Math.abs(blocks[0].windows[0].resetsAt! - (Date.now() / 1000 + 7 * 86_400)) < 5);
 });
 
 

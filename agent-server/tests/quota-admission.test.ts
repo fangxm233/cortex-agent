@@ -132,14 +132,47 @@ test('PI default login and explicit account routes are distinct', async () => {
   expect(pause('maintenance', ref)?.kind).toBe('hard');
 });
 
-test('disabled soft policy never bypasses a confirmed unknown-reset rejection', async () => {
+test('disabled soft policy never bypasses a refusal, which without a reset ends a window span later', async () => {
   await updateSettings({ providerRateLimits: { anthropic: { enabled: false } } });
   await reject();
   for (const purpose of ['human', 'automatic', 'maintenance'] as const) {
-    expect(pause(purpose)).toMatchObject({ kind: 'hard', windows: [{ type: 'five_hour', resetsAt: null }] });
+    expect(pause(purpose)).toMatchObject({ kind: 'hard', windows: [{ type: 'five_hour', resetsAt: NOW / 1000 + 5 * 3600 }] });
   }
-  await vi.advanceTimersByTimeAsync(30 * 24 * 3600 * 1000);
-  expect(pause('human')?.kind).toBe('hard');
+  await vi.advanceTimersByTimeAsync(5 * 3600 * 1000);
+  expect(pause('human')).toBeNull();
+});
+
+test('a weekly refusal without a reset lasts at most a week', async () => {
+  await reject('seven_day');
+  expect(pause('maintenance')?.windows).toEqual([{ type: 'seven_day', resetsAt: NOW / 1000 + 7 * 86_400 }]);
+});
+
+test('a refusal without a reset ends at the same window\'s measured reset when that lies ahead', async () => {
+  observeQuotaUsage([usage({ windows: [
+    { type: 'five_hour', utilization: 1, resetsAt: NOW / 1000 + 600 },
+    { type: 'seven_day', utilization: 0.4, resetsAt: NOW / 1000 + 86_400 },
+  ] })]);
+  await flushQuotaAdmission();
+  await reject();
+  expect(pause('maintenance')?.windows).toEqual([{ type: 'five_hour', resetsAt: NOW / 1000 + 600 }]);
+  await vi.advanceTimersByTimeAsync(600_000);
+  expect(pause('maintenance')).toBeNull();
+});
+
+test('a measured reset from before the refusal is stale, so the window span applies', async () => {
+  observeQuotaUsage([usage({ observedAt: NOW / 1000 - 7200, windows: [{ type: 'five_hour', utilization: 1, resetsAt: NOW / 1000 - 60 }] })]);
+  await flushQuotaAdmission();
+  await reject();
+  expect(pause('maintenance')?.windows).toEqual([{ type: 'five_hour', resetsAt: NOW / 1000 + 5 * 3600 }]);
+});
+
+test('a stored refusal without a reset is bounded when loaded, then expires', async () => {
+  saved = [{ provider: 'anthropic', route: 'work', windows: [{ type: 'five_hour', resetsAt: null, observedAt: NOW - 3_600_000 }] }];
+  await boot();
+  expect(pause('maintenance')?.windows).toEqual([{ type: 'five_hour', resetsAt: NOW / 1000 + 4 * 3600 }]);
+  expect(saved[0].windows[0].resetsAt).toBe(NOW / 1000 + 4 * 3600);
+  await vi.advanceTimersByTimeAsync(4 * 3600 * 1000);
+  expect(pause('maintenance')).toBeNull();
 });
 
 test.each(['rpm', 'requests', 'outage', '429', '529', 'auth', 'network'])('generic %s is not a hard quota rejection', async (type) => {

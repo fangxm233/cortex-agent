@@ -22,9 +22,12 @@ test('user-initiated runs bypass cached throttle state', async () => {
   await home.initThrottle(['subscription']);
   expect(shouldSkipAttempt(selection, { isUserInitiated: true })).toBe(false);
 });
-test('hard quota blocks even a human whose legacy throttle bypass is set', () => {
+test('a person\'s turn goes past a hard quota block; other runs stop at it', () => {
   quota.pause.mockReturnValue({ kind: 'hard', provider: 'anthropic', route: 'subscription', windows: [] });
-  expect(shouldSkipAttempt(selection, { isUserInitiated: true })).toBe(true);
+  expect(shouldSkipAttempt(selection, { isUserInitiated: true })).toBe(false);
+  expect(shouldSkipAttempt(selection, { isUserInitiated: false, quotaPurpose: 'human' })).toBe(false);
+  expect(shouldSkipAttempt(selection, { quotaPurpose: 'automatic' })).toBe(true);
+  expect(shouldSkipAttempt(selection, {})).toBe(true);
 });
 test('trusted quota purpose wins over legacy user flags; scheduled work is automatic', () => {
   shouldSkipAttempt(selection, { quotaPurpose: 'automatic', isUserInitiated: true });
@@ -33,7 +36,7 @@ test('trusted quota purpose wins over legacy user flags; scheduled work is autom
   expect(quota.pause).toHaveBeenLastCalledWith(selection, 'automatic');
   shouldSkipAttempt(selection, { isUserInitiated: false, trigger: 'user' });
   expect(quota.pause).toHaveBeenLastCalledWith(selection, 'automatic');
-  shouldSkipAttempt(selection, { isUserInitiated: false, quotaPurpose: 'human' });
+  shouldSkipAttempt(selection, {});
   expect(quota.pause).toHaveBeenLastCalledWith(selection, 'human');
 });
 test('provider attribution and credential classification use the selected backend', () => {

@@ -87,9 +87,13 @@ test('idle automatic reports remain held at 80%, merge recovery, and dedupe a so
   assert.equal(injections, 0, 'a source retry after consumption cannot reinsert a completed deferred event');
 });
 
-test('human live input passes both gates; without a live run hard exhaustion persists it unsent', async () => {
-  const f = await fixture(); let injected = 0; let live = true;
-  const runner = new AgentRunner({ tryInject: async () => { if (!live) return false; injected++; return true; } });
+test('human input passes soft and hard gates: injected into a live run, else it opens a turn rather than waiting unsent', async () => {
+  const f = await fixture(); let injected = 0; let live = true; let executed = 0;
+  const queued: Array<() => Promise<void>> = [];
+  const runner = new AgentRunner({
+    tryInject: async () => { if (!live) return false; injected++; return true; }, track: () => {},
+    enqueue: (_ch, fn) => { queued.push(fn); return true; }, execute: async () => { executed++; },
+  });
   await deliverToSession({ channel: f.channel, text: 'human soft', origin: 'web-user', adapter: f.adapter, route: ctx => runner.route(ctx) });
   assert.equal(injected, 1);
   await recordQuotaRejection({ status: 'rejected', rateLimitType: 'five_hour' }, { provider: 'anthropic', mode: 'subscription' });
@@ -97,8 +101,10 @@ test('human live input passes both gates; without a live run hard exhaustion per
   assert.equal(injected, 2);
   live = false;
   await deliverToSession({ channel: f.channel, text: 'human hard idle', origin: 'web-user', adapter: f.adapter, route: ctx => runner.route(ctx) });
-  assert.ok((await pendingInjectionRepo.listBySession(f.sessionId)).some(row => row.text === 'human hard idle' && row.unsentAt));
-  assert.equal(await deferredDeliveries.hasWaiting(f.sessionId), false, 'hard-blocked human text is not automatic backlog');
+  await queued[0]();
+  assert.equal(executed, 1);
+  assert.equal((await pendingInjectionRepo.listBySession(f.sessionId)).some(row => row.unsentAt), false);
+  assert.equal(await deferredDeliveries.hasWaiting(f.sessionId), false, 'human text is never automatic backlog');
 });
 
 test('autoResume false retains backlog across recovery without starting a model turn', async () => {

@@ -81,6 +81,10 @@ interface AdmissionState {
 const log = createLogger('quota-admission');
 const mutations = new AsyncMutex();
 let active: AdmissionState | null = null;
+const HOUR_MS = 3_600_000;
+/** The longest a refused window can last, by type; any other window is weekly. */
+const WINDOW_SPAN_MS: Record<string, number> = { five_hour: 5 * HOUR_MS, codex_primary: 5 * HOUR_MS };
+const WEEK_MS = 7 * 24 * HOUR_MS;
 
 function key(provider: string, route: string): string {
   return JSON.stringify([provider, route]);
@@ -162,6 +166,23 @@ function retainedBlocks(state: AdmissionState, recover: boolean): HardQuotaBlock
   }).filter((block) => block.windows.length > 0);
 }
 
+/** A refusal without a reset still ends: at the same window's measured reset when that lies after
+ *  the refusal, else one window span after it, since no window outlasts its own length. */
+function boundedReset(state: AdmissionState, provider: string, route: string, window: HardQuotaWindow): number {
+  const measured = mergeQuotaEvidence(state.evidence, [...state.pendingEvidence])
+    .filter((item) => item.provider === provider && item.route === route
+      && sameWindowIdentity(window.type, window.label, item))
+    .map((item) => epochMs(item.resetsAt))
+    .find((reset): reset is number => reset !== null && reset > window.observedAt);
+  return Math.ceil((measured ?? window.observedAt + (WINDOW_SPAN_MS[window.type] ?? WEEK_MS)) / 1000);
+}
+
+function withBoundedResets(state: AdmissionState, block: HardQuotaBlock): HardQuotaBlock {
+  const windows = block.windows.map((window) => epochMs(window.resetsAt) !== null ? window
+    : { ...window, resetsAt: boundedReset(state, block.provider, block.route, window) });
+  return { ...block, windows };
+}
+
 function windowCount(blocks: HardQuotaBlock[]): number {
   return blocks.reduce((sum, block) => sum + block.windows.length, 0);
 }
@@ -195,12 +216,12 @@ export async function initQuotaAdmission(options: QuotaAdmissionOptions = {}): P
     const evidence = await state.persistence.loadEvidence?.() ?? [];
     const records = await (options.loadUsage ?? (() => providerStateRepo.getProviderUsage()))();
     if (active !== state) return;
-    state.blocks = structuredClone(blocks);
     state.evidence = structuredClone(evidence);
     rememberUsage(state, records);
     stageEvidence(state, records, true);
+    state.blocks = structuredClone(blocks).map((block) => withBoundedResets(state, block));
     const retained = retainedBlocks(state, true);
-    if (windowCount(retained) !== windowCount(blocks)) await publish(state, retained);
+    if (JSON.stringify(retained) !== JSON.stringify(blocks)) await publish(state, retained);
     await publishEvidence(state);
     if (active !== state) return;
     state.audit.record(state.evidence, records, state.now());
@@ -307,7 +328,7 @@ export async function recordQuotaRejection(
 ): Promise<void> {
   const state = active;
   if (!state || !source || rawInfo?.status !== 'rejected' || !QUOTA_TYPES.has(rawInfo.rateLimitType ?? '')) return;
-  const incoming = rejectionBlock(rawInfo, source, state.now());
+  const incoming = withBoundedResets(state, rejectionBlock(rawInfo, source, state.now()));
   if (!incoming.provider || !addRejection(state, incoming)) return;
   state.observed.add(incoming);
   schedule(state);

@@ -5,16 +5,16 @@ const target = { sessionId: 's1', channel: 'web:s1', backend: 'claude', backendS
 const selection = { backend: 'claude', model: 'opus', connection: 'school' } as any;
 const pause = { kind: 'soft', provider: 'anthropic', route: 'school', windows: [] } as any;
 function setup(origin = 'monitor') {
-  const saved: any[] = []; const held: any[] = []; const notices: any[] = [];
+  const saved: any[] = []; const notices: any[] = [];
   const ctx = { channel: target.channel, message: { ref: { messageId: 'm1' }, raw: { deliveryOrigin: origin, deliveryId: 'source:1' } }, userMessage: 'report', adapter: {} } as any;
   const deps: QuotaTurnDeps = {
     context: async () => ({ target, selection }), ensureTarget: async () => target,
     pause: (_s, purpose) => purpose === 'human' ? null : pause,
     hasWaiting: async () => false, save: async item => { saved.push(item); },
-    holdHuman: async (_ctx, t) => { held.push(t); }, notify: async (_t, why) => { notices.push(why.kind); },
+    notify: async (_t, why) => { notices.push(why.kind); },
     retry: async () => {}, uncertain: async () => {},
   };
-  return { ctx, deps, saved, held, notices };
+  return { ctx, deps, saved, notices };
 }
 
 test('durable source ownership is checked without invoking any quota policy', async () => {
@@ -52,11 +52,22 @@ test('a persistence failure cannot be reported to the producer as accepted', asy
   await assert.rejects(admitOrDeferTurn(r.ctx, r.deps), /disk full/);
   assert.equal(r.notices.length, 0);
 });
-test('human passes soft gate but hard block keeps it unsent rather than queuing an automatic retry', async () => {
-  const r = setup('web-user'); assert.equal(await admitOrDeferTurn(r.ctx, r.deps), false);
+test('a person\'s input goes to the provider past any quota pause, a hard one included', async () => {
+  const r = setup('web-user');
   r.deps.pause = () => ({ ...pause, kind: 'hard' });
+  assert.equal(await admitOrDeferTurn(r.ctx, r.deps), false);
+  assert.equal(r.saved.length, 0); assert.equal(r.notices.length, 0);
+});
+test('held reports sent on by hand pass a hard block; automatic ones stay held', async () => {
+  const r = setup('worker-result'); let retried = 0;
+  r.deps.pause = () => ({ ...pause, kind: 'hard' });
+  r.deps.retry = async () => { retried++; };
+  r.ctx.deferredBatch = { id: 'batch', attemptId: 'attempt', target, consumed: false };
   assert.equal(await admitOrDeferTurn(r.ctx, r.deps), true);
-  assert.equal(r.saved.length, 0); assert.equal(r.held.length, 1);
+  assert.equal(retried, 1);
+  r.ctx.message.raw.quotaBypass = true;
+  assert.equal(await admitOrDeferTurn(r.ctx, r.deps), false);
+  assert.equal(retried, 1);
 });
 test('new arrivals join existing durable backlog even after the quota gate clears', async () => {
   const r = setup('worker-result'); r.deps.pause = () => null; r.deps.hasWaiting = async () => true;

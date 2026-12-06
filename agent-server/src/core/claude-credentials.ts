@@ -192,6 +192,13 @@ function liveAccessToken(store: ClaudeStoreCredential | null, deps: ClaudeCreden
   return store.accessToken;
 }
 
+/** Signed in through Claude's plaintext store, but its access token has run out: only Claude Code
+ *  can refresh it, on its next run. */
+export function claudeLoginExpired(deps: ClaudeCredentialDeps = {}): boolean {
+  const store = readClaudeStore(deps);
+  return !!store?.accessToken && liveAccessToken(store, deps) === null;
+}
+
 /** The access token from Claude's plaintext store, or null when there is none or it has already
  *  expired. */
 function claudeStoreToken(deps: ClaudeCredentialDeps): string | null {

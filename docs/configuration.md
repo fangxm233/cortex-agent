@@ -1015,11 +1015,12 @@ account until its reset. An outage row offers **Clear now**, which ends that pro
 outage window.
 
 **Held work** lists, by session, what the pauses hold: reports waiting for delivery, an
-interrupted turn waiting to resume, and a person's messages a hard block left unsent,
+interrupted turn waiting to resume, and a person's messages that could not be sent,
 with the age of the oldest item. Clicking a title opens the session. **Send now**
 delivers the session's held reports, or continues its waiting resume, as a person's
-turn: it passes soft pauses and the five-hour stop, while a hard block still applies. A
-session that is running is left alone, and the row says so. **Discard** takes a second
+turn: like any person's turn it passes soft pauses, the five-hour stop and a hard block,
+and goes straight to the provider. If the provider still refuses, the work is held again
+until the reset. A session that is running is left alone, and the row says so. **Discard** takes a second
 click to confirm, then drops the session's held reports and its waiting resume; their
 source events are marked done and are not delivered again. Unsent messages stay in the
 transcript.
@@ -1062,14 +1063,17 @@ not suspended or cancelled, and delivery to a live run does not regulate that ba
 internal model/tool cycle. Ending a running automatic turn is the job of the five-hour stop
 threshold, described above.
 
-A confirmed quota rejection is a separate hard block for that account and window,
-including maintenance. It takes effect immediately, while its persistent write is
-pending; a write failure keeps new attempts fail-closed. Human input that requires a new
-turn on a hard-blocked account appears as **unsent** in the Web transcript and is not
-automatically retried. Messages accepted into an existing live run keep its injection path.
-Switching the window off or releasing the account cannot erase a hard block. Each known
-reset releases only its own window; an unknown reset remains blocked until a newer,
-live, matching usage reading confirms recovery. Claude reports a rejection with its rate-limit event; on PI, a Codex
+A confirmed quota rejection is a separate hard block for that account and window. It
+holds automatic work and maintenance, and takes effect immediately, while its persistent
+write is pending; a write failure keeps new attempts fail-closed. A person's turn, and
+the subagents it starts, are not held by it: they go to the provider, so only the
+provider's own refusal stops them, and that refusal records the block again with its
+exact reset. Switching the window off or releasing the account cannot erase a hard block.
+Each block ends at its window's reset and releases only that window. A refusal that
+carries no reset takes the reset of the same window's latest measurement when that lies
+after the refusal, and otherwise ends one window length after it: five hours for a
+five-hour window, a week for the others. A newer, live, matching usage reading below the
+limit releases it earlier. Claude reports a rejection with its rate-limit event; on PI, a Codex
 response refused with HTTP 429 whose quota headers show a window at 100% is a rejection of
 that window. A PI turn the provider refuses for its usage limit while the account is held
 reports as rate-limited and resumes like a stopped turn; without that evidence the refusal

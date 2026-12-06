@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { claudeLoginExpired } from '@core/claude-credentials.js';
+import { t } from '@core/i18n.js';
 import { loadClaudeAccountCredentials } from '@domain/auth/claude-account-credentials.js';
 import type { UsageResetCredit, UsageResetCredits } from './usage-store.js';
 import type { AccountReading, AccountRedeemOutcome, AccountWindow, ResetAccount } from './reset-account.js';
@@ -37,6 +39,8 @@ export type ClaudeCredentialSource = () => Promise<ClaudeAccountCredentials | nu
 
 export interface ClaudeAccountClientDeps {
   credentials: ClaudeCredentialSource;
+  /** Signed in, but the access token ran out; a usage read then says so instead of finding none. */
+  loginExpired?: () => boolean;
   fetch?: typeof globalThis.fetch;
   baseUrl?: string;
   /** Idempotency key for one claim request. */
@@ -163,8 +167,9 @@ export class HttpClaudeAccountClient implements ResetAccount {
 
   async readUsage(): Promise<AccountReading | null> {
     const credentials = await this.deps.credentials();
-    if (!credentials) return null;
-    return parseClaudeUsage(await this.request(credentials, 'usage', 'GET', USAGE_PATH));
+    if (credentials) return parseClaudeUsage(await this.request(credentials, 'usage', 'GET', USAGE_PATH));
+    if (this.deps.loginExpired?.()) throw new Error(t('ux.usage.claudeLoginExpired'));
+    return null;
   }
 
   /** Spends one reset from the given grant. Claude always needs the grant named. */
@@ -198,10 +203,13 @@ export class HttpClaudeAccountClient implements ResetAccount {
 
 /** The daemon's Claude account, signed in through Claude Code's own OAuth login. */
 export const claudeAccountClient: ResetAccount = new HttpClaudeAccountClient({
-  credentials: () => loadClaudeAccountCredentials(),
+  credentials: () => loadClaudeAccountCredentials(), loginExpired: () => claudeLoginExpired(),
 });
 
 /** One additional Claude account, signed in on its own config dir. */
 export function claudeAccountClientFor(claudeConfigDir: string): ResetAccount {
-  return new HttpClaudeAccountClient({ credentials: () => loadClaudeAccountCredentials({ claudeConfigDir }) });
+  return new HttpClaudeAccountClient({
+    credentials: () => loadClaudeAccountCredentials({ claudeConfigDir }),
+    loginExpired: () => claudeLoginExpired({ claudeConfigDir }),
+  });
 }

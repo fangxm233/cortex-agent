@@ -5,11 +5,14 @@ import { recordMaintenanceQuotaRejection } from '../../src/orchestration/mainten
 const selection = { backend: 'claude', provider: null, connection: 'subscription', model: 'haiku', thinking: null } as const;
 afterEach(disposeQuotaAdmission);
 async function boot() { await initQuotaAdmission({ persistence: { load: async () => [], save: async () => {} }, loadUsage: async () => [] }); }
-test('a maintenance quota refusal latches its exact account without inventing a reset', async () => {
+test('a maintenance quota refusal latches its exact account until at most a window span later', async () => {
   await boot();
+  const now = Date.now();
   await recordMaintenanceQuotaRejection(new Error("refresh failed: You've hit your weekly limit · resets 12pm"), 'subscription');
   assert.equal(quotaPauseFor(selection, 'maintenance')?.kind, 'hard');
-  assert.deepEqual(quotaPauseFor(selection, 'human')?.windows, [{ type: 'seven_day', resetsAt: null }]);
+  const [window] = quotaPauseFor(selection, 'human')!.windows;
+  assert.equal(window.type, 'seven_day');
+  assert.ok(Math.abs(window.resetsAt! - (now / 1000 + 7 * 86_400)) < 5);
   assert.equal(quotaPauseFor({ ...selection, connection: 'school' }, 'human'), null);
 });
 test('generic RPM, outage, authentication and network errors cannot become quota latches', async () => {

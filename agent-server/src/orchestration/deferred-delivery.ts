@@ -23,7 +23,7 @@ export function deliveryPurpose(message: IncomingMessage): DeliveryPurpose {
 }
 
 /** Quota admission's view of a message: held work a person sent on by hand runs as their turn,
- *  past the soft pause and the stop. Everything else about it (retention, receipts) stays
+ *  past every quota pause and the stop. Everything else about it (retention, receipts) stays
  *  automatic. */
 export function quotaGatePurpose(message: IncomingMessage): DeliveryPurpose {
   return (message.raw as { quotaBypass?: boolean })?.quotaBypass ? 'human' : deliveryPurpose(message);
