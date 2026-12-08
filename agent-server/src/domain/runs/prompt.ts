@@ -52,8 +52,8 @@ export interface UserPromptOptions {
   userContext?: string | null;
   /** Names the project a session is bound to, so the agent knows where its findings belong. */
   project?: { id: string; contextDir: string } | null;
-  /** The conversation-history directory, so the agent can find any session's transcript. */
-  transcriptDir?: string | null;
+  /** Tell the agent how to find and cite earlier sessions (`cortex session`). */
+  sessionLookup?: boolean;
   /** The board this session is bound to, delivered once per binding. */
   board?: BoardPromptContext | null;
   /** Team mode, lead side: one roster line per active worker, and the unread routine updates
@@ -92,7 +92,7 @@ function ambientPrefixes(spec: UserPromptSpec, opts: UserPromptOptions): string[
     opts.userContext,
     spec.directive ? resolveSystemVars(spec.directive) : null,
     opts.project ? buildProjectBlock(opts.project) : null,
-    opts.transcriptDir ? buildTranscriptBlock(opts.transcriptDir) : null,
+    opts.sessionLookup ? buildTranscriptBlock() : null,
     opts.board ? buildBoardBlock(opts.board) : null,
     opts.team ? buildTeamBlock(opts.team.roster, opts.team.unread) : null,
     opts.worker ? buildWorkerBlock(opts.worker) : null,
@@ -117,8 +117,10 @@ function buildProjectBlock(project: { id: string; contextDir: string }): string 
     + `and record project-related findings and status updates there.`;
 }
 
-function buildTranscriptBlock(dir: string): string {
-  return `[Session Transcripts] The full transcript of any Cortex session is at ${dir}/<sessionId>.jsonl.`;
+function buildTranscriptBlock(): string {
+  return '[Session Transcripts] To find or read an earlier Cortex session, run `cortex session search <query>` and '
+    + '`cortex session show <id>` (`--help` for options). To point the user to a session, write '
+    + '[title](cortex://session/<id>); it shows as a link to that session.';
 }
 
 /** The lead's standing rules plus its live roster, re-sent every turn while it has workers. Unread

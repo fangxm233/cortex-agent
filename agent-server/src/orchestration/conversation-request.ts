@@ -14,7 +14,6 @@ import { projectStore } from '@domain/projects/index.js';
 import type { Project } from '@domain/projects/index.js';
 import { loadBoardPromptContext, type BoardPromptContext } from '@domain/boards/board-context.js';
 import { sessionStore, type Session } from '@store/session-registry-repo.js';
-import { CONVERSATION_HISTORY_DIR } from '@store/conversation-history-repo.js';
 import { cleanWorkspaceOf, copyIntoInputs } from '@core/workspace.js';
 import { allowedPathsKey, allowedPathsToDeliver, type AllowedPath } from '@core/allowed-paths.js';
 import { cleanRunPolicy } from '@domain/runs/clean-mode.js';
@@ -322,18 +321,18 @@ async function composeConversationPrompt(
   state: { teamLead: boolean },
 ): Promise<string> {
   const { backendSessionId, projectId } = opts.ids;
-  // USER.md, the project and the transcript location go out on a session's FIRST turn only (no
+  // USER.md, the project and the session-lookup pointer go out on a session's FIRST turn only (no
   // backend session yet): resume keeps them in history, so re-sending them just wastes tokens.
   const isFreshSession = backendSessionId === null;
-  // A clean session is told nothing that points outside its workspace: no project, no transcript
-  // folder, no board. The user profile, the directive and team blocks still go out.
+  // A clean session is told nothing that points outside its workspace: no project, no session
+  // lookup, no board. The user profile, the directive and team blocks still go out.
   const clean = cleanWorkspaceOf(opts.session) !== null;
   const composed = composeUserPrompt(agent.spec, opts.userMessage, {
     userContext: userProfileBlock(isFreshSession),
     project: clean ? null : resolveConversationProject({
       channel: opts.channel, projectId, isFreshSession, projectContext: agent.config.projectContext,
     }),
-    transcriptDir: isFreshSession && !clean ? CONVERSATION_HISTORY_DIR : null,
+    sessionLookup: isFreshSession && !clean,
     // Once per board binding rather than once per session (see resolveConversationBoard).
     board: clean ? null : await resolveConversationBoard(opts.session, { isFreshSession }),
     // Team mode: the lead's roster every turn while it has workers, a worker's orientation once.
