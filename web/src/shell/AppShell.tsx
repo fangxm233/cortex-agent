@@ -7,6 +7,7 @@ import { NotificationMount } from '@/features/notifications/NotificationMount';
 import { UpdateMount } from '@/features/update-prompt/UpdateMount';
 import { DockProvider, useDock } from '@/features/dock/DockProvider';
 import { NotesProvider } from '@/features/notes/NotesProvider';
+import { DesktopSessionRefProvider } from '@/features/session/composer/SessionRefLink';
 import { ShellProviders } from './ShellProviders';
 import { NavigationHistoryProvider } from './NavigationHistoryProvider';
 import { ShellModalHost } from './ShellModals';
@@ -25,7 +26,8 @@ import { ShellModalHost } from './ShellModals';
 //                    raising their modal.
 //   ShellProviders   the set both chromes mount — live stream, connection, current project, the
 //                    modal registry and the two viewers.
-//   the rest         desktop-only state: selected session, navigation history, notes.
+//   the rest         desktop-only state: selected session, navigation history, notes, and where
+//                    a referenced conversation opens.
 //
 // The dock sits outside the selected session but shows that session's tabs, so DockFollowsSession
 // hands the selection in.
@@ -36,7 +38,7 @@ export function AppShell() {
       <ShellProviders>
         <SelectedSessionProvider><NavigationHistoryProvider><NotesProvider>
           <DockFollowsSession />
-          <Outlet />
+          <DesktopSessionRefProvider><Outlet /></DesktopSessionRefProvider>
           <CommandPalette open={open} onOpenChange={setOpen} />
           <NotificationMount />
           <UpdateMount />

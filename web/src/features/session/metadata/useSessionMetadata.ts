@@ -97,7 +97,7 @@ export function useSessionMetadata(session: MetadataSession | null, fallbackErro
     void request.run(() => mutation.remove(session.sessionId), () => onDeleted?.());
   }
   return { ...request, ...rename, starred, disabled, toggleStar, saveRename, deleteSession, deleting,
-    title: session?.title ?? '', running: session?.running ?? false,
+    sessionId: session?.sessionId ?? null, title: session?.title ?? '', running: session?.running ?? false,
     openRename: () => { if (!disabled) rename.openRename(); } };
 }
 

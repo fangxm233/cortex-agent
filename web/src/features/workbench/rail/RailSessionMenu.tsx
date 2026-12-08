@@ -5,6 +5,7 @@ import { useVocab } from '@/i18n';
 import { SessionMetadata, type SessionMetadataActions } from '@/features/session/metadata/SessionMetadata';
 import { SessionMetadataMenuItems } from '@/features/session/metadata/SessionMetadataMenuItems';
 import type { RailSessionRow } from './rail-tree';
+import { useRailSessionRef } from './useRailSessionRef';
 
 // Metadata dialogs have no Dialog.Trigger. Restore this row's trigger after their focus scope
 // unmounts; the popover must not steal focus while handing off to the rename dialog.
@@ -19,9 +20,11 @@ function useDialogFocusReturn(dialogOpen: boolean, trigger: RefObject<HTMLButton
   }, [dialogOpen, trigger]);
 }
 
-function MenuContent({ actions, close, trigger, label }: {
+function MenuContent({ actions, close, trigger, label, row }: {
   actions: SessionMetadataActions; close: () => void; trigger: RefObject<HTMLButtonElement>; label: string;
+  row: RailSessionRow;
 }): JSX.Element {
+  const leading = useRailSessionRef(row);
   const dialogOpen = actions.renameOpen || !!actions.error;
   useDialogFocusReturn(dialogOpen, trigger);
   return <Popover.Portal>
@@ -29,7 +32,7 @@ function MenuContent({ actions, close, trigger, label }: {
       onCloseAutoFocus={(event) => { if (dialogOpen) event.preventDefault(); }}
       style={{ ...MENU_SURFACE, minWidth: 132, padding: 3, zIndex: 50,
         border: '1px solid var(--proto-line)', borderRadius: 'var(--r-card)' }}>
-      <SessionMetadataMenuItems actions={actions} onClose={close} />
+      <SessionMetadataMenuItems actions={actions} onClose={close} leading={leading} />
     </Popover.Content>
   </Popover.Portal>;
 }
@@ -79,7 +82,7 @@ export function RailSessionMenu({ row, hovered }: { row: RailSessionRow; hovered
           pending requests and the rename dialog's entire lifetime. */}
       {menu.activated && <SessionMetadata session={row}>
         {(actions) => <MenuContent actions={actions} close={() => menu.onOpenChange(false)}
-          trigger={menu.trigger} label={label} />}
+          trigger={menu.trigger} label={label} row={row} />}
       </SessionMetadata>}
     </Popover.Root>
   </span>;

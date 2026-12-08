@@ -1,3 +1,5 @@
+import { sessionIdFromHref } from './session-link';
+
 export interface FrontmatterEntry {
   key: string;
   value: string;
@@ -21,6 +23,8 @@ export type InlineNode =
   | { type: 'code'; text: string }
   | { type: 'math'; text: string }
   | { type: 'link'; text: string; href: string }
+  /** `[title](cortex://session/<id>)`: a Cortex conversation, which hosts may show as a chip. */
+  | { type: 'sessionLink'; text: string; sessionId: string }
   | { type: 'image'; alt: string; src: string };
 
 export type Block =
@@ -124,6 +128,8 @@ export function safeLinkHref(href: string): string | null {
 }
 
 function linkNode(text: string, rawHref: string): InlineNode {
+  const sessionId = sessionIdFromHref(rawHref);
+  if (sessionId) return { type: 'sessionLink', text, sessionId };
   const href = safeLinkHref(rawHref);
   return href === null ? { type: 'text', text } : { type: 'link', text, href };
 }

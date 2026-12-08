@@ -326,6 +326,30 @@ describe('link scheme filter', () => {
   });
 });
 
+describe('session links', () => {
+  const id = '0f3c2a1e-1111-4222-8333-944455556666';
+
+  it('turns exactly [title](cortex://session/<id>) into a session link node', () => {
+    expect(parseInline(`see [Quota gate](cortex://session/${id}) first`)).toEqual([
+      { type: 'text', text: 'see ' },
+      { type: 'sessionLink', text: 'Quota gate', sessionId: id },
+      { type: 'text', text: ' first' },
+    ]);
+  });
+
+  it.each([
+    'cortex://session/',
+    `cortex://session/${id}/turns`,
+    `cortex://session/${id}?x=1`,
+    `CORTEX://session/${id}`,
+    'cortex://settings',
+    `cortex:session/${id}`,
+  ])('keeps rejecting %s as plain text', (href) => {
+    expect(safeLinkHref(href)).toBeNull();
+    expect(parseInline(`[x](${href})`)).toEqual([{ type: 'text', text: 'x' }]);
+  });
+});
+
 describe('link targets with parentheses', () => {
   it('keeps balanced parentheses inside a link target', () => {
     const href = 'https://en.wikipedia.org/wiki/Rust_(programming_language)';

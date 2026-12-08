@@ -8,6 +8,8 @@ import { useAllSessions, useSessionLoaders } from '@/features/projects/useProjec
 import { useChatSession } from '@/features/session/chat/useChatSession';
 import { useComposerSend } from '@/features/session/chat/useComposerSend';
 import { useComposerPaths } from '@/features/session/composer/useComposerPaths';
+import { useSessionRefCompletion } from '@/features/session/composer/useSessionRefCompletion';
+import { SessionRefProvider } from '@/features/session/composer/SessionRefLink';
 import { useSessionSelection } from '@/features/session/composer/useSessionSelection';
 import { useDraftSelection } from '@/features/session/state/useDraftSelection';
 import {
@@ -240,6 +242,10 @@ export function MChatScreen(): JSX.Element {
     sessionPaths: resolveTransitionAllowedPaths(active?.allowedPaths, pendingCreatedSession, sessionId),
     disabled: edit.armed || routing.rejectArmed || routing.answering,
   });
+  const refCompletion = useSessionRefCompletion({
+    text, setText, sessionId, projectId: route.projectId ?? 'general', refs: composer.refs, onPick: composer.addRef,
+    disabled: edit.armed || routing.rejectArmed || routing.answering,
+  });
   const { sendEnabled, onSend } = sendRoute({
     edit, routing, composer, text, uploadsBusy: uploads.hasNonDone,
     rewindPending: chat.rewind.pending, interactionsBusy: !!chat.interactionActions.busy,
@@ -262,6 +268,7 @@ export function MChatScreen(): JSX.Element {
 
   return (
     <UnsentActionsProvider sessionId={sessionId || null}>
+    <SessionRefProvider onOpen={(id) => { if (id !== sessionId) navigate(`/m/session/${id}`); }}>
     <MChatView
       title={title}
       parent={team.lead ? { title: sessionDisplayTitle(team.lead, null), onSelect: () => navigate(`/m/session/${team.lead!.sessionId}`) } : null}
@@ -299,6 +306,7 @@ export function MChatScreen(): JSX.Element {
       composerValue={text}
       onComposerChange={setText}
       paths={paths}
+      sessionRefs={{ completion: refCompletion, refs: composer.refs, onRemove: composer.removeRef }}
       onSend={onSend}
       onCommands={composer.openCommands}
       slashSuggestions={edit.armed || routing.rejectArmed || routing.answering ? [] : composer.slashSuggestions}
@@ -323,6 +331,7 @@ export function MChatScreen(): JSX.Element {
       onRetryAttachment={uploads.retry}
       onAddFiles={uploads.addFiles}
     />
+    </SessionRefProvider>
     </UnsentActionsProvider>
   );
 }

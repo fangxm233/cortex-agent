@@ -11,6 +11,7 @@ import type { MChatViewProps, MCleanDraft } from './MChatView.types';
 import type { MChatSelection, MChatSelectionView } from './m-chat-selection';
 import type { ChatOverlay } from './useChatOverlay';
 import { MobilePathMenu } from './MChatPaths';
+import { MobileSessionRefChips, MobileSessionRefMenu } from './MChatSessionRefs';
 
 function CameraIcon(): JSX.Element {
   return <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke={MC.ink} strokeWidth="1.5"><rect x="1.5" y="4" width="13" height="9.5" rx="2" /><circle cx="8" cy="8.7" r="2.6" /><path d="M5.5 4l1-1.7h3l1 1.7" /></svg>;
@@ -94,7 +95,13 @@ function RejectHeader({ props }: { props: MChatViewProps }): JSX.Element | null 
 }
 
 export function ComposerAbove({ props, overlay }: { props: MChatViewProps; overlay: ChatOverlay }): JSX.Element {
-  let mode: ReactNode = <ComposerAttachmentStrip attachments={props.attachments} onRetry={props.onRetryAttachment} onRemove={props.onRemoveAttachment} />;
+  const refs = props.sessionRefs;
+  let mode: ReactNode = (
+    <>
+      {refs ? <MobileSessionRefChips refs={refs.refs} onRemove={refs.onRemove} /> : null}
+      <ComposerAttachmentStrip attachments={props.attachments} onRetry={props.onRetryAttachment} onRemove={props.onRemoveAttachment} />
+    </>
+  );
   if (props.editing) mode = <EditBar onCancel={props.editing.onCancel} />;
   else if (props.rejectBar) mode = <RejectHeader props={props} />;
   return (
@@ -323,12 +330,14 @@ export function MobileSlashMenu({ suggestions, onPick }: {
   );
 }
 
-/** The `@` path menu while it is open, else the slash palette; nothing while an edit or an answer
- *  has the composer. */
+/** The `@` path menu or the `#` conversation menu while one is open, else the slash palette;
+ *  nothing while an edit or an answer has the composer. */
 function commandMenuFor(props: MChatViewProps, takenOver: boolean): ReactNode {
   if (takenOver) return undefined;
   const completion = props.paths?.completion;
   if (completion?.open) return <MobilePathMenu completion={completion} />;
+  const refs = props.sessionRefs?.completion;
+  if (refs?.open) return <MobileSessionRefMenu completion={refs} />;
   if (props.slashSuggestions?.length && props.onSlashPick) {
     return <MobileSlashMenu suggestions={props.slashSuggestions} onPick={props.onSlashPick} />;
   }
@@ -349,13 +358,15 @@ export function MChatComposer({ props, shellRef, overlay, selection }: {
   const onChange = (value: string, caret?: number): void => {
     props.onComposerChange(value);
     props.paths?.completion.track(value, caret ?? value.length);
+    props.sessionRefs?.completion.track(value, caret ?? value.length);
   };
   return (
     <MComposer
       shellRef={shellRef}
       placeholder={props.composerPlaceholder ?? (props.attachments.length > 0 ? L.chatAttachPlaceholder : L.chatComposerPh)}
       value={props.composerValue} onChange={onChange} onSend={props.onSend} sendEnabled={props.sendEnabled}
-      running={props.status.running} hasDraft={!!props.composerValue.trim() || props.attachments.length > 0}
+      running={props.status.running}
+      hasDraft={!!props.composerValue.trim() || props.attachments.length > 0 || !!props.sessionRefs?.refs.length}
       onStop={props.onStop} stopEnabled={props.stopEnabled}
       leading={takenOver ? undefined : <ComposerLeading onClick={() => overlay.toggle('attach')} />}
       tools={takenOver ? null : <ComposerTools selection={props.selection} view={selection} clean={props.cleanDraft} allowed={allowed} />}

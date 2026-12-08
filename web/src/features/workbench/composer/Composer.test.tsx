@@ -38,6 +38,7 @@ vi.mock('@tanstack/react-query', () => ({
     setAllowed: { mutate: harness.setAllowedPaths, isPending: false, error: null },
   } as Record<string, unknown>)[options.__kind ?? ''] ?? { mutateAsync: harness.send, isPending: false },
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+  keepPreviousData: (previous: unknown) => previous,
   useQuery: (options: { queryKey?: unknown[] }) => ({
     data: harness.queries[String(options?.queryKey?.[0] ?? '')],
     isPending: false,
@@ -55,6 +56,7 @@ vi.mock('@/lib/trpc', () => ({
       list: { queryFilter: () => ({}) },
       get: { queryFilter: () => ({}) },
       cacheHeat: { queryFilter: () => ({}) },
+      search: { queryOptions: () => ({ queryKey: ['sessions.search'] }) },
     },
     // A folder listing is stocked per path: `fs.list:<path>`.
     fs: {
@@ -66,6 +68,11 @@ vi.mock('@/lib/trpc', () => ({
     config: { get: { queryOptions: () => ({ queryKey: ['config.get'] }) } },
     skills: { session: { queryOptions: () => ({ queryKey: ['skills.session'] }) } },
   }),
+}));
+
+vi.mock('@/features/projects/useProjectSessions', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/features/projects/useProjectSessions')>(),
+  useProjectSessions: () => ({ data: harness.queries['projectSessions'] }),
 }));
 
 vi.mock('@/features/session/state/SelectedSessionProvider', async () => {
@@ -621,5 +628,80 @@ describe('Composer @ path completion', () => {
     expect(harness.touchRecent).toHaveBeenCalledWith({ path: '/srv/atlas', kind: 'dir' });
     act(() => renderer.unmount());
     vi.unstubAllGlobals();
+  });
+});
+
+describe('Composer # conversation references', () => {
+  const OTHER = 'aaaa1111-0000-4000-8000-000000000001';
+  afterEach(() => {
+    harness.queries = {};
+    harness.send.mockReset();
+  });
+  const input = (renderer: ReactTestRenderer) => renderer.root.findByProps({ 'data-composer-input': true });
+  const type = (renderer: ReactTestRenderer, value: string): void => {
+    act(() => input(renderer).props.onChange({ target: { value, selectionStart: value.length } }));
+  };
+  const key = (renderer: ReactTestRenderer, name: string): void => {
+    act(() => input(renderer).props.onKeyDown({ key: name, shiftKey: false, preventDefault: vi.fn() }));
+  };
+  const rows = (renderer: ReactTestRenderer): string[] =>
+    renderer.root.findAll((node) => node.type === 'button' && node.props['data-session-ref-row'] !== undefined)
+      .map((node) => node.props['data-session-ref-row']);
+  const chips = (renderer: ReactTestRenderer) => renderer.root.findAll((node) => node.props['data-session-ref'] !== undefined);
+  const stock = () => {
+    harness.queries['projectSessions'] = [
+      { sessionId: 's1', projectId: 'general', label: 'This one', lastUsedAt: '2026-05-01T00:00:00Z', createdAt: '' },
+      { sessionId: OTHER, projectId: 'general', label: 'Quota gate', lastUsedAt: '2026-04-01T00:00:00Z', createdAt: '' },
+    ];
+  };
+
+  it('picks a conversation into a chip and sends it as the trailing link block', () => {
+    stock();
+    harness.send.mockResolvedValue({ accepted: true, acceptedAt: 'now' });
+    const renderer = mountComposer(() => {}, { running: false });
+    type(renderer, 'compare with #');
+    expect(rows(renderer)).toEqual([OTHER]);
+    key(renderer, 'Enter');
+    expect(input(renderer).props.value).toBe('compare with ');
+    expect(chips(renderer)).toHaveLength(1);
+    expect(harness.send).not.toHaveBeenCalled();
+    key(renderer, 'Enter');
+    expect(harness.send).toHaveBeenCalledWith({
+      sessionId: 's1', text: `compare with\n\n[Quota gate](cortex://session/${OTHER})`,
+    });
+    expect(chips(renderer)).toHaveLength(0);
+    act(() => renderer.unmount());
+  });
+
+  it('sends a message that only references, and a removed chip is not sent', () => {
+    stock();
+    harness.send.mockResolvedValue({ accepted: true, acceptedAt: 'now' });
+    const renderer = mountComposer(() => {}, { running: false });
+    const send = () => renderer.root.findByProps({ 'data-action': 'send' });
+    type(renderer, '#');
+    key(renderer, 'Tab');
+    expect(input(renderer).props.value).toBe('');
+    expect(send().props.disabled).toBe(false);
+    act(() => chips(renderer)[0].findByProps({ 'aria-label': 'Remove referenced conversation' }).props.onClick());
+    expect(chips(renderer)).toHaveLength(0);
+    expect(send().props.disabled).toBe(true);
+    type(renderer, '#');
+    key(renderer, 'Enter');
+    act(() => send().props.onClick());
+    expect(harness.send).toHaveBeenCalledWith({ sessionId: 's1', text: `[Quota gate](cortex://session/${OTHER})` });
+    act(() => renderer.unmount());
+  });
+
+  it('closes on Escape keeping the text, so Enter then sends it as typed', () => {
+    stock();
+    harness.send.mockResolvedValue({ accepted: true, acceptedAt: 'now' });
+    const renderer = mountComposer(() => {}, { running: false });
+    type(renderer, 'issue #');
+    expect(renderer.root.findAll((node) => node.props['data-menu'] === 'session-ref')).toHaveLength(1);
+    key(renderer, 'Escape');
+    expect(renderer.root.findAll((node) => node.props['data-menu'] === 'session-ref')).toHaveLength(0);
+    key(renderer, 'Enter');
+    expect(harness.send).toHaveBeenCalledWith({ sessionId: 's1', text: 'issue #' });
+    act(() => renderer.unmount());
   });
 });

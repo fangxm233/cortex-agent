@@ -4,8 +4,17 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as Popover from '@radix-ui/react-popover';
 import { RailSessionMenu } from './RailSessionMenu';
 import type { RailSessionRow } from './rail-tree';
+import { registerComposerReferences } from '@/features/session/composer/composer-restore';
+import { draftStorageKey } from '@/features/session/composer/composer-draft';
 
 const rpc = vi.hoisted(() => ({ star: vi.fn(), rename: vi.fn(), remove: vi.fn() }));
+const nav = vi.hoisted(() => ({ navigate: vi.fn(), selected: 'open-one' as string | null, isDraft: false, copy: vi.fn() }));
+vi.mock('react-router-dom', () => ({ useNavigate: () => nav.navigate }));
+vi.mock('@/features/projects/CurrentProjectProvider', () => ({ useCurrentProject: () => ({ currentProjectId: 'p1' }) }));
+vi.mock('@/features/session/state/SelectedSessionProvider', () => ({
+  useSelectedSession: () => ({ selectedSessionId: nav.selected, isDraft: nav.isDraft }),
+}));
+vi.mock('@/lib/clipboard', () => ({ copyText: nav.copy }));
 vi.mock('@/lib/trpc', () => ({ useTRPC: () => ({ sessions: {
   setStarred: { mutationOptions: () => ({ mutationFn: rpc.star }) },
   rename: { mutationOptions: () => ({ mutationFn: rpc.rename }) },
@@ -35,6 +44,8 @@ beforeEach(() => {
   client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
   rpc.star.mockReset().mockImplementation(async (input) => input);
   rpc.rename.mockReset().mockImplementation(async (input) => input);
+  nav.navigate.mockReset(); nav.copy.mockReset().mockResolvedValue(true);
+  nav.selected = 'open-one'; nav.isDraft = false;
 });
 afterEach(() => { act(() => renderer?.unmount()); client.clear(); vi.useRealTimers(); });
 function mount(session = row, focus = vi.fn()) {
@@ -134,4 +145,34 @@ it('accepts Radix dismissal and leaves normal popover focus return enabled', () 
   const preventDefault = vi.fn();
   renderer.root.findByType(Popover.Content).props.onCloseAutoFocus({ preventDefault });
   expect(preventDefault).not.toHaveBeenCalled();
+});
+
+it('references the row in the open conversation’s composer and shows the workbench', async () => {
+  const added = vi.fn();
+  const stop = registerComposerReferences(draftStorageKey({ isDraft: false, sessionId: 'open-one' })!, added);
+  mount(); open(); await click('Reference in current conversation');
+  expect(added).toHaveBeenCalledWith({ sessionId: row.sessionId, title: row.title });
+  expect(nav.navigate).toHaveBeenCalledWith('/workbench');
+  expect(renderer.root.findByType(Popover.Root).props.open).toBe(false);
+  stop();
+});
+
+it('references into a new-session draft of the current project', async () => {
+  nav.selected = '__draft__'; nav.isDraft = true;
+  const added = vi.fn();
+  const stop = registerComposerReferences(draftStorageKey({ isDraft: true, projectId: 'p1' })!, added);
+  mount(); open(); await click('Reference in current conversation');
+  expect(added).toHaveBeenCalledWith({ sessionId: row.sessionId, title: row.title });
+  stop();
+});
+
+it('offers no self-reference on the open conversation’s own row', () => {
+  mount({ ...row, selected: true }); open();
+  expect(button('Reference in current conversation')).toBeUndefined();
+  expect(button('Copy reference link')).toBeDefined();
+});
+
+it('copies the row’s reference link', async () => {
+  mount(); open(); await click('Copy reference link');
+  expect(nav.copy).toHaveBeenCalledWith(`[Other session](cortex://session/${row.sessionId})`);
 });

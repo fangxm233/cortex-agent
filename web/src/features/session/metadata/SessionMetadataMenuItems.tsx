@@ -1,9 +1,18 @@
 import { confirmDialog } from '@/design/dialog-store';
 import { MENU_BUTTON_STYLE, MENU_FOCUS } from '@/design/MenuChrome';
 import { fmt, useVocab } from '@/i18n';
+import { copyText } from '@/lib/clipboard';
+import { formatSessionRef } from '@/features/session/composer/session-ref';
 import type { SessionMetadataActions } from './useSessionMetadata';
 
-interface MenuItem { label: string; action: () => void; danger?: boolean; blocked?: boolean; hint?: string }
+export interface MenuItem { label: string; action: () => void; danger?: boolean; blocked?: boolean; hint?: string }
+
+/** The markdown link that references this conversation from a message, here or on a platform. */
+function copyLinkItem(actions: SessionMetadataActions, label: string): MenuItem[] {
+  const { sessionId } = actions;
+  if (!sessionId) return [];
+  return [{ label, action: () => { void copyText(formatSessionRef({ sessionId, title: actions.title })); } }];
+}
 
 function useMenuItems(actions: SessionMetadataActions): MenuItem[] {
   const L = useVocab();
@@ -15,6 +24,7 @@ function useMenuItems(actions: SessionMetadataActions): MenuItem[] {
     if (confirmed) actions.deleteSession();
   }
   return [
+    ...copyLinkItem(actions, L.srCopyLink),
     { label: actions.starred ? L.chatUnstar : L.chatStar, action: actions.toggleStar },
     { label: L.rename, action: actions.openRename },
     { label: L.delete, action: () => void confirmDelete(), danger: true,
@@ -22,10 +32,12 @@ function useMenuItems(actions: SessionMetadataActions): MenuItem[] {
   ];
 }
 
-export function SessionMetadataMenuItems({ actions, onClose, touch = false }: {
+export function SessionMetadataMenuItems({ actions, onClose, touch = false, leading = [] }: {
   actions: SessionMetadataActions; onClose: () => void; touch?: boolean;
+  /** Host-specific actions listed first. */
+  leading?: MenuItem[];
 }): JSX.Element {
-  const items = useMenuItems(actions);
+  const items = [...leading, ...useMenuItems(actions)];
   return <>{items.map(({ label, action, danger, blocked, hint }) => {
     const disabled = actions.disabled || !!blocked;
     return <button key={label} type="button" title={hint}
