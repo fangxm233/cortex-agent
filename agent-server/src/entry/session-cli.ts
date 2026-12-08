@@ -157,7 +157,7 @@ async function runSearch(parsed: Parsed, deps: SessionCliDeps): Promise<string> 
   }
   if (parsed.json) return JSON.stringify({ ok: true, query: parsed.positional ?? '', count: rows.length, sessions: rows }, null, 2);
   if (rows.length === 0) return `No session matches '${parsed.positional ?? ''}'.`;
-  return rows.map(r => `${r.sessionId}  ${formatDigestTime(r.lastUsedAt)}  ${r.projectId}  ${r.turns} turns  ${r.title}`).join('\n');
+  return rows.map(r => `${r.sessionId}  ${formatDigestTime(r.lastUsedAt)}  ${r.projectId}  ${r.turns} turn${r.turns === 1 ? '' : 's'}  ${r.title}`).join('\n');
 }
 
 // ── show ───────────────────────────────────────────────────────────
