@@ -19,6 +19,7 @@ import type { AttachmentMeta } from '@domain/ui-service/types.js';
 import type { PendingInjectionRecord } from '@store/pending-injection-repo.js';
 import { resolveWorkspaceRelPath } from '@core/paths.js';
 import { copyIntoInputs } from '@core/workspace.js';
+import { expandSessionRefs } from '@domain/sessions/session-reference.js';
 import type { AgentRun } from '../domain/runs/run.js';
 import {
   beginInjection, ensureInjectionObserver, resetInjectionLedger,
@@ -50,6 +51,9 @@ export interface MidTurnInjectCtx {
   /** Set when Cortex authored the report rather than a human (see `SystemTurnOrigin`). Reports
    *  keep this provenance when injected; synthetic scheduled/resume controls take the queue. */
   systemOrigin?: SystemTurnOrigin;
+  /** Who wrote the message (`deliveryPurpose`): only a person's message expands the sessions it
+   *  links. Absent ⇒ automatic. */
+  authoredBy?: 'human' | 'automatic';
   /** The inbound platform message id — the ledger turn's key. */
   messageId: string;
   attachments?: AttachmentMeta[];
@@ -151,7 +155,11 @@ async function prepareBackendMessage(
   const platform = platformAttachments ?? [];
   const web = attachmentsForBackend(ctx.attachments, !!ctx.workspace) ?? [];
   const attachments = await intoWorkspace(ctx.workspace ?? null, [...platform, ...web]);
-  return { text: ctx.text, attachments: attachments.length > 0 ? attachments : undefined };
+  // Linked sessions ride the steered text only; the pending record keeps the message as typed.
+  const references = await expandSessionRefs(ctx.text, {
+    currentSessionId: ctx.sessionId, authoredBy: ctx.authoredBy ?? 'automatic', workspace: ctx.workspace,
+  });
+  return { text: `${references}${ctx.text}`, attachments: attachments.length > 0 ? attachments : undefined };
 }
 
 /** The same rule a turn's own files follow (`prepareConversationRequest`): a clean session reads

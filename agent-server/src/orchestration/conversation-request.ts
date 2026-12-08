@@ -14,11 +14,11 @@ import { projectStore } from '@domain/projects/index.js';
 import type { Project } from '@domain/projects/index.js';
 import { loadBoardPromptContext, type BoardPromptContext } from '@domain/boards/board-context.js';
 import { sessionStore, type Session } from '@store/session-registry-repo.js';
-import { CONVERSATION_HISTORY_DIR } from '@store/conversation-history-repo.js';
 import { cleanWorkspaceOf, copyIntoInputs } from '@core/workspace.js';
 import { allowedPathsKey, allowedPathsToDeliver, type AllowedPath } from '@core/allowed-paths.js';
 import { cleanRunPolicy } from '@domain/runs/clean-mode.js';
 import { isTeamLead, isTeamWorker } from '@domain/sessions/team.js';
+import { expandSessionRefs } from '@domain/sessions/session-reference.js';
 import { describeTeam, inactiveLine, rosterLine, type WorkerView } from './team-state.js';
 import { takeUnreadDigest } from './team-inbox.js';
 import type { AgentSpec, RunRequest } from '@domain/runs/request.js';
@@ -53,6 +53,9 @@ export interface PrepareConversationRequestOptions {
   /** The text the agent answers (without the default agent's directive). */
   userMessage: string;
   quotaPurpose?: 'human' | 'automatic';
+  /** Who wrote the message (`deliveryPurpose`): only a person's message expands the sessions it
+   *  links. Absent ⇒ automatic, so the links stay plain text. */
+  authoredBy?: 'human' | 'automatic';
   files?: DownloadedFile[];
   /** Attachments the platform refused to hand over; named in the prompt so the agent cannot
    *  answer as though the user had sent nothing. */
@@ -321,18 +324,18 @@ async function composeConversationPrompt(
   state: { teamLead: boolean },
 ): Promise<string> {
   const { backendSessionId, projectId } = opts.ids;
-  // USER.md, the project and the transcript location go out on a session's FIRST turn only (no
+  // USER.md, the project and the session-lookup pointer go out on a session's FIRST turn only (no
   // backend session yet): resume keeps them in history, so re-sending them just wastes tokens.
   const isFreshSession = backendSessionId === null;
-  // A clean session is told nothing that points outside its workspace: no project, no transcript
-  // folder, no board. The user profile, the directive and team blocks still go out.
+  // A clean session is told nothing that points outside its workspace: no project, no session
+  // lookup, no board. The user profile, the directive and team blocks still go out.
   const clean = cleanWorkspaceOf(opts.session) !== null;
   const composed = composeUserPrompt(agent.spec, opts.userMessage, {
     userContext: userProfileBlock(isFreshSession),
     project: clean ? null : resolveConversationProject({
       channel: opts.channel, projectId, isFreshSession, projectContext: agent.config.projectContext,
     }),
-    transcriptDir: isFreshSession && !clean ? CONVERSATION_HISTORY_DIR : null,
+    sessionLookup: isFreshSession && !clean,
     // Once per board binding rather than once per session (see resolveConversationBoard).
     board: clean ? null : await resolveConversationBoard(opts.session, { isFreshSession }),
     // Team mode: the lead's roster every turn while it has workers, a worker's orientation once.
@@ -340,9 +343,14 @@ async function composeConversationPrompt(
     // A clean session's authorized paths, on the turns the list changes.
     authorizedPaths: await resolveConversationAllowedPaths(opts.session, { isFreshSession }),
   });
+  // Sessions the message links reach the agent as snapshots; the message itself stays as typed.
+  const references = await expandSessionRefs(opts.userMessage, {
+    currentSessionId: opts.ids.sessionId, authoredBy: opts.authoredBy ?? 'automatic',
+    workspace: cleanWorkspaceOf(opts.session),
+  });
   // The backend composes the real prompt from `prompt.text` + `prompt.attachments`, so a download
   // failure has to ride the TEXT to reach the model — `backendPrompt` is the debug echo.
-  return `${formatAttachmentFailures(opts.failedFiles ?? [])}${composed}`;
+  return `${formatAttachmentFailures(opts.failedFiles ?? [])}${references}${composed}`;
 }
 
 /** The options that decide a turn's engine: whose session, on which channel, opened by which

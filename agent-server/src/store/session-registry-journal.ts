@@ -451,6 +451,31 @@ async function replaySessionRegistry(
   return state;
 }
 
+/**
+ * The registry as a process other than the server reads it (a CLI). Nothing is written — no legacy
+ * migration, no tail repair — and a last line the server is still appending is skipped rather than
+ * fatal. A missing file reads as empty.
+ */
+export async function readSessionRegistryReadOnly(filePath: string): Promise<SessionRegistryState> {
+  const state = createSessionRegistryState();
+  if (await statOrNull(filePath) === null) return state;
+  const stream = fs.createReadStream(filePath, { encoding: 'utf8' });
+  const lines = readline.createInterface({ input: stream, crlfDelay: Infinity });
+  let previous: string | null = null;
+  let lineNo = 0;
+  for await (const line of lines) {
+    if (previous !== null) applyEvent(state, parseEventLine(previous, lineNo));
+    previous = line;
+    lineNo += 1;
+  }
+  if (previous) applyTornTail(state, previous, lineNo);
+  return state;
+}
+
+function applyTornTail(state: SessionRegistryState, line: string, lineNo: number): void {
+  try { applyEvent(state, parseEventLine(line, lineNo)); } catch { /* still being appended */ }
+}
+
 function parseEventLine(line: string, lineNo: number): SessionRegistryEvent {
   if (!line) throw new Error(`Malformed session registry line ${lineNo}: empty line`);
   let raw: unknown;

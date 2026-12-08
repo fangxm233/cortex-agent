@@ -139,7 +139,7 @@ L5  entry/         → everything (composition root)
 |-------------|---------|
 | `agents/` | 引擎选择、收藏、模型记忆、执行环境（`agents/environments/`）、子代理运行器和凭据：一次运行可以配置成什么。启动运行属于 `runs/` |
 | `runs/` | 运行层：`startRun` 与 `AgentRun` 所有权对象、`RunRequest` 的引擎选择/spec/提示解析及其共享构建器（`builders.ts`）、后端中立的 `RunEvent` 流，以及 `SessionEngines` 池 |
-| `sessions/` | 会话生命周期与记录、会话钩子管道（`onNew`、`onMessageEnd`、关闭前）及可选的智能体注入、团队会话，以及保留期清理 |
+| `sessions/` | 会话生命周期与记录、会话钩子管道（`onNew`、`onMessageEnd`、关闭前）及可选的智能体注入、团队会话、保留期清理，以及会话摘录和被链接会话的 `[Referenced sessions]` 展开（[引用会话](session-references.md)） |
 | `executions/` | 基于 `store/execution-repo.ts` 的执行注册表访问，以及存活执行的清理与停止 |
 | `auth/` | Claude Code、PI 和 Codex 的凭据与登录流程、认证状态与过期监视，以及登录后的模型同步 |
 | `connections/` | 凭据清单（有哪些连接、各自能否认证、订阅还是计量计费）、按 spawn 由连接决定的 Claude Code 环境路由，以及每个 PI 会话拿到的 PI provider 目录 |
@@ -173,7 +173,7 @@ L5  entry/         → everything (composition root)
 | `session-gateway.ts` | `deliverToSession()` —— 除入站平台消息外，所有进入对话回合的事物（web 发送、定时触发、智能体结果、恢复、waitpoint 唤醒）的唯一入口 |
 | `session-events.ts` | 发布 Web UI 和 TUI 渲染的 `session.*` 事件：消息、增量、状态、回合、todo、上下文用量 |
 | `runtime.ts` | `PlatformAdapter` + `EventBus` 的编排持有者，由组合根注入一次 |
-| `conversation-request.ts` | `prepareConversationRequest()` —— 为普通聊天回合组装 `RunRequest`：智能体 spec 加首回合的环境信息块 |
+| `conversation-request.ts` | `prepareConversationRequest()` —— 为普通聊天回合组装 `RunRequest`：智能体 spec 加首回合的环境信息块，以及消息所链接会话的快照 |
 | `turn/turn.ts` | `Turn` / `openTurn()` —— 一个对话回合的唯一所有者：状态消息、账本回合追踪、会话租约、`startRun`、观察者扇出、终态渲染、`running:true/false` 括号 |
 | `turn/turn-prep.ts` | 调用方在 `openTurn` 之前要解析的内容：回合的文件、会话记录与使用租约 |
 | `turn/terminal.ts` | 回合的终态渲染：状态封存、账本的回合完成、错误正文、错误会话持久化 |

@@ -44,7 +44,7 @@ test('prefix order is user profile, directive, project, transcripts, board', () 
     {
       userContext: '[User Context]\nprofile\n[/User Context]',
       project: { id: 'cortex', contextDir: '/ctx/cortex' },
-      transcriptDir: '/data/conversation-history',
+      sessionLookup: true,
       board: { id: 'b-1', title: 'T', dir: '/d' },
     },
   );

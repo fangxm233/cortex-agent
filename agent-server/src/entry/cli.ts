@@ -434,6 +434,7 @@ const CLI_HANDLERS: Record<string, CliHandler> = {
   install: (args) => runInstallCli(args),
   schedule: async (args) => (await import('./schedule-cli.js')).runScheduleCli(args),
   memory: async (args) => (await import('./memory-cli.js')).runMemoryCli(args),
+  session: async (args) => (await import('./session-cli.js')).runSessionCli(args),
   start: () => ({ exitCode: 0, stdout: '', stderr: `'start' must be run from the main entry point, not imported.\nUse: node dist/entry/cli.js start` }),
   daemon: (args) => runDaemonCli(args),
 };

@@ -11,6 +11,7 @@ import {
   createSessionRegistryState,
   loadSessionRegistryState,
   shouldCompactSessionRegistry,
+  readSessionRegistryReadOnly,
   PATCH_KEYS,
   type ConversationFields,
   type ConversationHeader,
@@ -774,6 +775,14 @@ function* filterLive(
   for (const record of state.live.values()) {
     if (predicate(record)) yield record;
   }
+}
+
+/** Every live session, most recent first, read without touching the file — for a process that is
+ *  not the server (the `cortex session` CLI), which must never repair or compact the server's
+ *  journal under it. */
+export async function readSessionsReadOnly(filePath: string = REGISTRY_FILE): Promise<Session[]> {
+  const state = await readSessionRegistryReadOnly(filePath);
+  return sortRecent(state.live.values());
 }
 
 export const sessionStore = new SessionRegistryRepo();

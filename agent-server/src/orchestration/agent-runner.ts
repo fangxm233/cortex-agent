@@ -196,6 +196,8 @@ export class AgentRunner {
       prepareRequest: (turnIds) => prepareConversationRequest({
         ids: turnIds, channel, session, userMessage: prompt,
         quotaPurpose: quotaGatePurpose(message),
+        // A held report a person pushed through still is not their message: its links stay plain.
+        authoredBy: deliveryPurpose(message),
         files: turnFiles.files, failedFiles: turnFiles.failures,
         onPromptBuilt: debugPromptRecorder(session.sessionId, channel),
       }),
@@ -288,6 +290,7 @@ function injectContext(
     text: ctx.userMessage || '',
     senderId: ctx.message.senderId,
     ...(ctx.message.systemOrigin ? { systemOrigin: ctx.message.systemOrigin } : {}),
+    authoredBy: deliveryPurpose(ctx.message),
     messageId: ctx.message.ref.messageId,
     attachments: ctx.message.webAttachments,
     hasPlatformFiles: ctx.hasFiles,

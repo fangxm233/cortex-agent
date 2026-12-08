@@ -193,6 +193,33 @@ export function getScheduleHelp(): string {
   });
 }
 
+export function getSessionHelp(): string {
+  return formatHelp({
+    name: 'cortex session',
+    description: 'Find earlier Cortex sessions and read them as a digest: each turn\'s user message, the agent\'s replies,\n'
+      + 'a count of its tool calls and the files it sent. Reads the session store directly; nothing is changed.',
+    usage: 'cortex session <command> [<query>|<id>] [options]',
+    commands: [
+      { name: 'search [query]', description: 'Sessions whose title contains the query or whose id starts with it, most recent first' },
+      { name: 'show <id>', description: 'Print one session\'s digest; an id prefix works when it is unique' },
+    ],
+    options: [
+      { flag: '--project <id>', description: 'search: only this project\'s sessions' },
+      { flag: '--limit <n>', description: 'search: at most this many sessions', default: '10' },
+      { flag: '--turns <range>', description: 'show: only these turns, numbered from 1: 3-7, 3, 3- or -7' },
+      { flag: '--tools', description: 'show: list each tool call instead of counting them' },
+      { flag: '--json', description: 'Print JSON (with a ready-made [title](cortex://session/<id>) link)' },
+      { flag: '--help, -h', description: 'Show this help' },
+    ],
+    examples: [
+      { description: 'Find sessions about a topic', command: 'cortex session search "quota"' },
+      { description: 'Most recent sessions of a project, as JSON', command: 'cortex session search --project nimbus --limit 5 --json' },
+      { description: 'Read a session by id prefix', command: 'cortex session show 0f3c9a12' },
+      { description: 'Turns 10 to the end, each tool call listed', command: 'cortex session show 0f3c9a12 --turns 10- --tools' },
+    ],
+  });
+}
+
 function getCliCommands() {
   return [
     { name: 'init', description: 'Initialize CORTEX_HOME directory with configs and API keys' },
@@ -215,6 +242,7 @@ function getCliCommands() {
     { name: 'path install', description: 'Make cortex available in new terminals (remove / status to undo or check)' },
     { name: 'schedule', description: 'List, add, edit, pause, resume and remove scheduled tasks' },
     { name: 'memory', description: 'Rebuild project memory indexes; report knowledge lifecycle findings' },
+    { name: 'session', description: 'Search earlier sessions and print their digests' },
     { name: 'tui', description: 'Start the Terminal UI (TUI) client for local interaction' },
   ];
 }
@@ -233,6 +261,7 @@ function getCliExamples() {
     { description: 'Add cortex to new terminals', command: 'cortex path install' },
     { description: 'List scheduled tasks', command: 'cortex schedule list' },
     { description: 'Rebuild every project memory index', command: 'cortex memory regen' },
+    { description: 'Find an earlier session', command: 'cortex session search "quota"' },
     { description: 'Start the server', command: 'cortex start' },
     { description: 'Stop the daemon', command: 'cortex daemon stop' },
     { description: 'Check daemon status', command: 'cortex daemon status' },
