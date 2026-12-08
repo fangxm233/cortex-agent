@@ -43,7 +43,8 @@ export function SessionMetadataMenuItems({ actions, onClose, touch = false, lead
     return <button key={label} type="button" title={hint}
       className={MENU_FOCUS} disabled={disabled}
       onClick={() => { if (!disabled) { onClose(); action(); } }}
-      style={{ ...MENU_BUTTON_STYLE, background: 'transparent', color: danger ? 'var(--proto-danger)' : 'var(--proto-ink)',
+      // Block rows: inline-block ones would size the menu to the sum of their labels.
+      style={{ ...MENU_BUTTON_STYLE, display: 'block', background: 'transparent', color: danger ? 'var(--proto-danger)' : 'var(--proto-ink)',
         padding: touch ? '11px 14px' : '9px 13px', fontSize: touch ? 13 : 12.5,
         cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.45 : 1,
         whiteSpace: 'nowrap', borderBottom: touch ? '1px solid var(--proto-line-2)' : undefined,
