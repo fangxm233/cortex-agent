@@ -143,7 +143,7 @@ The thickest layer. Contains one subdirectory per domain concern.
 |-------------|---------|
 | `agents/` | Engine selections, favorites, model memory, execution environments (`agents/environments/`), subagent runners and credentials: what a run may be configured as. Starting one belongs to `runs/` |
 | `runs/` | The run layer: `startRun` and the `AgentRun` ownership object, `RunRequest` selection/spec/prompt resolution and its shared builders (`builders.ts`), the backend-neutral `RunEvent` stream, and the `SessionEngines` pool |
-| `sessions/` | Session lifecycle and records, the session hook pipeline (`onNew`, `onMessageEnd`, pre-close) with optional agent injection, team sessions, and the retention sweep |
+| `sessions/` | Session lifecycle and records, the session hook pipeline (`onNew`, `onMessageEnd`, pre-close) with optional agent injection, team sessions, the retention sweep, and session digests with the `[Referenced sessions]` expansion of linked sessions ([Referencing Sessions](session-references.md)) |
 | `executions/` | Execution registry access over `store/execution-repo.ts`, plus teardown and stop of live executions |
 | `auth/` | Claude Code, PI and Codex credentials and login flows, auth status and expiry watching, and the model sync after a login |
 | `connections/` | The credential inventory (which connections exist, whether each can authenticate, subscription or metered billing), the per-spawn Claude route a connection gives Claude Code's environment, and the PI provider catalog each PI session gets |
@@ -178,7 +178,7 @@ layer) is detailed in [hooks.md](./hooks.md).
 | `session-gateway.ts` | `deliverToSession()` — the one door into a conversation turn for everything that is not an inbound platform message (web sends, scheduled fires, agent results, resumes, waitpoint wakes) |
 | `session-events.ts` | Publishes the `session.*` events the Web UI and TUI render: messages, deltas, status, turns, todos, context usage |
 | `runtime.ts` | The `PlatformAdapter` + `EventBus` orchestration holds, injected once by the composition root |
-| `conversation-request.ts` | `prepareConversationRequest()` — assembles a plain chat turn's `RunRequest`: agent spec plus the first-turn ambient blocks |
+| `conversation-request.ts` | `prepareConversationRequest()` — assembles a plain chat turn's `RunRequest`: agent spec plus the first-turn ambient blocks, and the snapshots of any sessions the message links |
 | `turn/turn.ts` | `Turn` / `openTurn()` — the single owner of one conversation turn: status message, ledger turn tracking, session lease, `startRun`, observer fan-out, terminal render, the `running:true/false` bracket |
 | `turn/turn-prep.ts` | What a caller resolves before `openTurn`: the turn's files and its session record and use lease |
 | `turn/terminal.ts` | A turn's terminal rendering: status seal, the ledger's turn completion, the error body, error-session persistence |
