@@ -32,6 +32,8 @@ import { DraftProjectSelector } from './DraftProjectSelector';
 import { useFileDropTarget } from './useFileDropTarget';
 import { ChatDropOverlay } from './ChatDropOverlay';
 import { ComposerPathMenu } from './ComposerPathMenu';
+import { ComposerSessionRefChips, ComposerSessionRefMenu } from './ComposerSessionRefMenu';
+import { useSessionRefCompletion } from '@/features/session/composer/useSessionRefCompletion';
 import { PathBrowserPanel } from './PathBrowserPanel';
 import { AllowedPathsChip } from './AllowedPaths';
 
@@ -182,6 +184,10 @@ export function Composer({
     sessionPaths: resolveTransitionAllowedPaths(allowedPaths, pendingCreatedSession, sessionId),
   });
   const pathMenu = paths.completion;
+  const refMenu = useSessionRefCompletion({
+    text: composer, setText: setComposer, inputRef, sessionId: isDraft ? '' : sessionId, projectId,
+    refs: composerSend.refs, onPick: composerSend.addRef,
+  });
   const [browsing, setBrowsing] = useState(false);
   const closeBrowser = useCallback(() => setBrowsing(false), []);
   useDismissMenu(browsing, closeBrowser, closeBrowser);
@@ -225,14 +231,14 @@ export function Composer({
 
   const hasAttachments = attachments.length > 0;
   const canSend = composerSend.canSend;
-  const hasDraft = composer.trim().length > 0 || hasAttachments;
+  const hasDraft = composer.trim().length > 0 || hasAttachments || composerSend.refs.length > 0;
   // Stop unmounts under a resting pointer once a draft appears, so its mouseleave never fires.
   useEffect(() => { setBtnHover(false); }, [hasDraft]);
   // The card's hairline firms up one step while focus is inside it, when the draft is sendable, and
   // while the slash palette is anchored to it. Deliberately neutral: the composer holds focus almost
   // all the time, so an accent ring here would be a permanent one, and the ink send button already
   // says "press ⏎".
-  const composerRing = focused || canSend || slashOpen || pathMenu.open || browsing;
+  const composerRing = focused || canSend || slashOpen || pathMenu.open || refMenu.open || browsing;
   const statusLine = runStatusLine({
     isDraft, running, backgroundRunning, starting: awaitsModel(optimistic.pendingUser), turns, cost, turnClock,
     waitingOn,
@@ -294,7 +300,7 @@ export function Composer({
   };
 
   const onKey = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
-    if (pathMenu.onKey(e) || onSlashKey(e)) return;
+    if (pathMenu.onKey(e) || refMenu.onKey(e) || onSlashKey(e)) return;
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       // Sending while a turn is running is intentional, not a fall-through: the server injects the
@@ -314,8 +320,8 @@ export function Composer({
           prose it answers rather than inset from it. */}
       <div style={{ position: 'relative', padding: '6px 32px 14px' }}>
         <div style={{ maxWidth: 760, margin: '0 auto', position: 'relative' }}>
-          {/* `@` path completion, else the slash palette; the ＋ menu's path browser */}
-          {pathMenu.open ? <ComposerPathMenu completion={pathMenu} /> : slashOpen ? (
+          {/* `@` path completion, `#` conversations, else the slash palette; the ＋ menu's path browser */}
+          {pathMenu.open ? <ComposerPathMenu completion={pathMenu} /> : refMenu.open ? <ComposerSessionRefMenu completion={refMenu} /> : slashOpen ? (
             <ComposerSlashMenu
               suggestions={slashSuggestions}
               activeIndex={slashIndex}
@@ -355,6 +361,7 @@ export function Composer({
             }}
           >
             {quote && <ComposerQuoteChip text={quote} onRemove={onClearQuote} />}
+            <ComposerSessionRefChips refs={composerSend.refs} onRemove={composerSend.removeRef} />
 
             {/* Attachment chips row */}
             {hasAttachments && (
@@ -390,9 +397,13 @@ export function Composer({
                 setSendError(null);
                 setSlashOpen(v.startsWith('/'));
                 pathMenu.track(v, e.target.selectionStart ?? v.length);
+                refMenu.track(v, e.target.selectionStart ?? v.length);
                 // Height is re-fit by the useLayoutEffect on `composer`.
               }}
-              onSelect={(e) => pathMenu.track(e.currentTarget.value, e.currentTarget.selectionStart ?? 0)}
+              onSelect={(e) => {
+                pathMenu.track(e.currentTarget.value, e.currentTarget.selectionStart ?? 0);
+                refMenu.track(e.currentTarget.value, e.currentTarget.selectionStart ?? 0);
+              }}
               onKeyDown={onKey}
               onPaste={onPaste}
               placeholder={hasAttachments ? L.wbAttachPlaceholder : L.composerPh}

@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import { ChatMarkdown } from './ChatMarkdown';
+import { ChatSessionLinkContext, type ChatSessionLinkProps } from './ChatSessionLink';
 
 describe('ChatMarkdown math', () => {
   it('renders all supported inline and display delimiters with KaTeX', () => {
@@ -76,5 +77,25 @@ describe('ChatMarkdown links', () => {
     expect(html.match(/<a /g)).toHaveLength(2);
     expect(html).toContain('bad');
     expect(html).toContain('data');
+  });
+});
+
+describe('ChatMarkdown session links', () => {
+  const text = 'See [Quota gate](cortex://session/0f3c2a1e-1111-4222-8333-944455556666) and [x](cortex://other).';
+
+  it('renders a session link through the host, and only that exact form', () => {
+    const Chip = ({ sessionId, title }: ChatSessionLinkProps) => <b data-chip={sessionId}>{title}</b>;
+    const html = renderToStaticMarkup(
+      <ChatSessionLinkContext.Provider value={Chip}><ChatMarkdown text={text} /></ChatSessionLinkContext.Provider>,
+    );
+    expect(html).toContain('<b data-chip="0f3c2a1e-1111-4222-8333-944455556666">Quota gate</b>');
+    expect(html).not.toContain('href');
+    expect(html).toContain(' and x.');
+  });
+
+  it('reads as the plain title without a host', () => {
+    const html = renderToStaticMarkup(<ChatMarkdown text={text} />);
+    expect(html).toContain('See Quota gate and x.');
+    expect(html).not.toContain('cortex://');
   });
 });

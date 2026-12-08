@@ -11,6 +11,8 @@ import type { SessionStatsRow } from '@/features/session/list/session-stats';
 import type { ChatHeaderStatus, PendingAttachmentVM, SelectionSheetRow } from './m-chat-vm';
 import type { MChatSelection } from './m-chat-selection';
 import type { ComposerPaths } from '@/features/session/composer/useComposerPaths';
+import type { SessionRef } from '@/features/session/composer/session-ref';
+import type { SessionRefCompletion } from '@/features/session/composer/useSessionRefCompletion';
 
 export interface MChatInteractions {
   askState: (requestId: string) => AskAnswerState;
@@ -117,6 +119,9 @@ export interface MChatViewProps {
   /** Server paths: the `@` completion, the ＋ menu's browser and a clean conversation's allowed
    *  folders. Absent in presentation previews. */
   paths?: ComposerPaths | null;
+  /** The `#` conversation picker, and the conversations the next message references. Absent in
+   *  presentation previews. */
+  sessionRefs?: { completion: SessionRefCompletion; refs: SessionRef[]; onRemove: (sessionId: string) => void } | null;
   onSend: () => void;
   onCommands?: () => void;
   slashSuggestions?: SlashSuggestion[];

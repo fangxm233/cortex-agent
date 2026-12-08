@@ -13,6 +13,7 @@ import { draftCleanInput, type DraftSelection } from '@/features/session/state/s
 import { runOptimisticMutation } from '@/features/session/transcript/optimistic-message';
 import type { OptimisticUserMessages } from '@/features/session/transcript/useOptimisticUserMessages';
 import { quoteMessage } from '@/features/session/transcript/message-quote';
+import { withSessionRefs } from '@/features/session/composer/session-ref';
 import { useSlashSkills } from '@/features/session/composer/useSlashSkills';
 import { saveDraftClean } from '@/features/session/composer/composer-draft';
 import { useComposerDraft, type ComposerDraftScope, type ComposerDraftState } from './useComposerDraft';
@@ -138,8 +139,9 @@ export function useComposerSend(options: ComposerSendOptions): ComposerSend {
     return true;
   };
 
-  const canSend = attachmentSendAllowed(draft.text, draft.uploads.items) && (!!sessionId || isDraft)
-    && !sendMut.isPending && !createAndSendMut.isPending;
+  const contentReady = attachmentSendAllowed(draft.text, draft.uploads.items)
+    || (draft.refs.length > 0 && !draft.uploads.hasNonDone);
+  const canSend = contentReady && (!!sessionId || isDraft) && !sendMut.isPending && !createAndSendMut.isPending;
 
   const mutateSend = (text: string, attachments: AttachmentMeta[], draftUploadId?: string): Promise<SendResult> => {
     const withAttachments = attachments.length > 0 ? { attachments: uploadedAttachments(attachments) } : {};
@@ -171,7 +173,7 @@ export function useComposerSend(options: ComposerSendOptions): ComposerSend {
   };
 
   const sendText = (raw: string): void => {
-    const text = quoteMessage(options.quote?.text ?? '', raw.trim());
+    const text = quoteMessage(options.quote?.text ?? '', withSessionRefs(draft.refs, raw.trim()));
     const sent = draft.snapshot(text);
     if (!text && sent.attachments.length === 0) return;
     const sentKey = draft.draftKey;

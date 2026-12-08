@@ -6,6 +6,7 @@ import { parseBlocks, type Block, type InlineNode } from '@/lib/markdown';
 import { TABLE_AUTO_WIDTH, useFitTableColumns } from './table-fit';
 import { useClipboardFeedback } from './useClipboardFeedback';
 import { ChatMarkdownMedia } from './ChatMediaContext';
+import { ChatSessionLink } from './ChatSessionLink';
 
 const mono = "'IBM Plex Mono',monospace";
 type InlineRenderer = (node: InlineNode, key: number) => ReactNode;
@@ -44,6 +45,7 @@ const INLINE_RENDERERS: InlineRenderers = {
   link: (node, key) => (
     <a key={key} href={node.href} target="_blank" rel="noreferrer" style={{ color: 'var(--proto-accent)', textDecoration: 'underline' }}>{node.text}</a>
   ),
+  sessionLink: (node, key) => <ChatSessionLink key={key} sessionId={node.sessionId} title={node.text} />,
   image: (node, key) => <ChatMarkdownMedia key={key} alt={node.alt} src={node.src} />,
 };
 

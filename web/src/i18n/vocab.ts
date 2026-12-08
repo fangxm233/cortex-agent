@@ -30,6 +30,7 @@ import { telemetryEn, telemetryZh } from './telemetry-vocab';
 import { accountsEn, accountsZh } from './accounts-vocab';
 import { statsEn, statsZh } from './stats-vocab';
 import { pathPickerEn, pathPickerZh } from './path-picker-vocab';
+import { sessionRefEn, sessionRefZh } from './session-ref-vocab';
 import { enBase } from './vocab-en-base';
 import { enExtra } from './vocab-en-extra';
 import { zhBase } from './vocab-zh-base';
@@ -73,6 +74,7 @@ export const en = {
   ...accountsEn,
   ...statsEn,
   ...pathPickerEn,
+  ...sessionRefEn,
 };
 
 export type Vocab = typeof en;
@@ -115,4 +117,5 @@ export const zh: Record<keyof Vocab, string> = {
   ...accountsZh,
   ...statsZh,
   ...pathPickerZh,
+  ...sessionRefZh,
 };

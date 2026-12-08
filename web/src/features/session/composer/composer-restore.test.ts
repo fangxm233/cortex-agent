@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadDraft, saveDraft } from './composer-draft';
-import { registerComposerRestore, restoreIntoComposer } from './composer-restore';
+import {
+  referenceInComposer, registerComposerReferences, registerComposerRestore, restoreIntoComposer,
+} from './composer-restore';
 
 const KEY = 'cortex.composerDraft.session.s1';
 
@@ -43,5 +45,18 @@ describe('restoreIntoComposer', () => {
     expect(second).toHaveBeenCalledOnce();
     expect(first).not.toHaveBeenCalled();
     stopSecond();
+  });
+
+  it('hands a referenced conversation to the mounted composer, else to its stored draft', () => {
+    const ref = { sessionId: 'aaaa1111-0000-4000-8000-000000000001', title: 'Plan A' };
+    const handler = vi.fn();
+    const stop = registerComposerReferences(KEY, handler);
+    referenceInComposer(KEY, ref);
+    expect(handler).toHaveBeenCalledWith(ref);
+    stop();
+    saveDraft(KEY, { text: 'half typed', attachments: [] });
+    referenceInComposer(KEY, ref);
+    referenceInComposer(KEY, ref);
+    expect(loadDraft(KEY)).toEqual({ text: 'half typed', attachments: [], refs: [ref] });
   });
 });

@@ -42,7 +42,7 @@ export interface PathKeyEvent {
 
 export type Edit = { text: string; caret: number };
 
-function useCaretRestore(inputRef: RefObject<HTMLTextAreaElement> | undefined, text: string) {
+export function useCaretRestore(inputRef: RefObject<HTMLTextAreaElement> | undefined, text: string) {
   const pending = useRef<number | null>(null);
   useLayoutEffect(() => {
     const caret = pending.current;
@@ -54,7 +54,7 @@ function useCaretRestore(inputRef: RefObject<HTMLTextAreaElement> | undefined, t
   return pending;
 }
 
-function moveIndex(index: number, count: number, step: number): number {
+export function moveIndex(index: number, count: number, step: number): number {
   return (Math.min(index, count - 1) + step + count) % count;
 }
 

@@ -1,6 +1,7 @@
 import { readDesktopConfig } from '@/lib/desktop-config';
 import type { AllowedPath } from '@cortex-agent/ui-contract';
 import type { AttachmentMeta } from '@/features/attachments/types';
+import { mergeSessionRefs, splitSessionRefs, type SessionRef } from './session-ref';
 
 /** A persisted composer draft. `draftUploadId` is only set for a new-session (draft-mode) composer,
  *  where uploaded files land under attachments/<draftUploadId>/ before the session exists — it must
@@ -10,6 +11,8 @@ export interface ComposerDraft {
   text: string;
   attachments: AttachmentMeta[];
   draftUploadId?: string;
+  /** Conversations the next message references (see session-ref); absent when there are none. */
+  refs?: SessionRef[];
 }
 
 export const DRAFT_KEY_PREFIX = 'cortex.composerDraft.';
@@ -31,10 +34,21 @@ export function draftStorageKey(scope: {
   return null;
 }
 
-/** A draft carries nothing worth persisting when it has no text and no attachments. */
+/** A draft carries nothing worth persisting when it has no text, attachments or references. */
 export function isDraftEmpty(d: ComposerDraft | null | undefined): boolean {
   if (!d) return true;
-  return d.text.trim().length === 0 && d.attachments.length === 0;
+  return d.text.trim().length === 0 && d.attachments.length === 0 && !d.refs?.length;
+}
+
+function isSessionRef(value: unknown): value is SessionRef {
+  if (!value || typeof value !== 'object') return false;
+  const ref = value as Record<string, unknown>;
+  return typeof ref.sessionId === 'string' && ref.sessionId.length > 0 && typeof ref.title === 'string';
+}
+
+/** `refs` as a draft field: omitted when empty. */
+function refsField(refs: SessionRef[] | undefined): { refs?: SessionRef[] } {
+  return refs?.length ? { refs } : {};
 }
 
 function isAttachmentMeta(m: unknown): m is AttachmentMeta {
@@ -64,7 +78,8 @@ export function parseDraft(raw: string | null | undefined): ComposerDraft | null
   const text = typeof rec.text === 'string' ? rec.text : '';
   const attachments = Array.isArray(rec.attachments) ? rec.attachments.filter(isAttachmentMeta) : [];
   const draftUploadId = typeof rec.draftUploadId === 'string' ? rec.draftUploadId : undefined;
-  const draft: ComposerDraft = { text, attachments, ...(draftUploadId ? { draftUploadId } : {}) };
+  const refs = Array.isArray(rec.refs) ? mergeSessionRefs(rec.refs.filter(isSessionRef), []) : [];
+  const draft: ComposerDraft = { text, attachments, ...(draftUploadId ? { draftUploadId } : {}), ...refsField(refs) };
   return isDraftEmpty(draft) ? null : draft;
 }
 
@@ -74,6 +89,7 @@ export function serializeDraft(d: ComposerDraft): string {
     text: d.text,
     attachments: d.attachments,
     ...(d.draftUploadId ? { draftUploadId: d.draftUploadId } : {}),
+    ...refsField(d.refs),
   });
 }
 
@@ -120,16 +136,26 @@ export function mergeDraftPrefill(existing: ComposerDraft | null, text: string):
     text,
     attachments: existing?.attachments ?? [],
     ...(existing?.draftUploadId ? { draftUploadId: existing.draftUploadId } : {}),
+    ...refsField(existing?.refs),
   };
 }
 
-/** Restore a rejected send without discarding content entered while its mutation was pending. */
+/** Restore a rejected send without discarding content entered while its mutation was pending. The
+ *  sent text's reference block comes back as references, ahead of the ones already in the draft. */
 export function mergeRestoredDraft(current: ComposerDraft, sent: ComposerDraft): ComposerDraft {
-  const text = [sent.text, current.text].filter((value) => value.length > 0).join('\n');
+  const { body, refs: sentRefs } = splitSessionRefs(sent.text);
+  const text = [body, current.text].filter((value) => value.length > 0).join('\n');
   const attachments = [...sent.attachments, ...current.attachments]
     .filter((attachment, index, all) => all.findIndex((item) => item.path === attachment.path) === index);
   const draftUploadId = current.draftUploadId ?? sent.draftUploadId;
-  return { text, attachments, ...(draftUploadId ? { draftUploadId } : {}) };
+  const refs = mergeSessionRefs([...sentRefs, ...(sent.refs ?? [])], current.refs ?? []);
+  return { text, attachments, ...(draftUploadId ? { draftUploadId } : {}), ...refsField(refs) };
+}
+
+/** `draft` with one more referenced conversation, after the ones it holds (capped). */
+export function withDraftRef(draft: ComposerDraft | null, ref: SessionRef): ComposerDraft {
+  const base = draft ?? { text: '', attachments: [] };
+  return { ...base, ...refsField(mergeSessionRefs(base.refs ?? [], [ref])) };
 }
 
 /** Seed a project's new-session draft without sending or creating a session. */

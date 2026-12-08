@@ -5,6 +5,7 @@ import {
   serializeDraft,
   mergeDraftPrefill,
   mergeRestoredDraft,
+  withDraftRef,
   loadDraftClean,
   saveDraftClean,
   loadDraftAllowedPaths,
@@ -13,6 +14,11 @@ import {
   type ComposerDraft,
 } from './composer-draft';
 import type { AttachmentMeta } from '@/features/attachments/types';
+import { withSessionRefs } from './session-ref';
+import { quoteMessage } from '@/features/session/transcript/message-quote';
+
+const REF_A = { sessionId: 'aaaa1111-0000-4000-8000-000000000001', title: 'Plan A' };
+const REF_B = { sessionId: 'bbbb2222-0000-4000-8000-000000000002', title: 'Plan B' };
 
 const meta = (name: string): AttachmentMeta => ({
   name,
@@ -144,6 +150,37 @@ describe('mergeRestoredDraft', () => {
       attachments: [meta('same.png')],
       draftUploadId: 'current-upload',
     });
+  });
+});
+
+describe('references in drafts', () => {
+  it('a restored send brings its reference block back as references', () => {
+    const sent = { text: quoteMessage('they said', withSessionRefs([REF_A], 'compare')), attachments: [] };
+    expect(mergeRestoredDraft({ text: 'typed since', attachments: [], refs: [REF_B, REF_A] }, sent)).toEqual({
+      text: '> they said\n\ncompare\ntyped since', attachments: [], refs: [REF_A, REF_B],
+    });
+  });
+
+  it('a references-only send comes back as references with no text', () => {
+    const sent = { text: withSessionRefs([REF_A, REF_B], ''), attachments: [meta('a.png')] };
+    expect(mergeRestoredDraft({ text: '', attachments: [] }, sent)).toEqual({
+      text: '', attachments: [meta('a.png')], refs: [REF_A, REF_B],
+    });
+  });
+
+  it('adds a reference once, after the ones held', () => {
+    expect(withDraftRef(null, REF_A)).toEqual({ text: '', attachments: [], refs: [REF_A] });
+    const held = { text: 'x', attachments: [], refs: [REF_A] };
+    expect(withDraftRef(held, REF_B).refs).toEqual([REF_A, REF_B]);
+    expect(withDraftRef(held, REF_A).refs).toEqual([REF_A]);
+  });
+
+  it('persists references, alone or beside text, and drops malformed ones', () => {
+    const d: ComposerDraft = { text: '', attachments: [], refs: [REF_A] };
+    expect(parseDraft(serializeDraft(d))).toEqual(d);
+    const raw = JSON.stringify({ text: 't', attachments: [], refs: [REF_B, { title: 'no id' }, 'x', REF_B] });
+    expect(parseDraft(raw)).toEqual({ text: 't', attachments: [], refs: [REF_B] });
+    expect(JSON.parse(serializeDraft({ text: 't', attachments: [], refs: [] }))).not.toHaveProperty('refs');
   });
 });
 

@@ -1,6 +1,7 @@
 import type { AttachmentMeta } from '@/features/attachments/types';
 import type { ChatRow } from './transcript-vm';
 import { splitQuote } from './message-quote';
+import { splitSessionRefs } from '@/features/session/composer/session-ref';
 
 /** How much of a line the preview card can show before it is cut with an ellipsis. */
 const TITLE_MAX = 88;
@@ -39,10 +40,13 @@ function clip(line: string, max: number): { text: string; cut: boolean } {
 }
 
 /** A prompt's non-blank lines. A quoted reply is the agent's words, so the mark previews what the
- *  human wrote under it. */
+ *  human wrote under it; referenced conversations show by title, and only when nothing else was
+ *  written. */
 function promptLines(text: string): string[] {
   const { quote, body } = splitQuote(text);
-  return (quote && body ? body : text).split('\n').map((l) => l.trim()).filter((l) => l.length > 0);
+  const { body: written, refs } = splitSessionRefs(quote && body ? body : text);
+  const lines = written.split('\n').map((l) => l.trim()).filter((l) => l.length > 0);
+  return lines.length > 0 ? lines : refs.map((ref) => ref.title);
 }
 
 /** One mark per user message. Non-user rows carry no navigable identity: a reply is found by the

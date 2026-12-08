@@ -72,6 +72,8 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
       if (options.__kind === 'skills.session') return { data: [], isPending: false };
       // The `@` path completion; these scenarios never type it.
       if (['fs.list', 'fs.recent', 'machines.list'].includes(options.__kind)) return { data: undefined, isPending: false };
+      // The `#` conversation search; these scenarios never type it.
+      if (options.__kind === 'sessions.search') return { data: undefined, isPending: false };
       if (options.__kind === 'sessions.transcript') {
         if (harness.transcriptError) return { data: undefined, isError: true, isPending: false, refetch: harness.retryTranscript };
         const sessionId = options.input.sessionId as string;
