@@ -19,6 +19,7 @@ import { cleanWorkspaceOf, copyIntoInputs } from '@core/workspace.js';
 import { allowedPathsKey, allowedPathsToDeliver, type AllowedPath } from '@core/allowed-paths.js';
 import { cleanRunPolicy } from '@domain/runs/clean-mode.js';
 import { isTeamLead, isTeamWorker } from '@domain/sessions/team.js';
+import { expandSessionRefs } from '@domain/sessions/session-reference.js';
 import { describeTeam, inactiveLine, rosterLine, type WorkerView } from './team-state.js';
 import { takeUnreadDigest } from './team-inbox.js';
 import type { AgentSpec, RunRequest } from '@domain/runs/request.js';
@@ -340,9 +341,13 @@ async function composeConversationPrompt(
     // A clean session's authorized paths, on the turns the list changes.
     authorizedPaths: await resolveConversationAllowedPaths(opts.session, { isFreshSession }),
   });
+  // Sessions the message links reach the agent as snapshots; the message itself stays as typed.
+  const references = await expandSessionRefs(opts.userMessage, {
+    currentSessionId: opts.ids.sessionId, workspace: cleanWorkspaceOf(opts.session),
+  });
   // The backend composes the real prompt from `prompt.text` + `prompt.attachments`, so a download
   // failure has to ride the TEXT to reach the model — `backendPrompt` is the debug echo.
-  return `${formatAttachmentFailures(opts.failedFiles ?? [])}${composed}`;
+  return `${formatAttachmentFailures(opts.failedFiles ?? [])}${references}${composed}`;
 }
 
 /** The options that decide a turn's engine: whose session, on which channel, opened by which

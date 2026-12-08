@@ -16,6 +16,8 @@ import {
 import { SYNTHETIC_CALLBACK_SENDER } from '../../src/platform/types.js';
 import { WORKSPACE_DIR } from '../../src/core/paths.js';
 import { runRegistry } from '../../src/core/run-registry.js';
+import { sessionStore } from '../../src/store/session-registry-repo.js';
+import { conversationHistory } from '../../src/store/conversation-history-repo.js';
 
 const CHANNEL = 'web:sess-1';
 const SESSION = 'track-sess-1';
@@ -449,6 +451,27 @@ test('mid-turn DEBUG prompt includes the image path sent through the adapter', a
     r.persisted[0].agentMessage,
     `[User sent 1 image(s). Read these files to view them:\n${path.join(WORKSPACE_DIR, 'attachments', 'a.png')}\n]\n\nskip the rest`,
   );
+});
+
+test('a linked session reaches the backend as a [Referenced sessions] block; the record keeps the text as typed', async () => {
+  const refId = 'sess-referenced-1';
+  await sessionStore.registerSession({
+    sessionId: refId, channel: `web:${refId}`, backend: 'claude', kind: 'local', projectId: 'orchard', label: 'Earlier plan',
+  });
+  await conversationHistory.appendUser(refId, { text: 'plan the migration' });
+  await conversationHistory.appendAssistant(refId, { text: 'Migrate table A first.' });
+  const run = fakeRun();
+  const r = recorder({ captureDebug: true }, run);
+  const text = `follow [Earlier plan](cortex://session/${refId})`;
+
+  assert.equal(await tryInjectIntoLiveTurn(r.deps, { ...baseCtx, text }), true);
+  const steered: string = run.injectedMessages[0].text;
+  assert.ok(steered.startsWith('[Referenced sessions]'), steered);
+  assert.ok(steered.includes('Migrate table A first.'));
+  assert.ok(steered.endsWith(`[/Referenced sessions]\n\n${text}`));
+  assert.equal(r.persisted[0].text, text, 'the transcript shows the message as typed');
+  assert.equal(r.persisted[0].agentMessage, steered, 'DEBUG records the expanded prompt');
+  assert.equal(fs.readdirSync(path.join(WORKSPACE_DIR, 'attachments', SESSION, 'refs')).length, 1);
 });
 
 test('an image sent without text folds into the live turn instead of waiting behind it', async () => {

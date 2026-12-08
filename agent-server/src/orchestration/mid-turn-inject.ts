@@ -19,6 +19,7 @@ import type { AttachmentMeta } from '@domain/ui-service/types.js';
 import type { PendingInjectionRecord } from '@store/pending-injection-repo.js';
 import { resolveWorkspaceRelPath } from '@core/paths.js';
 import { copyIntoInputs } from '@core/workspace.js';
+import { expandSessionRefs } from '@domain/sessions/session-reference.js';
 import type { AgentRun } from '../domain/runs/run.js';
 import {
   beginInjection, ensureInjectionObserver, resetInjectionLedger,
@@ -151,7 +152,9 @@ async function prepareBackendMessage(
   const platform = platformAttachments ?? [];
   const web = attachmentsForBackend(ctx.attachments, !!ctx.workspace) ?? [];
   const attachments = await intoWorkspace(ctx.workspace ?? null, [...platform, ...web]);
-  return { text: ctx.text, attachments: attachments.length > 0 ? attachments : undefined };
+  // Linked sessions ride the steered text only; the pending record keeps the message as typed.
+  const references = await expandSessionRefs(ctx.text, { currentSessionId: ctx.sessionId, workspace: ctx.workspace });
+  return { text: `${references}${ctx.text}`, attachments: attachments.length > 0 ? attachments : undefined };
 }
 
 /** The same rule a turn's own files follow (`prepareConversationRequest`): a clean session reads
