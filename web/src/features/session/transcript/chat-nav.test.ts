@@ -63,6 +63,13 @@ describe('buildNavMarks', () => {
     ]);
   });
 
+  it('previews what was written, not the reference links; a references-only prompt by their titles', () => {
+    const link = '[Plan A](cortex://session/aaaa1111-0000-4000-8000-000000000001)';
+    const [written, only] = buildNavMarks([user(`Compare these\n\n${link}`), user(link)]);
+    expect([written.title, written.body]).toEqual(['Compare these', []]);
+    expect(only.title).toBe('Plan A');
+  });
+
   it('carries the pending flag through', () => {
     expect(buildNavMarks([user('sent', { pending: true })])[0].pending).toBe(true);
     expect(buildNavMarks([user('sent')])[0].pending).toBe(false);

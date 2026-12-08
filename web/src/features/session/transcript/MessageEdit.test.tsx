@@ -5,6 +5,20 @@ import { ChatRows } from './MessageStream';
 import { EditBox } from './MessageEdit';
 
 describe('inline message editor', () => {
+  it('edits referenced conversations as chips and sends them back as the link block', () => {
+    const onSubmit = vi.fn();
+    const link = (id: string, title: string) => `[${title}](cortex://session/${id})`;
+    const tree = create(<LangProvider><EditBox initialText={`Compare\n\n${link('a1', 'Plan A')}\n${link('b2', 'Plan B')}`}
+      onCancel={vi.fn()} onSubmit={onSubmit} busy={false} /></LangProvider>);
+    expect(tree.root.findByType('textarea').props.value).toBe('Compare');
+    const chips = () => tree.root.findAll((node) => node.props['data-session-ref'] !== undefined);
+    expect(chips()).toHaveLength(2);
+    act(() => chips()[0].findByProps({ title: 'Remove referenced conversation' }).props.onClick());
+    act(() => tree.root.findByType('textarea').props.onKeyDown({ key: 'Enter', ctrlKey: true, preventDefault: vi.fn() }));
+    expect(onSubmit).toHaveBeenCalledWith(`Compare\n\n${link('b2', 'Plan B')}`);
+    act(() => tree.unmount());
+  });
+
   it('uses an unfiltered card and stable input without changing keyboard actions', () => {
     const onCancel = vi.fn();
     const onSubmit = vi.fn();

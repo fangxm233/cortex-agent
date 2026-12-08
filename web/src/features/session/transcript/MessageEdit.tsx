@@ -3,6 +3,8 @@ import { MENU_FOCUS, MENU_SURFACE } from '@/design/MenuChrome';
 import { useClipboardFeedback } from '@/design/useClipboardFeedback';
 import { fmt, useVocab } from '@/i18n';
 import { clockTime } from '@/i18n/time-format';
+import { splitSessionRefs, withSessionRefs, type SessionRef } from '@/features/session/composer/session-ref';
+import { SessionRefChip } from '@/features/session/composer/SessionRefChip';
 
 // Message edit + rewind — desktop chrome, 1:1 from scheme.dc.html sec-23 (23a). Pieces used by
 // MessageStream: bare hover actions, the in-place bubble edit box (Esc 取消 · ⌘↩ 发送并回退),
@@ -121,7 +123,10 @@ export function EditBox({ initialText, onCancel, onSubmit, busy }: {
   busy: boolean;
 }): JSX.Element {
   const copy = useVocab();
-  const [text, setText] = useState(initialText);
+  // The conversations the message references are edited as chips, not as link lines.
+  const [initial] = useState(() => splitSessionRefs(initialText));
+  const [text, setText] = useState(initial.body);
+  const [refs, setRefs] = useState<SessionRef[]>(initial.refs);
   const taRef = useRef<HTMLTextAreaElement>(null);
 
   // Autofocus with the caret at the end; auto-grow to fit content.
@@ -134,8 +139,8 @@ export function EditBox({ initialText, onCancel, onSubmit, busy }: {
     ta.style.height = `${ta.scrollHeight}px`;
   }, []);
 
-  const canSend = text.trim().length > 0 && !busy;
-  const submit = (): void => { if (canSend) onSubmit(text); };
+  const canSend = (text.trim().length > 0 || refs.length > 0) && !busy;
+  const submit = (): void => { if (canSend) onSubmit(refs.length > 0 ? withSessionRefs(refs, text.trim()) : text); };
 
   return (
     <div
@@ -146,6 +151,14 @@ export function EditBox({ initialText, onCancel, onSubmit, busy }: {
         padding: '11px 14px 9px',
       }}
     >
+      {refs.length > 0 && (
+        <div data-edit-refs="" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 9 }}>
+          {refs.map((ref) => (
+            <SessionRefChip key={ref.sessionId} title={ref.title}
+              onRemove={() => setRefs((prev) => prev.filter((item) => item.sessionId !== ref.sessionId))} />
+          ))}
+        </div>
+      )}
       <textarea
         ref={taRef}
         value={text}
