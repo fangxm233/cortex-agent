@@ -43,6 +43,10 @@ export function parseSessionRefs(text: string, selfId?: string | null): string[]
 export interface SessionRefContext {
   /** The session whose turn this is; its attachments folder holds the snapshots. */
   currentSessionId: string | null;
+  /** Only a message a person wrote expands its links. A turn Cortex authored (a worker report, a
+   *  monitor or waitpoint wake, a schedule, a resume) keeps them as plain text: the agent can still
+   *  read one with `cortex session show`. */
+  authoredBy: 'human' | 'automatic';
   /** A clean session's workspace: snapshots are copied into its `inputs/`. */
   workspace?: string | null;
 }
@@ -209,8 +213,9 @@ export function renderReferenceBlock(outcomes: readonly RefOutcome[]): string {
 }
 
 /**
- * The `[Referenced sessions]` prefix for a turn whose text links other sessions, or '' when it
- * links none. Never throws: a session that is gone or unreadable becomes a one-line note.
+ * The `[Referenced sessions]` prefix for a person's message that links other sessions, or '' when it
+ * links none or Cortex wrote it. Never throws: a session that is gone or unreadable becomes a
+ * one-line note.
  */
 export async function expandSessionRefs(
   text: string,
@@ -218,7 +223,7 @@ export async function expandSessionRefs(
   deps: SessionRefDeps = defaultSessionRefDeps(),
 ): Promise<string> {
   const { currentSessionId } = ctx;
-  if (!currentSessionId) return '';
+  if (!currentSessionId || ctx.authoredBy !== 'human') return '';
   const ids = parseSessionRefs(text, currentSessionId);
   if (ids.length === 0) return '';
   const outcomes: RefOutcome[] = [];

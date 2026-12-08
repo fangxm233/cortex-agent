@@ -93,7 +93,7 @@ export async function runRetryAgent(args: RetryTurnArgs): Promise<void> {
     startTime,
     // The retry replays a message a human wrote, on the session's live engine: a user turn.
     prepareRequest: (ids) => prepareConversationRequest({
-      ids, channel, session, userMessage: text || '', trigger: 'edit-retry',
+      ids, channel, session, userMessage: text || '', trigger: 'edit-retry', authoredBy: 'human',
     }),
   });
 }

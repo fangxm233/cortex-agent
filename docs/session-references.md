@@ -24,6 +24,12 @@ session, and a session that has since been deleted shows as greyed out. On Slack
 paste the copied link anywhere in a message and it works the same way. A link to the session you are
 writing in is ignored, as is every link after the fifth.
 
+Only a message a person writes expands its links: a message typed in the composer, an answer to the
+agent's question, an edited and resent message, or a message from Slack, Feishu or the TUI. A turn
+Cortex writes itself — a worker report, a monitor or waitpoint wake, a scheduled run, a resumed or
+deferred delivery — keeps its links as plain text, and the agent opens one with `cortex session show`
+when it needs it.
+
 Agents cite sessions the same way: a `cortex://session/<id>` link in a reply renders as the same chip.
 
 ## What the agent receives

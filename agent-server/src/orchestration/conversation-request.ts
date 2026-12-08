@@ -53,6 +53,9 @@ export interface PrepareConversationRequestOptions {
   /** The text the agent answers (without the default agent's directive). */
   userMessage: string;
   quotaPurpose?: 'human' | 'automatic';
+  /** Who wrote the message (`deliveryPurpose`): only a person's message expands the sessions it
+   *  links. Absent ⇒ automatic, so the links stay plain text. */
+  authoredBy?: 'human' | 'automatic';
   files?: DownloadedFile[];
   /** Attachments the platform refused to hand over; named in the prompt so the agent cannot
    *  answer as though the user had sent nothing. */
@@ -342,7 +345,8 @@ async function composeConversationPrompt(
   });
   // Sessions the message links reach the agent as snapshots; the message itself stays as typed.
   const references = await expandSessionRefs(opts.userMessage, {
-    currentSessionId: opts.ids.sessionId, workspace: cleanWorkspaceOf(opts.session),
+    currentSessionId: opts.ids.sessionId, authoredBy: opts.authoredBy ?? 'automatic',
+    workspace: cleanWorkspaceOf(opts.session),
   });
   // The backend composes the real prompt from `prompt.text` + `prompt.attachments`, so a download
   // failure has to ride the TEXT to reach the model — `backendPrompt` is the debug echo.

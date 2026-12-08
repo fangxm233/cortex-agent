@@ -464,7 +464,7 @@ test('a linked session reaches the backend as a [Referenced sessions] block; the
   const r = recorder({ captureDebug: true }, run);
   const text = `follow [Earlier plan](cortex://session/${refId})`;
 
-  assert.equal(await tryInjectIntoLiveTurn(r.deps, { ...baseCtx, text }), true);
+  assert.equal(await tryInjectIntoLiveTurn(r.deps, { ...baseCtx, text, authoredBy: 'human' }), true);
   const steered: string = run.injectedMessages[0].text;
   assert.ok(steered.startsWith('[Referenced sessions]'), steered);
   assert.ok(steered.includes('Migrate table A first.'));
@@ -472,6 +472,22 @@ test('a linked session reaches the backend as a [Referenced sessions] block; the
   assert.equal(r.persisted[0].text, text, 'the transcript shows the message as typed');
   assert.equal(r.persisted[0].agentMessage, steered, 'DEBUG records the expanded prompt');
   assert.equal(fs.readdirSync(path.join(WORKSPACE_DIR, 'attachments', SESSION, 'refs')).length, 1);
+});
+
+test('a report Cortex wrote is steered with its session links left as plain text', async () => {
+  const refId = 'sess-referenced-2';
+  await sessionStore.registerSession({
+    sessionId: refId, channel: `web:${refId}`, backend: 'claude', kind: 'local', projectId: 'orchard', label: 'Worker',
+  });
+  await conversationHistory.appendUser(refId, { text: 'worker notes' });
+  const run = fakeRun();
+  const r = recorder({}, run);
+  const text = `finished, see [Worker](cortex://session/${refId})`;
+
+  assert.equal(await tryInjectIntoLiveTurn(r.deps, {
+    ...baseCtx, text, systemOrigin: 'worker-result', authoredBy: 'automatic',
+  }), true);
+  assert.equal(run.injectedMessages[0].text, text);
 });
 
 test('an image sent without text folds into the live turn instead of waiting behind it', async () => {

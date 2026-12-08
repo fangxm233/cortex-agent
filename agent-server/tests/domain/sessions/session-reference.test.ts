@@ -14,6 +14,7 @@ import {
 const ID = (n: number) => `0f3c9a12-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const CURRENT = 'current-session';
 const NOW = new Date('2026-12-08T09:15:00.000Z');
+const HUMAN = { currentSessionId: CURRENT, authoredBy: 'human' } as const;
 
 function session(sessionId: string, label: string): Session {
   return {
@@ -67,17 +68,20 @@ test('clipMiddle keeps both ends within the limit', () => {
 
 // ── Expansion ──
 
-test('no link, or no current session, adds nothing', async () => {
-  const { deps } = fixture();
-  assert.equal(await expandSessionRefs('plain message', { currentSessionId: CURRENT }, deps), '');
-  assert.equal(await expandSessionRefs(link(ID(1)), { currentSessionId: null }, deps), '');
+test('no link, no current session, or a message Cortex wrote adds nothing', async () => {
+  const { deps, add } = fixture();
+  await add(ID(1), 'Linked', 1);
+  assert.equal(await expandSessionRefs('plain message', HUMAN, deps), '');
+  assert.equal(await expandSessionRefs(link(ID(1)), { currentSessionId: null, authoredBy: 'human' }, deps), '');
+  assert.equal(await expandSessionRefs(link(ID(1)), { ...HUMAN, authoredBy: 'automatic' }, deps), '');
+  assert.equal(fs.existsSync(path.join(deps.attachmentsDir, CURRENT)), false, 'no snapshot is written');
 });
 
 test('a short session is inlined whole and saved under the current session\'s attachments', async () => {
   const { deps, add, running } = fixture();
   await add(ID(1), 'Quota gate', 2);
   running.add(ID(1));
-  const block = await expandSessionRefs(`compare with ${link(ID(1))}`, { currentSessionId: CURRENT }, deps);
+  const block = await expandSessionRefs(`compare with ${link(ID(1))}`, HUMAN, deps);
   assert.ok(block.startsWith('[Referenced sessions]'));
   assert.ok(block.endsWith('[/Referenced sessions]\n\n'));
   assert.match(block, /1\. "Quota gate" \(0f3c9a12-0000-4000-8000-000000000001, project orchard, 2 turns, still running\): full text below/);
@@ -90,7 +94,7 @@ test('a short session is inlined whole and saved under the current session\'s at
 test('a long session gets its first request, last three turns and the file path', async () => {
   const { deps, add } = fixture();
   await add(ID(1), 'Long run', 40, 1_000);
-  const block = await expandSessionRefs(link(ID(1)), { currentSessionId: CURRENT }, deps);
+  const block = await expandSessionRefs(link(ID(1)), HUMAN, deps);
   assert.match(block, /too long to include whole\. First request and last turns below; full digest at (\S+)\./);
   const file = /full digest at (\S+)\. Read/.exec(block)![1];
   const digest = fs.readFileSync(file, 'utf8');
@@ -105,7 +109,7 @@ test('the message\'s inline budget is shared; references past it get only the pa
   const { deps, add } = fixture();
   for (const n of [1, 2, 3, 4]) await add(ID(n), `S${n}`, 7, 1_900); // each ~14K: whole, not past 16K
   const text = [1, 2, 3, 4].map(n => link(ID(n))).join('\n');
-  const block = await expandSessionRefs(text, { currentSessionId: CURRENT }, deps);
+  const block = await expandSessionRefs(text, HUMAN, deps);
   const entries = block.split(/\n(?=\d\. )/).slice(1);
   assert.equal(entries.length, 4);
   assert.match(entries[0], /: full text below/);
@@ -118,18 +122,18 @@ test('the message\'s inline budget is shared; references past it get only the pa
 test('a missing session is a one-line note, never an error', async () => {
   const { deps, add } = fixture();
   await add(ID(2), 'Present', 1);
-  const block = await expandSessionRefs(`${link(ID(1))} ${link(ID(2))}`, { currentSessionId: CURRENT }, deps);
+  const block = await expandSessionRefs(`${link(ID(1))} ${link(ID(2))}`, HUMAN, deps);
   assert.match(block, /1\. Session 0f3c9a12-0000-4000-8000-000000000001 does not exist or was deleted\./);
   assert.match(block, /2\. "Present"/);
   const broken = { ...deps, history: { getHistory: async () => { throw new Error('disk gone'); } } };
-  assert.match(await expandSessionRefs(link(ID(2)), { currentSessionId: CURRENT }, broken), /could not be read \(disk gone\)/);
+  assert.match(await expandSessionRefs(link(ID(2)), HUMAN, broken), /could not be read \(disk gone\)/);
 });
 
 test('a clean session reads the snapshot from its own inputs/', async () => {
   const { deps, add } = fixture();
   await add(ID(1), 'Shared', 1);
   const workspace = createWorkspace('ref-clean');
-  const block = await expandSessionRefs(link(ID(1)), { currentSessionId: CURRENT, workspace }, deps);
+  const block = await expandSessionRefs(link(ID(1)), { ...HUMAN, workspace }, deps);
   const file = /also saved at (\S+)/.exec(block)![1];
   assert.equal(path.dirname(file), path.join(workspace, 'inputs'));
   assert.ok(fs.readFileSync(file, 'utf8').includes('# Shared'));

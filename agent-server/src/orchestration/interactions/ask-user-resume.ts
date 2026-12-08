@@ -58,7 +58,7 @@ async function openAnswerTurn(
     ledger: null,
     trigger: 'ask-user-question',
     prepareRequest: (ids) => prepareConversationRequest({
-      ids, channel, session, userMessage: responseText, trigger: 'ask-user-question',
+      ids, channel, session, userMessage: responseText, trigger: 'ask-user-question', authoredBy: 'human',
     }),
   });
 }

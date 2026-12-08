@@ -27,11 +27,11 @@ async function register(sessionId: string, label: string): Promise<Session> {
   return (await sessionStore.getById(sessionId))!;
 }
 
-async function prepare(session: Session, userMessage: string, backendSessionId: string | null = 'resumed') {
+async function prepare(session: Session, userMessage: string, authoredBy?: 'human' | 'automatic') {
   let echoed = '';
   const prepared = await prepareConversationRequest({
-    ids: { sessionId: session.sessionId, backendSessionId, projectId: 'general' },
-    channel: session.channel, session, userMessage, onPromptBuilt: (prompt) => { echoed = prompt; },
+    ids: { sessionId: session.sessionId, backendSessionId: 'resumed', projectId: 'general' },
+    channel: session.channel, session, userMessage, authoredBy, onPromptBuilt: (prompt) => { echoed = prompt; },
   });
   return { text: prepared.request.prompt.text, echoed };
 }
@@ -43,7 +43,7 @@ test('a turn linking a session opens with its snapshot; the message itself follo
   const current = await register('ref-cur-1', 'Now');
   const message = `Continue this\n\n[Earlier plan](cortex://session/${referenced.sessionId})`;
 
-  const { text, echoed } = await prepare(current, message);
+  const { text, echoed } = await prepare(current, message, 'human');
   assert.ok(text.startsWith('[Referenced sessions]'), text);
   assert.ok(text.includes('## Turn 1 · assistant\nMigrate table A first.'));
   assert.ok(text.endsWith(`[/Referenced sessions]\n\n${message}`), 'the user message closes the prompt unchanged');
@@ -52,7 +52,19 @@ test('a turn linking a session opens with its snapshot; the message itself follo
 
 test('a turn without links, or linking only itself, gets no block', async () => {
   const current = await register('ref-cur-2', 'Solo');
-  assert.ok(!(await prepare(current, 'plain')).text.includes('[Referenced sessions]'));
+  assert.ok(!(await prepare(current, 'plain', 'human')).text.includes('[Referenced sessions]'));
   const self = `[me](cortex://session/${current.sessionId})`;
-  assert.ok(!(await prepare(current, self)).text.includes('[Referenced sessions]'));
+  assert.ok(!(await prepare(current, self, 'human')).text.includes('[Referenced sessions]'));
+});
+
+test('a turn Cortex wrote keeps its links as plain text', async () => {
+  const referenced = await register('ref-src-3', 'Worker notes');
+  await conversationHistory.appendUser(referenced.sessionId, { text: 'notes' });
+  const lead = await register('ref-cur-3', 'Lead');
+  const report = `Done; details in [Worker notes](cortex://session/${referenced.sessionId})`;
+  for (const authoredBy of ['automatic', undefined] as const) {
+    const { text } = await prepare(lead, report, authoredBy);
+    assert.ok(!text.includes('[Referenced sessions]'), String(authoredBy));
+    assert.ok(text.endsWith(report));
+  }
 });
