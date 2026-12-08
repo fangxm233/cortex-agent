@@ -86,6 +86,7 @@ plugins:
             Backends: 后端
             Architecture: 架构
             Team Mode: 团队模式
+            Referencing Sessions: 引用会话
             Memory: 记忆
             Skills & Plugins: 技能与插件
             Scheduling: 调度
@@ -109,6 +110,7 @@ nav:
   - Backends: backends.md
   - Architecture: architecture.md
   - Team Mode: team.md
+  - Referencing Sessions: session-references.md
   - Memory: memory.md
   - Skills & Plugins: skills-and-plugins.md
   - Scheduling: scheduling.md

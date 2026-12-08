@@ -264,6 +264,28 @@ cortex schedule remove a1b2c3d4 --dry-run
   `{ ok: true, projects: [{ project, indexes }] }`。
 - `consolidate` — 以 `{ ok: true, reports }` 报告矛盾、过期条目、反模式信号和合并候选；`--text` 改为打印可读摘要。
 
+**`cortex session <search|show> [<query>|<id>] [options]`**
+
+查找之前的 Cortex 会话，并以摘录形式查看——与[引用会话](./session-references.md)时智能体收到的摘录相同：每一轮的用户消息、智能体的回复、一行工具调用计数，以及发送过的文件。命令直接读取会话存储，不做任何修改，因此服务器运行与否都能用。智能体在 Bash 里用它查找用户提到但没有附上链接的对话。
+
+- `search [query]` — 标题（会话名称，没有名称时取第一条消息）包含查询词（不区分大小写）或 id 以它开头的会话，最近的在前。不带查询词时列出最近的会话。每行显示 id、最近使用时间、项目、轮数和标题。
+- `show <id>` — 一个会话的摘录；只有一个会话匹配时，id 前缀即可。前缀有歧义时以 1 退出，并列出匹配到的会话。
+
+选项：
+- `--project <id>` — `search`：只看这个项目的会话；项目下没有会话时以 1 退出，并列出有会话的项目
+- `--limit <n>` — `search`：最多显示多少个会话（默认：10）
+- `--turns <range>` — `show`：只显示这些轮，从 1 开始编号：`3-7`、`3`、`3-`（到最后）或 `-7`（从开头）。开头信息里的轮数仍是全部轮数
+- `--tools` — `show`：逐条列出工具调用及其输入摘要，而不是计数
+- `--json` — `search` 输出 `{ ok, query, count, sessions }`，每个会话带一个现成的 `link`（`[标题](cortex://session/<id>)`）；`show` 输出 `{ ok, session, link, turns }`
+- `--help`、`-h` — 显示 session 帮助
+
+```bash
+cortex session search "quota gate"
+cortex session search --project nimbus --limit 5 --json
+cortex session show 0f3c9a12
+cortex session show 0f3c9a12 --turns 10- --tools
+```
+
 **`cortex feishu <login|status|logout> [--scope <scopes>] [--manual] [--redirect-uri <url>]`**
 
 管理飞书文档工具所代表的飞书用户身份。

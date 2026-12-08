@@ -37,6 +37,7 @@ The comparison reflects each product's public positioning; check their own docs 
 - **Plans and approvals** — non-trivial work starts from a plan you approve; questions, decisions, and operations that need sign-off arrive as cards you answer in place ([Safety & Approvals](safety-and-approvals.md)).
 - **Subagents and team mode** — bounded work goes to subagents with a clean context; with team mode on, a session can lead persistent worker sessions ([Team Mode](team.md)).
 - **Boards for long work** — a long task keeps a live status page beside the conversation, showing its state, plan, what needs you, and the decisions taken ([Boards](team.md#boards)).
+- **Reference earlier conversations** — type `#` in the composer to bring another session into a message; the agent receives a snapshot of it, and finds past sessions on its own with `cortex session` ([Referencing Sessions](session-references.md)).
 - **Structured project log** — every project keeps mission, roadmap, status, experiments, knowledge, patterns, and decisions as plain files ([Memory](memory.md)).
 - **Scheduling and waitpoints** — schedule Cortex to scan, digest, or sweep on a recurring basis, and let a waitpoint wake a session when a training run, build, or evaluation it launched finishes ([Scheduling](scheduling.md), [Waitpoints](waitpoints.md)).
 - **One agent across your machines** — connect any Mac, Windows, or Linux machine via `cortex-client`; the workbench shows each machine's CPU, memory, disk, and per-GPU load and processes ([Cross-Machine](cross-machine.md)).
