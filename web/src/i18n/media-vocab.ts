@@ -17,6 +17,7 @@ export const mediaEn = {
   mediaNextItem: 'Next',
   mediaViewLoading: 'Loading view…',
   mediaViewTooLarge: 'View too large to render — download to open it.',
+  mediaViewTapToLoad: 'Large view ({size}) — tap to load',
 };
 export const mediaZh: Record<keyof typeof mediaEn, string> = {
   mediaInlineFailed: '无法加载图片或视频。',
@@ -36,6 +37,7 @@ export const mediaZh: Record<keyof typeof mediaEn, string> = {
   mediaNextItem: '下一个',
   mediaViewLoading: '正在加载视图…',
   mediaViewTooLarge: '视图太大，无法渲染 —— 请下载后打开。',
+  mediaViewTapToLoad: '大视图（{size}）· 点按加载',
 };
 
 // The dock's own chrome; file bodies use the media keys, web tabs the browser keys.

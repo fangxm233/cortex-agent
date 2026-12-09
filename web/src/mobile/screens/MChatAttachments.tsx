@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import { useNearViewport } from '@/features/media/useNearViewport';
 import { downloadFile } from '@/lib/files';
 import { HtmlBody } from '@/features/media/HtmlBody';
+import { VIEW_HEIGHT_MIN } from '@/features/media/html-sandbox';
 import { useDocViewer } from '@/features/media/DocViewer';
 import { useMediaViewer } from '@/features/media/MediaViewer';
 import { docKindOfAttachment } from '@/features/media/doc-kind';
@@ -17,18 +18,22 @@ import type { PendingAttachmentVM } from './m-chat-vm';
 
 const STRIPES = 'repeating-linear-gradient(45deg,var(--proto-line) 0 6px,var(--proto-rail) 6px 12px)';
 
+/** A view in the chat. In the phone WebView its frame shares the app's main thread, so it loads
+ *  only as it nears the screen, and a heavy one waits for a tap (see `view-weight.ts`). */
 function ViewTile({ attachment }: { attachment: Attachment }): JSX.Element {
   const { openDoc } = useDocViewer();
   const vocab = useVocabOptional();
+  const hostRef = useRef<HTMLDivElement>(null);
+  const near = useNearViewport(hostRef);
   const item = { kind: 'html' as const, name: attachment.name, path: attachment.path, mimeType: attachment.mimeType, viewWidth: attachment.viewWidth };
   return (
-    <div style={{ width: '100%', border: `1px solid ${MC.hairline}`, background: 'var(--proto-card)', borderRadius: 'var(--r-card)', overflow: 'hidden', boxSizing: 'border-box' }}>
+    <div ref={hostRef} style={{ width: '100%', border: `1px solid ${MC.hairline}`, background: 'var(--proto-card)', borderRadius: 'var(--r-card)', overflow: 'hidden', boxSizing: 'border-box' }}>
       <div role="button" onClick={() => openDoc(item)} style={{ display: 'flex', alignItems: 'center', gap: 7, padding: '7px 10px', borderBottom: `1px solid ${MC.hairline}`, background: 'var(--material-control-bg)', cursor: 'pointer' }}>
         <span style={{ fontSize: 11.5, fontWeight: 600, color: MC.muted, background: 'var(--proto-gray)', borderRadius: 6, padding: '1px 6px', flex: 'none' }}>{vocab.wbViewBadge}</span>
         <span style={{ fontSize: 13, color: MC.body, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>{attachment.name}</span>
         <span style={{ fontSize: 13, color: MC.muted, flex: 'none' }}>↗</span>
       </div>
-      <HtmlBody item={item} mode="inline" />
+      {near ? <HtmlBody item={item} mode="inline" holdHeavy /> : <div style={{ height: VIEW_HEIGHT_MIN }} />}
     </div>
   );
 }
