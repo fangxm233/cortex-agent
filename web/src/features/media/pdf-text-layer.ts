@@ -1,5 +1,7 @@
-import type { PDFPageProxy, PageViewport, TextLayer } from 'pdfjs-dist';
+import type { PageViewport, TextLayer } from 'pdfjs-dist';
+import type { TextContent } from 'pdfjs-dist/types/src/display/api';
 import { isMobileShell } from '@/lib/desktop-config';
+import type { PageGeometry } from './pdf-render-protocol';
 import './pdf-text-layer.css';
 
 // Selectable text over a drawn PDF page. pdf.js lays the page's text out as transparent spans on
@@ -20,6 +22,17 @@ export function pdfTextSelectable(): boolean {
 
 export type TextLayerClass = typeof TextLayer;
 
+/** The page as its text layer sees it: unscaled, as pdf.js's PageViewport at scale 1 has it. */
+export interface TextViewport extends PageGeometry {
+  scale: number;
+}
+
+/** What a page's text layer is laid out from. */
+export interface PageText {
+  source: ReadableStream<TextContent> | TextContent;
+  viewport: TextViewport;
+}
+
 export interface PageTextLayer {
   /** Settles once the page's text is laid out; rejects if it was removed first. */
   promise: Promise<void>;
@@ -27,12 +40,13 @@ export interface PageTextLayer {
   remove(): void;
 }
 
-/** Lay `page`'s text out over its `slot` (which must be positioned). */
-export function mountTextLayer(TextLayerImpl: TextLayerClass, slot: HTMLElement, page: PDFPageProxy): PageTextLayer {
-  const viewport = page.getViewport({ scale: 1 });
+/** Lay a page's `text` out over its `slot` (which must be positioned). */
+export function mountTextLayer(TextLayerImpl: TextLayerClass, slot: HTMLElement, text: PageText): PageTextLayer {
+  const { source, viewport } = text;
   const div = document.createElement('div');
   div.className = 'textLayer';
-  const layer = new TextLayerImpl({ textContentSource: page.streamTextContent(), container: div, viewport });
+  // TextLayer reads only the scale, rotation and raw dimensions off its viewport.
+  const layer = new TextLayerImpl({ textContentSource: source, container: div, viewport: viewport as unknown as PageViewport });
   const resize = new ResizeObserver(() => fitToSlot(div, slot, viewport));
   resize.observe(slot);
   fitToSlot(div, slot, viewport);
@@ -59,7 +73,7 @@ export function mountTextLayer(TextLayerImpl: TextLayerClass, slot: HTMLElement,
 /** Size the layer to the page as the slot shows it. pdf.js positions the spans in percent of the
  *  layer and sizes their font by `--total-scale-factor` (CSS px per PDF unit); a rotated page's
  *  layer keeps the unrotated shape and is turned by its `data-main-rotation` rule. */
-function fitToSlot(div: HTMLElement, slot: HTMLElement, viewport: PageViewport): void {
+function fitToSlot(div: HTMLElement, slot: HTMLElement, viewport: TextViewport): void {
   const scale = slot.clientWidth / viewport.width;
   const turned = viewport.rotation % 180 !== 0;
   div.style.setProperty('--total-scale-factor', String(scale));

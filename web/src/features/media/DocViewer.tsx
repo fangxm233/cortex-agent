@@ -1,5 +1,4 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import type { PDFPageProxy } from 'pdfjs-dist';
 import '@/design/content-surfaces.css';
 import { IconButton } from '@/design/IconButton';
 import { useDownloadFile } from './useDownloadFile';
@@ -12,6 +11,7 @@ import { HtmlBody } from './HtmlBody';
 import { usePreviewHost, usePreviewModalChrome } from './preview-modal';
 import { useWorkspaceText } from './useWorkspaceText';
 import { clampPage, pageAtScroll, parseJump, type PageBox } from './pdf-pager';
+import { loadPdfEngine, type ViewerPage } from './pdf-engine';
 import { PDF_RENDER_SCALE, PdfPreview, type PdfPageCanvas, type PdfPageSize, type PdfRenderTaskLike } from './pdf-preview';
 import { mountTextLayer, pdfTextSelectable, type PageTextLayer, type TextLayerClass } from './pdf-text-layer';
 import { fetchWorkspaceBytes } from './workspace-bytes';
@@ -21,8 +21,9 @@ import { fetchWorkspaceBytes } from './workspace-bytes';
 // Tauri WebView); it raises this full-screen modal (scrim + rendered document + download/close).
 // - text/markdown: fetched as text, rendered as Markdown (.md) or a monospace <pre>.
 // - pdf: pdf.js draws pages to <canvas> as they near the viewport (reliable in webkit2gtk / Android System WebView, which
-//   have NO built-in PDF viewer — an <iframe src=blob:pdf> would silently blank there). Outside the mobile shell
-//   each drawn page also carries pdf.js's text layer, so its text can be selected and copied.
+//   have NO built-in PDF viewer — an <iframe src=blob:pdf> would silently blank there), painting them in a worker
+//   where the engine allows (see `pdf-engine.ts`). Outside the mobile shell each drawn page also carries pdf.js's
+//   text layer, so its text can be selected and copied.
 // One instance is mounted per shell (ShellProviders) and opened via useDocViewer().openDoc(item).
 //
 // The modal is the DEFAULT mode. Where a dock host exists (the desktop workbench — see
@@ -183,13 +184,13 @@ function openPdf(
   // Pages are drawn only once the document is open, by which time pdf.js has loaded.
   let textLayerClass: TextLayerClass | undefined;
   const text = pdfTextSelectable() ? () => textLayerClass : null;
-  const preview = new PdfPreview<PDFPageProxy>(pageCanvas(slots, Math.min(window.devicePixelRatio || 1, 2), text));
+  const preview = new PdfPreview<ViewerPage>(pageCanvas(slots, Math.min(window.devicePixelRatio || 1, 2), text));
   preview.open({
     fetchBytes: (signal) => fetchWorkspaceBytes(path, PDF_PREVIEW_LIMIT, signal),
     loadPdfjs: async () => {
-      const pdfjs = (await import('./pdf-worker')).getPdfjs();
-      textLayerClass = pdfjs.TextLayer;
-      return pdfjs;
+      const engine = await loadPdfEngine(text !== null);
+      textLayerClass = engine.TextLayer;
+      return engine.pdfjs;
     },
   }).then((opened) => {
     if (cancelled || opened.kind === 'closed') return;
@@ -211,7 +212,7 @@ function layoutPages(
   root: HTMLElement | null,
   slots: HTMLDivElement[],
   opened: { numPages: number; pageSize: PdfPageSize },
-  preview: PdfPreview<PDFPageProxy>,
+  preview: PdfPreview<ViewerPage>,
 ): IntersectionObserver {
   for (let pageNumber = 1; pageNumber <= opened.numPages; pageNumber++) {
     const slot = pageSlot(opened.pageSize);
@@ -250,20 +251,23 @@ function sizeSlot(slot: HTMLDivElement, size: PdfPageSize): void {
 }
 
 /** Draws pages to canvases; with `textLayer` (which yields pdf.js's TextLayer once loaded), each
- *  drawn page also gets its selectable text, waited for and torn down together with the canvas. */
+ *  drawn page also gets its selectable text, waited for and torn down together with the canvas.
+ *  A cleared page is also released, so pdf.js lets go of what it kept for drawing it. */
 function pageCanvas(
   slots: HTMLDivElement[],
   dpr: number,
   textLayer: (() => TextLayerClass | undefined) | null,
-): PdfPageCanvas<PDFPageProxy> {
+): PdfPageCanvas<ViewerPage> {
   const texts = new Map<number, PageTextLayer>();
+  const pages = new Map<number, ViewerPage>();
   return {
     draw(pageNumber, page) {
       const slot = slots[pageNumber - 1];
+      pages.set(pageNumber, page);
       const render = drawCanvas(slot, page, dpr);
       const TextLayerImpl = textLayer?.();
       if (!TextLayerImpl) return render;
-      const text = mountTextLayer(TextLayerImpl, slot, page);
+      const text = mountTextLayer(TextLayerImpl, slot, page.text());
       texts.set(pageNumber, text);
       return {
         promise: Promise.all([render.promise, text.promise]),
@@ -273,22 +277,21 @@ function pageCanvas(
     clear(pageNumber) {
       texts.get(pageNumber)?.remove();
       texts.delete(pageNumber);
+      pages.get(pageNumber)?.release();
+      pages.delete(pageNumber);
       clearCanvas(slots[pageNumber - 1]);
     },
   };
 }
 
-function drawCanvas(slot: HTMLDivElement, page: PDFPageProxy, dpr: number): PdfRenderTaskLike {
-  const viewport = page.getViewport({ scale: PDF_RENDER_SCALE });
-  sizeSlot(slot, viewport);
+function drawCanvas(slot: HTMLDivElement, page: ViewerPage, dpr: number): PdfRenderTaskLike {
+  sizeSlot(slot, page.getViewport({ scale: PDF_RENDER_SCALE }));
   const canvas = document.createElement('canvas');
-  canvas.width = Math.floor(viewport.width * dpr);
-  canvas.height = Math.floor(viewport.height * dpr);
   canvas.style.display = 'block';
   canvas.style.width = '100%';
   canvas.style.height = '100%';
   slot.replaceChildren(canvas);
-  return page.render({ canvas, viewport, transform: dpr === 1 ? undefined : [dpr, 0, 0, dpr, 0, 0] });
+  return page.render(canvas, PDF_RENDER_SCALE, dpr);
 }
 
 function clearCanvas(slot: HTMLDivElement | undefined): void {
