@@ -15,6 +15,7 @@ import { loadPdfEngine, type ViewerPage } from './pdf-engine';
 import { PDF_RENDER_SCALE, PdfPreview, type PdfPageCanvas, type PdfPageSize, type PdfRenderTaskLike } from './pdf-preview';
 import { mountTextLayer, pdfTextSelectable, type PageTextLayer, type TextLayerClass } from './pdf-text-layer';
 import { fetchWorkspaceBytes } from './workspace-bytes';
+import './pdf-page.css';
 
 // Shared in-app document previewer — the single inline viewer for agent-sent (and user-uploaded)
 // PDF + text files on web AND mobile. Opening a document NEVER opens a new browser tab (a no-op in the
@@ -232,9 +233,10 @@ function layoutPages(
 }
 
 /** A page's place in the document: sized like the page before it is drawn, so the scroll height,
- *  the pager and jump-to-page are right from the start. */
+ *  the pager and jump-to-page are right from the start. `pdf-page` labels it with its page number. */
 function pageSlot(size: PdfPageSize): HTMLDivElement {
   const slot = document.createElement('div');
+  slot.className = 'pdf-page';
   slot.style.position = 'relative';
   slot.style.margin = '0 auto 12px';
   slot.style.overflow = 'hidden';

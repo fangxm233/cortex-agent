@@ -1,0 +1,17 @@
+/* A PDF page slot in the document viewer (see DocViewer.tsx). Its page number sits in the bottom-left
+   corner as generated content, so redrawing the slot's canvas leaves it in place and a text
+   selection neither picks it up nor is blocked by it. */
+.pdf-page::after {
+  content: attr(data-page);
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  z-index: 1;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--media-timestamp-bg);
+  color: var(--media-overlay-fg);
+  font: 600 11px/1.4 'IBM Plex Mono', monospace;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
