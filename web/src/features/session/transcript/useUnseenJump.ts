@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject, type RefObject } from 'react';
 import type { ChatRow } from './chat-row';
-import { advanceVisit, newVisit, unseenTarget, type ReadMark, type UnseenTarget, type Visit } from './unseen';
+import { advanceVisit, newVisit, pendingAt, unseenTarget, type ReadMark, type UnseenTarget, type Visit } from './unseen';
 import type { StickToBottom } from './useStickToBottom';
 import type { TranscriptWindow } from './useTranscriptWindow';
 import { useWorkLogMode } from './work-log-pref';
@@ -54,12 +54,12 @@ function onScreen(node: HTMLElement, band: Band): boolean {
 }
 
 /** Marks the candidate rows on screen as seen; true when any was new. */
-function markSeen(el: HTMLElement, v: Visit, band: Band): boolean {
+function markSeen(el: HTMLElement, v: Visit, rows: ChatRow[], band: Band): boolean {
   let changed = false;
   el.querySelectorAll<HTMLElement>('[data-chat-row]').forEach((node) => {
-    const row = Number(node.dataset.chatRow);
-    if (!v.candidates.has(row) || v.seen.has(row) || !onScreen(node, band)) return;
-    v.seen.add(row);
+    const key = pendingAt(v, rows, Number(node.dataset.chatRow));
+    if (key === null || !onScreen(node, band)) return;
+    v.seen.add(key);
     changed = true;
   });
   return changed;
@@ -116,15 +116,15 @@ export function useUnseenJump(o: UnseenJumpOptions): UnseenJump {
   const [, setSeenTick] = useState(0);
   const [above, setAbove] = useState(true);
   const target = unseenTarget(visit.current, o.rows, { live: o.live, workOpen });
-  const now = useRef({ row: target?.row ?? null, cover: o.coverBottom ?? 0, stick: o.stick });
-  now.current = { row: target?.row ?? null, cover: o.coverBottom ?? 0, stick: o.stick };
+  const now = useRef({ row: target?.row ?? null, cover: o.coverBottom ?? 0, stick: o.stick, rows: o.rows });
+  now.current = { row: target?.row ?? null, cover: o.coverBottom ?? 0, stick: o.stick, rows: o.rows };
 
   const read = useCallback(() => {
     const el = o.scrollRef.current;
-    const { row, cover, stick } = now.current;
+    const { row, cover, stick, rows } = now.current;
     if (!el || row === null || settling(el, stick)) return;
     const band = viewBand(el, cover);
-    if (markSeen(el, visit.current, band)) setSeenTick((t) => t + 1);
+    if (markSeen(el, visit.current, rows, band)) setSeenTick((t) => t + 1);
     setAbove(isAbove(el, row, band));
   }, [o.scrollRef, visit]);
   const schedule = useFrame(read);
