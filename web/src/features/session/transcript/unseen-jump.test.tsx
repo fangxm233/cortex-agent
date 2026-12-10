@@ -79,6 +79,17 @@ describe('MessageStream jump to the earliest unseen reply', () => {
     expect(h.pill().props['data-unseen-jump']).toBe('down');
   });
 
+  it('offers nothing when older turns load above while the reader is scrolled up', () => {
+    // Rows keyed by their absolute transcript row, as the builder keys them.
+    const keyed = (row: number, r: ChatRow): ChatRow => ({ ...r, key: String(row) });
+    const tail = [keyed(2, user('b', before)), keyed(3, say('read', before))];
+    const h = harness({ 1: 1000, 3: 2300 });
+    h.render(tail);
+    h.scrollTo(300);
+    h.render([keyed(0, user('a', before)), keyed(1, say('older', before)), ...tail]);
+    expect(h.pill()).toBeUndefined();
+  });
+
   it('offers nothing for a reply that streams in while the reader is at the bottom', () => {
     const h = harness({ 1: 1000, 3: 2300 });
     h.render([user('a', before), say('old', before)]);
