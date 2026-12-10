@@ -1,10 +1,11 @@
-import type { ChatRow } from './chat-row';
+import { chatRowKey, type ChatRow } from './chat-row';
 import { layoutTurns, type TurnItem } from './turn-layout';
 
 // Which replies in an open chat the reader has not seen yet, so the stream can offer to jump to
 // the earliest one. Two sources feed one set of candidate rows:
 // - the replies that landed while the reader was away from the session: the rows the transcript
-//   opened with that were written after the reader's last view (the session list's lastReadAt);
+//   opened with, and the older pages put in front of them later, that were written after the
+//   reader's last view (the session list's lastReadAt);
 // - the replies that land during this visit while the reader is scrolled up or on another tab.
 // A candidate stops counting once it has been on screen. What streamed in while the reader sat at
 // the bottom of the chat was watched, so it never becomes a candidate.
@@ -16,21 +17,29 @@ export interface ReadMark {
   origin: string;
 }
 
-/** One visit to one session; reset when the stream switches session. */
+/** One visit to one session; reset when the stream switches session.
+ *
+ *  Rows are tracked by identity (`chatRowKey`: the absolute transcript row a message came from), not
+ *  by their index into the loaded rows. A long transcript opens on its tail and puts older pages in
+ *  front of it as the reader scrolls up, which moves every loaded row down by the size of the page:
+ *  an index would then name another reply, and the shifted tail would read as replies that just
+ *  arrived. */
 export interface Visit {
   key?: string;
   /** Rows written after this moment were not seen: -Infinity for all of them, null for none. */
   boundary: number | null | 'pending';
-  /** Rows present once this visit first fetched the transcript; null until then. A reopened session
-   *  shows its cached transcript first, and what landed while the reader was away comes with that
-   *  fetch — so it belongs to the opening rows, not to what streamed in while they watched. */
-  loaded: number | null;
-  /** The opening rows have been judged against the boundary. */
-  judged: boolean;
-  /** Rows already accounted for; anything past it is an arrival. */
-  high: number;
-  candidates: Set<number>;
-  seen: Set<number>;
+  /** This visit has fetched the transcript. A reopened session shows its cached transcript first,
+   *  and what landed while the reader was away comes with that fetch — so it belongs to the opening
+   *  rows, not to what streamed in while they watched. */
+  opened: boolean;
+  /** Rows already accounted for. An unknown row below the first of them is an arrival; one above
+   *  it is older history put in front of the loaded rows. */
+  known: Set<string>;
+  /** Replies the reader had not loaded when the visit began — the opening rows, then each older
+   *  page — still to be judged against the boundary. */
+  history: Set<string>;
+  candidates: Set<string>;
+  seen: Set<string>;
 }
 
 export interface VisitInput {
@@ -44,6 +53,7 @@ export interface VisitInput {
 }
 
 export interface UnseenTarget {
+  /** Index into the rows, where the jump lands. */
   row: number;
   /** Unseen replies from the target on. */
   count: number;
@@ -58,7 +68,7 @@ export function readBoundary(mark: ReadMark): number | null {
 }
 
 export function newVisit(key?: string): Visit {
-  return { key, boundary: 'pending', loaded: null, judged: false, high: 0, candidates: new Set(), seen: new Set() };
+  return { key, boundary: 'pending', opened: false, known: new Set(), history: new Set(), candidates: new Set(), seen: new Set() };
 }
 
 function writtenAfter(row: ChatRow, boundary: number): boolean {
@@ -66,32 +76,50 @@ function writtenAfter(row: ChatRow, boundary: number): boolean {
   return boundary === -Infinity || (!!row.ts && Date.parse(row.ts) > boundary);
 }
 
-function judgeOpening(v: Visit, rows: ChatRow[]): void {
-  if (v.judged || v.loaded === null || v.boundary === 'pending') return;
-  v.judged = true;
-  const boundary = v.boundary;
-  if (boundary === null) return;
-  rows.slice(0, v.loaded).forEach((row, i) => {
-    if (writtenAfter(row, boundary)) v.candidates.add(i);
+function firstKnown(v: Visit, keys: string[]): number {
+  return keys.findIndex((k) => v.known.has(k));
+}
+
+/** Sorts the rows not accounted for yet: older history above the known rows, arrivals below. */
+function recordRows(v: Visit, rows: ChatRow[], keys: string[], away: boolean): void {
+  const first = v.opened ? firstKnown(v, keys) : -1;
+  rows.forEach((row, i) => {
+    const k = keys[i];
+    if (v.known.has(k)) return;
+    v.known.add(k);
+    if (row.kind !== 'assistant') return;
+    if (!v.opened || (first >= 0 && i < first)) v.history.add(k);
+    else if (away) v.candidates.add(k);
   });
 }
 
-function recordArrivals(v: Visit, rows: ChatRow[], away: boolean): void {
-  for (let i = v.high; i < rows.length; i++) {
-    if (away && rows[i].kind === 'assistant') v.candidates.add(i);
+function judgeHistory(v: Visit, rows: ChatRow[], keys: string[]): void {
+  if (v.boundary === 'pending' || v.history.size === 0) return;
+  const boundary = v.boundary;
+  if (boundary !== null) {
+    rows.forEach((row, i) => {
+      if (v.history.has(keys[i]) && writtenAfter(row, boundary)) v.candidates.add(keys[i]);
+    });
   }
-  v.high = Math.max(v.high, rows.length);
+  v.history.clear();
 }
 
 /** Folds one render's inputs into the visit. Idempotent for the same input, so it may run in render. */
 export function advanceVisit(v: Visit, input: VisitInput): void {
   if (v.boundary === 'pending' && input.mark) v.boundary = readBoundary(input.mark);
-  if (v.loaded === null && input.fetched) {
-    v.loaded = input.rows.length;
-    v.high = input.rows.length;
-  }
-  judgeOpening(v, input.rows);
-  if (v.loaded !== null) recordArrivals(v, input.rows, input.away);
+  if (!v.opened && !input.fetched) return;
+  const keys = input.rows.map((row, i) => chatRowKey(row, i));
+  recordRows(v, input.rows, keys, input.away);
+  v.opened = true;
+  judgeHistory(v, input.rows, keys);
+}
+
+/** The candidate reply at `index` that has not been on screen yet: its key, or null. */
+export function pendingAt(v: Visit, rows: ChatRow[], index: number): string | null {
+  const row = rows[index];
+  if (!row) return null;
+  const k = chatRowKey(row, index);
+  return v.candidates.has(k) && !v.seen.has(k) ? k : null;
 }
 
 /** The rows an item puts on screen: its own row, or the rows of a work log that is open. */
@@ -104,13 +132,18 @@ function shownAssistantRows(item: TurnItem, rows: ChatRow[], workOpen: boolean):
   return shownIndexes(item, workOpen).filter((i) => rows[i].kind === 'assistant');
 }
 
-function pendingRows(v: Visit, total: number): number[] {
-  return [...v.candidates].filter((i) => i < total && !v.seen.has(i));
+function pendingRows(v: Visit, rows: ChatRow[]): number[] {
+  const pending: number[] = [];
+  if (v.candidates.size === v.seen.size && [...v.candidates].every((k) => v.seen.has(k))) return pending;
+  rows.forEach((_, i) => {
+    if (pendingAt(v, rows, i) !== null) pending.push(i);
+  });
+  return pending;
 }
 
 /** The earliest unseen reply the reader can land on. `workOpen`: settled work logs are kept open. */
 export function unseenTarget(v: Visit, rows: ChatRow[], opts: { live: boolean; workOpen: boolean }): UnseenTarget | null {
-  const pending = pendingRows(v, rows.length);
+  const pending = pendingRows(v, rows);
   if (pending.length === 0) return null;
   const shown = new Set(layoutTurns(rows, { live: opts.live }).flatMap((item) => shownAssistantRows(item, rows, opts.workOpen)));
   const reachable = pending.filter((i) => shown.has(i)).sort((a, b) => a - b);

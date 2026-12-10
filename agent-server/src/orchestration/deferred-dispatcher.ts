@@ -10,7 +10,7 @@ import { quotaTurnContext, turnQuotaPause, type QuotaTurnContext } from './quota
 import { deferredDeliveries, deferredOrigin, deferredPrompt, type DeferredDeliveries } from './deferred-delivery.js';
 import { publishDeliveryUncertain } from './quota-delivery-notices.js';
 import { deliverToSession } from './session-gateway.js';
-import type { AgentRunnerCtx } from './agent-runner.js';
+import type { AgentRunnerCtx } from './agent-runner-ctx.js';
 import type { DeferredDeliveryBatch, DeferredDeliveryTarget } from '@store/deferred-delivery-repo.js';
 
 const log = createLogger('deferred-dispatcher');

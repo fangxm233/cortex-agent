@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ChatRow } from './chat-row';
+import { chatRowKey, type ChatRow } from './chat-row';
 import { advanceVisit, newVisit, readBoundary, unseenTarget, type ReadMark, type Visit } from './unseen';
 
 const user = (text: string, ts?: string): ChatRow => ({ kind: 'user', text, ts });
@@ -50,7 +50,7 @@ describe('advanceVisit + unseenTarget', () => {
   it('skips the rows already seen', () => {
     const rows = [user('a', after), say('one', after), user('b', after), say('two', after)];
     const v = visit(rows, direct(READ));
-    v.seen.add(1);
+    v.seen.add(chatRowKey(rows[1], 1));
     expect(target(v, rows)).toEqual({ row: 3, count: 1 });
   });
 
@@ -92,5 +92,57 @@ describe('advanceVisit + unseenTarget', () => {
     const rows = [user('a', before), say('live first')];
     advanceVisit(v, { rows, fetched: true, mark: direct(READ), away: true });
     expect(target(v, rows)).toBeNull();
+  });
+});
+
+// Rows as the transcript builds them: keyed by the absolute row their message sits at.
+const at = (row: number, r: ChatRow): ChatRow => ({ ...r, key: String(row) });
+/** Rows `from`..`to` (exclusive) of a session where every second row is a reply. */
+function history(from: number, to: number, ts: (row: number) => string | undefined): ChatRow[] {
+  const rows: ChatRow[] = [];
+  for (let row = from; row < to; row++) rows.push(at(row, row % 2 ? say(`reply ${row}`, ts(row)) : user(`ask ${row}`, ts(row))));
+  return rows;
+}
+
+describe('an older page put in front of the loaded rows', () => {
+  it('does not count the loaded rows it pushes down as replies that just arrived', () => {
+    // Opened on the tail (rows 400–599), everything read; the reader scrolls up for older turns.
+    const tail = history(400, 600, () => before);
+    const v = visit(tail, direct(READ));
+    const all = [...history(0, 400, () => before), ...tail];
+    advanceVisit(v, { rows: all, fetched: true, mark: direct(READ), away: true });
+    expect(target(v, all)).toBeNull();
+  });
+
+  it('keeps pointing at the same unseen reply, and keeps a seen one seen', () => {
+    const tail = history(10, 20, (row) => (row >= 15 ? after : before));
+    const v = visit(tail, direct(READ));
+    expect(target(v, tail)).toEqual({ row: 5, count: 3 });
+    v.seen.add('15');
+    expect(target(v, tail)).toEqual({ row: 7, count: 2 });
+    const all = [...history(0, 10, () => before), ...tail];
+    advanceVisit(v, { rows: all, fetched: true, mark: direct(READ), away: true });
+    // Row 17 now sits at index 17: the same reply, ten rows further down.
+    expect(target(v, all)).toEqual({ row: 17, count: 2 });
+    expect(all[17]).toMatchObject({ kind: 'assistant', text: 'reply 17' });
+  });
+
+  it('judges its replies against the last read, like the rows the chat opened with', () => {
+    // More was written since the last read than the tail holds: the older page has unseen replies too.
+    const tail = history(10, 20, () => after);
+    const v = visit(tail, direct(READ));
+    const all = [...history(0, 10, (row) => (row >= 6 ? after : before)), ...tail];
+    advanceVisit(v, { rows: all, fetched: true, mark: direct(READ), away: true });
+    expect(target(v, all)).toEqual({ row: 7, count: 7 });
+  });
+
+  it('still counts a reply that lands below while the reader is up there', () => {
+    const tail = history(10, 20, () => before);
+    const v = visit(tail, direct(READ));
+    const all = [...history(0, 10, () => before), ...tail];
+    advanceVisit(v, { rows: all, fetched: true, mark: direct(READ), away: true });
+    const grown = [...all, at(20, user('next')), at(21, say('missed'))];
+    advanceVisit(v, { rows: grown, fetched: true, mark: direct(READ), away: true });
+    expect(target(v, grown)).toEqual({ row: 21, count: 1 });
   });
 });

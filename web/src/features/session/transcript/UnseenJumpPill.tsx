@@ -15,7 +15,7 @@ const PILL: CSSProperties = {
 
 const TOUCH: CSSProperties = { height: 34, padding: '0 14px', fontSize: 13 };
 
-function Arrow({ up }: { up: boolean }): JSX.Element {
+export function Arrow({ up }: { up: boolean }): JSX.Element {
   return (
     <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true" style={{ color: 'var(--proto-accent)', flex: 'none' }}>
       <path d={up ? 'M6 10V2M2.5 5.5 6 2l3.5 3.5' : 'M6 2v8M2.5 6.5 6 10l3.5-3.5'} stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />

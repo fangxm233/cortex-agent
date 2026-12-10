@@ -6,6 +6,7 @@ import { ContextUsageRing } from '@/features/session/composer/ContextUsageContro
 import { TranscriptLoadError } from '@/features/session/transcript/TranscriptLoadError';
 import { useRevealedText } from '@/features/session/transcript/useRevealedText';
 import { UnseenJumpPill } from '@/features/session/transcript/UnseenJumpPill';
+import { JumpToBottomButton } from '@/features/session/transcript/JumpToBottomButton';
 import { QuotedMessageText } from '@/features/session/transcript/QuotedMessageText';
 import { ChatNotice } from '@/features/session/transcript/ChatNotice';
 import { SubagentTranscriptDetail } from '@/features/session/transcript/SubagentTranscriptDetail';
@@ -651,7 +652,7 @@ function MChatTranscript({ props, shellHeight, tailHeight, onShowOriginal, onOpe
   onOpenBoard: (boardId: string) => void;
 }): JSX.Element {
   // The composer floats over the scroller: a reply under it is not on screen yet.
-  const { scrollRef, contentRef, win, unseen, onScroll, onContentClick } = useMTranscriptScroll(props, shellHeight + 20);
+  const { scrollRef, contentRef, win, unseen, toLatest, onScroll, onContentClick } = useMTranscriptScroll(props, shellHeight + 20);
   // The transcript dissolves over the 48px above the floating shell instead of sliding under it
   // legibly, so the composer's blur samples the ground rather than smeared text. The fade ends at the
   // shell top (its 20px offset + measured height), and the tail clearance keeps the last row 52px
@@ -679,6 +680,7 @@ function MChatTranscript({ props, shellHeight, tailHeight, onShowOriginal, onOpe
         </div>
       </div>
       <UnseenJumpPill target={unseen.target} onJump={unseen.jump} touch bottom={`calc(${shellHeight + 30}px + env(safe-area-inset-bottom))`} />
+      <JumpToBottomButton shown={toLatest.shown} onJump={toLatest.jump} touch right={16} bottom={`calc(${shellHeight + 30}px + env(safe-area-inset-bottom))`} />
     </>
   );
 }

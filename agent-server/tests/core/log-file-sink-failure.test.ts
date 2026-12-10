@@ -29,6 +29,7 @@ test('a log file that fails to open or write turns the file sink off instead of 
   // A seeded test home may already hold today's log as a file.
   fs.rmSync(todayLogFile(), { force: true, recursive: true });
   fs.mkdirSync(todayLogFile(), { recursive: true });
+  restoreFns.push(() => fs.rmSync(todayLogFile(), { recursive: true, force: true }));
   const uncaught = captureUncaught();
   const log = createLogger('sink-test');
 

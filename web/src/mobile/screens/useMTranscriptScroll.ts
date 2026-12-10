@@ -3,6 +3,7 @@ import { useTranscriptWindow } from '@/features/session/transcript/useTranscript
 import { chatRowKey } from '@/features/session/transcript/transcript-vm';
 import { useStickToBottom } from '@/features/session/transcript/useStickToBottom';
 import { useUnseenJump } from '@/features/session/transcript/useUnseenJump';
+import { useBottomJump } from '@/features/session/transcript/useBottomJump';
 import type { MChatViewProps } from './MChatView.types';
 
 /** How long a tap inside the stream holds auto-scroll, so what it expanded stays in view. */
@@ -12,7 +13,7 @@ const TAP_FREEZE_MS = 800;
  *  opens at the latest message and stays pinned while it streams (the desktop MessageStream's
  *  rule), except just after a tap inside the stream, which may have expanded a row. The replies
  *  the reader has not seen yet are tracked as on the desktop (see useUnseenJump); `coverBottom` is
- *  the height the floating composer covers. */
+ *  the height the floating composer covers. `toLatest` is the way back to the latest message. */
 export function useMTranscriptScroll(props: MChatViewProps, coverBottom: number) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -27,10 +28,12 @@ export function useMTranscriptScroll(props: MChatViewProps, coverBottom: number)
     rows: props.rows, live: !!props.live, fetched: props.fetched ?? !props.loading, streamKey: props.sessionId,
     mark: props.readMark, scrollRef, contentRef, stick, win, coverBottom,
   });
+  const toLatest = useBottomJump(scrollRef, stick, [props.rows, props.sessionId]);
   const onScroll = (): void => {
     stick.onScroll();
     win.onScroll();
     unseen.onScroll();
+    toLatest.onScroll();
   };
-  return { scrollRef, contentRef, win, unseen, onScroll, onContentClick: stick.freeze };
+  return { scrollRef, contentRef, win, unseen, toLatest, onScroll, onContentClick: stick.freeze };
 }
