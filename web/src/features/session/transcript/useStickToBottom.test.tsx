@@ -36,6 +36,7 @@ vi.stubGlobal('ResizeObserver', class {
 
 afterEach(() => {
   Object.assign(scroller, { scrollTop: 0, scrollHeight: 2000, clientHeight: 500 });
+  delete (scroller as { scrollTo?: unknown }).scrollTo;
   observers.length = 0;
   vi.useRealTimers();
 });
@@ -88,5 +89,47 @@ describe('useStickToBottom', () => {
     api.freeze();
     grow(2400);
     expect(scroller.scrollTop).toBe(2400);
+  });
+
+  it('jumps back to the bottom and follows again, at once where nothing scrolls smoothly', () => {
+    mount({ streamKey: 'a', rows: 1 });
+    scrollTo(800);
+    grow(2600);
+    expect(scroller.scrollTop).toBe(800);
+    act(() => api.toBottom());
+    expect(scroller.scrollTop).toBe(2600);
+    expect(api.pinned()).toBe(true);
+    grow(2700);
+    expect(scroller.scrollTop).toBe(2700);
+  });
+
+  it('glides to the bottom, keeps the pin through its own frames and retargets as content grows', () => {
+    const glides: number[] = [];
+    Object.assign(scroller, { scrollTo: ({ top }: { top: number }) => { glides.push(top); } });
+    mount({ streamKey: 'a', rows: 1 });
+    scrollTo(800);
+    act(() => api.toBottom());
+    expect(glides).toEqual([2000]);
+    // A frame of the glide, still far from the bottom, does not release the pin.
+    scrollTo(1200);
+    expect(api.pinned()).toBe(true);
+    grow(2400);
+    expect(glides).toEqual([2000, 2400]);
+    // Landed: from here the view follows by setting scrollTop, as before.
+    scrollTo(2400 - 500);
+    grow(2500);
+    expect(scroller.scrollTop).toBe(2500);
+  });
+
+  it('hands control back when the reader scrolls up during the glide', () => {
+    Object.assign(scroller, { scrollTo: vi.fn() });
+    mount({ streamKey: 'a', rows: 1 });
+    scrollTo(800);
+    act(() => api.toBottom());
+    scrollTo(1200);
+    scrollTo(1000);
+    expect(api.pinned()).toBe(false);
+    grow(2400);
+    expect(scroller.scrollTop).toBe(1000);
   });
 });

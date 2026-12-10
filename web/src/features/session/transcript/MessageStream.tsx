@@ -32,6 +32,8 @@ import { useTranscriptWindow } from './useTranscriptWindow';
 import { useStickToBottom } from './useStickToBottom';
 import { useUnseenJump } from './useUnseenJump';
 import { UnseenJumpPill } from './UnseenJumpPill';
+import { useBottomJump } from './useBottomJump';
+import { JumpToBottomButton } from './JumpToBottomButton';
 import type { ReadMark } from './unseen';
 import { useTeamRowSlot } from './team-row-slot';
 import { useBoardRowSlot } from './board-row-slot';
@@ -740,6 +742,7 @@ export function MessageStream({ rows, loading, fetched = !loading, readMark, int
   // The stream outlives a session switch (same pane, new rows), so another session re-pins too.
   const stick = useStickToBottom(scrollRef, contentRef, { streamKey, changes: [rows, loading] });
   const unseen = useUnseenJump({ rows, live, fetched, streamKey, mark: readMark, scrollRef, contentRef, stick, win });
+  const toLatest = useBottomJump(scrollRef, stick, [rows, streamKey]);
   const team = useTeamRowSlot();
   usePublishBleedWidth(scrollRef);
 
@@ -748,6 +751,7 @@ export function MessageStream({ rows, loading, fetched = !loading, readMark, int
     nav.scheduleSync();
     win.onScroll();
     unseen.onScroll();
+    toLatest.onScroll();
   };
 
   // Jump to a prompt: put it just under the top edge, where the eye expects the thing it asked for.
@@ -772,6 +776,8 @@ export function MessageStream({ rows, loading, fetched = !loading, readMark, int
       </div>
       <ChatNavRail marks={nav.marks} activeRows={nav.activeRows} onJump={jumpTo} />
       <UnseenJumpPill target={unseen.target} onJump={unseen.jump} bottom={12} />
+      {/* At the prose column's right edge on a wide pane, clear of the pane's edge on a narrow one. */}
+      <JumpToBottomButton shown={toLatest.shown} onJump={toLatest.jump} bottom={12} right={`max(16px, calc((100% - ${COLUMN_W}px) / 2))`} />
     </div>
   );
 }
