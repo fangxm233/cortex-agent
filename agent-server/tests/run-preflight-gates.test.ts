@@ -111,14 +111,16 @@ test('a single-attempt run skips the engine when its connection is rate-limited 
   assert.ok(result.rateLimitMessage?.includes('subscription'));
   assert.equal(result.rateLimitProvider, 'anthropic');
   assert.equal(result.sessionId, null);
-  // No engine was spawned: the only prose is the synthesized terminal card.
+  // No engine was spawned and no terminal card is narrated.
   assert.deepEqual(
     events
       .filter((event): event is Extract<RunEvent, { type: 'assistant_text' }> =>
         event.type === 'assistant_text')
       .map((event) => ({ text: event.text, level: event.noticeLevel })),
-    [{ text: 'Rate limited', level: 'error' }],
+    [],
   );
+  // The opening input was never dispatched, so the chat keeps it as held work instead of a card.
+  assert.equal(result.inputNotDispatched, true);
 });
 
 test('a throttled background selection terminates without a spawn or transition', async (t) => {

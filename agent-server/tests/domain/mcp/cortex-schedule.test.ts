@@ -8,7 +8,7 @@ import { createBundledServer } from '../../../src/domain/mcp/bundled-server.js';
 import { toolContextFromEnv } from '../../../src/domain/mcp/tools/context.js';
 
 const SCHEDULE_TOOLS = ['add', 'list', 'get', 'remove', 'pause', 'resume'].map(name => `cortex_schedule_${name}`);
-const EXT_TOOLS = ['cortex_context', 'cost_query', 'query_executions', 'wait_cancel', 'wait_check', 'wait_create'];
+const EXT_TOOLS = ['cortex_context', 'cost_query', 'monitor_start', 'monitor_stop', 'query_executions', 'wait_cancel', 'wait_check', 'wait_create'];
 
 async function withBundledClient(
   allowlist: string[] | undefined, run: (client: Client) => Promise<void>,

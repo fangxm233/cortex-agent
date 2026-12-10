@@ -69,6 +69,7 @@ function assertEvents(events: PiRawEvent[], quotas: CodexQuotaReading[]): void {
   for (const reading of quotas) assert.deepEqual(reading, {
     provider: 'openai-codex', planType: 'smoke',
     windows: [{ type: 'codex_primary', utilization: 0.25, resetsAt: 2000000000 }],
+    status: 200,
   });
 }
 
