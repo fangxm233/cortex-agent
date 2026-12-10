@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { act, create } from 'react-test-renderer';
-import { LangProvider } from '@/i18n';
+import { en, LangProvider, zh } from '@/i18n';
 import { MessageStream } from './MessageStream';
 import type { ChatRow } from './transcript-vm';
 
@@ -49,6 +49,52 @@ describe('MessageStream scroll pin across sessions', () => {
     scroller.scrollHeight = 2600;
     act(() => tree.update(view('b', rowsOf('b2'))));
     expect(scroller.scrollTop).toBe(2600);
+    tree.unmount();
+  });
+});
+
+describe('MessageStream jump to the latest message', () => {
+  it('offers the way back once the reader is half a screen up, and takes them to the bottom', () => {
+    const scroller = fakeScroller();
+    const view = (rows: ChatRow[]) => (
+      <LangProvider>
+        <MessageStream rows={rows} loading={false} streamKey="a" />
+      </LangProvider>
+    );
+    let tree!: ReturnType<typeof create>;
+    act(() => {
+      tree = create(view(rowsOf('a1')), { createNodeMock: (el) => (el.props.onScroll ? scroller : {}) });
+    });
+    const box = tree.root.find((n) => typeof n.type === 'string' && typeof n.props.onScroll === 'function');
+    const scrollTo = (top: number) => {
+      scroller.scrollTop = top;
+      act(() => box.props.onScroll());
+    };
+    const button = () => tree.root.findAll((n) => n.type === 'button' && n.props['data-jump-to-bottom'] !== undefined)[0];
+
+    // At the bottom, and a small nudge up from it: no button.
+    expect(scroller.scrollTop).toBe(2000);
+    expect(button()).toBeUndefined();
+    scrollTo(1400);
+    expect(button()).toBeUndefined();
+
+    // A reply lands below the reader: the bottom moves away without a scroll.
+    scroller.scrollHeight = 2600;
+    act(() => tree.update(view(rowsOf('a2'))));
+    expect(scroller.scrollTop).toBe(1400);
+    expect(button()).toBeDefined();
+    expect([en.chatJumpToBottom, zh.chatJumpToBottom]).toContain(button().props['aria-label']);
+
+    // The jump lands at the bottom, hides the button and follows what streams in next.
+    act(() => button().props.onClick());
+    expect(scroller.scrollTop).toBe(2600);
+    expect(button()).toBeUndefined();
+    scroller.scrollHeight = 2800;
+    act(() => tree.update(view(rowsOf('a3'))));
+    expect(scroller.scrollTop).toBe(2800);
+
+    scrollTo(300);
+    expect(button()).toBeDefined();
     tree.unmount();
   });
 });

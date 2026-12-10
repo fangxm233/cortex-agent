@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject, type RefObject } from 'react';
+import { useFrame } from './useFrame';
 import type { ChatRow } from './chat-row';
 import { advanceVisit, newVisit, unseenTarget, type ReadMark, type UnseenTarget, type Visit } from './unseen';
 import type { StickToBottom } from './useStickToBottom';
@@ -92,22 +93,6 @@ function useVisit(o: UnseenJumpOptions): MutableRefObject<Visit> {
   const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
   advanceVisit(ref.current, { rows: o.rows, fetched: o.fetched, mark: o.mark, away: !o.stick.pinned() || hidden });
   return ref;
-}
-
-/** Reads the view at most once a frame. */
-function useFrame(read: () => void): () => void {
-  const raf = useRef(0);
-  useEffect(() => () => {
-    if (raf.current && typeof cancelAnimationFrame !== 'undefined') cancelAnimationFrame(raf.current);
-  }, []);
-  return useCallback(() => {
-    if (typeof requestAnimationFrame === 'undefined') return read();
-    if (raf.current) return;
-    raf.current = requestAnimationFrame(() => {
-      raf.current = 0;
-      read();
-    });
-  }, [read]);
 }
 
 export function useUnseenJump(o: UnseenJumpOptions): UnseenJump {
