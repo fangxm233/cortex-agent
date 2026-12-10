@@ -51,7 +51,7 @@ vi.mock('@/lib/trpc', () => ({
       cancel: { mutationOptions: () => ({ __kind: 'cancel' }) },
       createAndSend: { mutationOptions: () => ({ __kind: 'create' }) },
       setAllowedPaths: { mutationOptions: () => ({ __kind: 'setAllowed' }) },
-      list: { queryFilter: () => ({}) },
+      window: { queryFilter: () => ({ queryKey: ['sessions', 'window'] }) }, get: { queryFilter: () => ({ queryKey: ['sessions', 'get'] }) }, list: { queryFilter: () => ({}) },
       cacheHeat: { queryFilter: () => ({}) },
     },
     // A folder listing is stocked per path: `fs.list:<path>`.

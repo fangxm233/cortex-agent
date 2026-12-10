@@ -68,7 +68,9 @@ describe('CurrentProjectProvider', () => {
         </Wrapper>,
       );
       // The session window arrives from an async request; react-query notifies on a later tick.
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      for (let i = 0; i < 100 && observed?.currentProjectId !== 'beta'; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
     });
 
     expect(observed?.currentProjectId).toBe('beta');

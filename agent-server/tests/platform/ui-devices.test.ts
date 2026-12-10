@@ -19,7 +19,7 @@ describe('createUiDeviceStore', () => {
     const { device, token } = store.issue('Desktop · Windows');
     assert.match(token, /^[0-9a-f]{64}$/);
     assert.equal(store.match(token)?.id, device.id);
-    assert.equal(store.match(`${token.slice(0, -1)}0`), undefined);
+    assert.equal(store.match(`${token.slice(0, -1)}${token.endsWith('0') ? '1' : '0'}`), undefined);
     assert.equal(store.match(''), undefined);
     assert.equal(store.match(undefined), undefined);
   });

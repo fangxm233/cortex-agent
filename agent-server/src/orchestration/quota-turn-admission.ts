@@ -10,7 +10,7 @@ import { registerSessionRecord } from '@domain/sessions/session-lifecycle.js';
 import { sessionStore, effectiveBackendSessionId } from '@store/session-registry-repo.js';
 import { pendingInjectionRepo } from '@store/pending-injection-repo.js';
 import type { DeferredDeliveryItem, DeferredDeliveryTarget } from '@store/deferred-delivery-repo.js';
-import type { AgentRunnerCtx } from './agent-runner.js';
+import type { AgentRunnerCtx } from './agent-runner-ctx.js';
 import { deferredDeliveries, deliveryPurpose, quotaGatePurpose, type DeliveryPurpose } from './deferred-delivery.js';
 import { publishQuotaPause, publishDeliveryUncertain } from './quota-delivery-notices.js';
 import { publishSessionMessage, publishSessionMessageUnsent } from './session-events.js';

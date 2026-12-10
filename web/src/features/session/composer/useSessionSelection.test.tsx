@@ -30,7 +30,7 @@ vi.mock('@/lib/trpc', () => ({ useTRPC: () => {
     },
     sessions: {
       setSelection: mutation('selection'), setAgent: mutation('agent'),
-      list: { queryFilter: () => ({ kind: 'sessions' }) }, cacheHeat: { queryFilter: () => ({ kind: 'cacheHeat' }) },
+      window: { queryFilter: () => ({ queryKey: ['sessions', 'window'] }) }, get: { queryFilter: () => ({ queryKey: ['sessions', 'get'] }) }, list: { queryFilter: () => ({ kind: 'sessions' }) }, cacheHeat: { queryFilter: () => ({ kind: 'cacheHeat' }) },
     },
   };
 } }));

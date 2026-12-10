@@ -16,7 +16,7 @@ const h = vi.hoisted(() => ({
 vi.mock('@/lib/trpc', () => {
   const queryFilter = (input?: unknown) => ({ input });
   const trpc = { sessions: {
-    list: { queryFilter }, transcript: { queryFilter },
+    window: { queryFilter: () => ({ queryKey: ['sessions', 'window'] }) }, get: { queryFilter: () => ({ queryKey: ['sessions', 'get'] }) }, list: { queryFilter }, transcript: { queryFilter },
     subagentTranscript: { queryFilter }, pendingInteraction: { queryFilter },
   }, waitpoints: { list: { queryFilter } }, monitors: { list: { queryFilter } } };
   const client = { subscribe: { subscribe: (input: { sessionId: string }, handlers: Handlers) => {

@@ -28,6 +28,9 @@ import { admitOrDeferTurn, alreadyDeferredAutomatic, deferUnavailableTurn, persi
 import { deferredDeliveries, deferredPrompt, deliveryPurpose, quotaGatePurpose } from './deferred-delivery.js';
 import type { DeferredDeliveryBatch, DeferredDeliveryTarget } from '@store/deferred-delivery-repo.js';
 import { orchestrationBus } from './runtime.js';
+import type { AgentRunnerCtx } from './agent-runner-ctx.js';
+
+export type { AgentRunnerCtx } from './agent-runner-ctx.js';
 
 const log = createLogger('agent-runner');
 
@@ -40,25 +43,6 @@ type Executor = (
 /** Attempt mid-turn injection; true ⇒ the message was delivered into the live turn and must NOT
  *  be queued. Injectable so the routing branch is testable without a live backend. */
 type Injector = (ctx: AgentRunnerCtx, loadPlatformFiles: PlatformFileLoader) => Promise<boolean>;
-
-export interface AgentRunnerCtx {
-  message: IncomingMessage;
-  channel: string;
-  adapter: PlatformAdapter;
-  threadAnchorId: string | null;
-  hasFiles: boolean;
-  userMessage: string;
-  agentMessage: string;
-  mutationRelease?: TurnMutationRelease;
-  /** Internal frozen outbox claim; never supplied by prompt text or an inbound platform payload. */
-  deferredBatch?: DeferredDeliveryBatch;
-  queuedDelivery?: DeferredDeliveryTarget;
-  /** Once openTurn takes ownership, its receipt owns terminal transitions. */
-  turnOpened?: boolean;
-  /** Called instead of the refusal notice when a rebuild hold refuses this message: the sender has
-   *  kept it to deliver after the restart, so nothing was lost. A throw falls back to the notice. */
-  onRebuildHold?: () => Promise<void> | void;
-}
 
 export class AgentRunner {
   readonly _enqueue: Enqueuer;

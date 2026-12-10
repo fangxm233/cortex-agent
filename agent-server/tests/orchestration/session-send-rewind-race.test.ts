@@ -109,6 +109,8 @@ test('a rewind transfers its admission to the edited resend ahead of waiting sen
     tryInject: async () => false,
     track: () => {},
     execute: async (ctx) => { executions.push(ctx.userMessage); },
+    // Quota admission needs a configured model; this test is about ordering, not quota.
+    admit: async () => false,
   });
   const base = makeRewindDeps(channel);
   const deps = makeRewindDeps(channel, {
