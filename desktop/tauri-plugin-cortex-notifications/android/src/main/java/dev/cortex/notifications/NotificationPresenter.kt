@@ -13,6 +13,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import java.util.TimeZone
 import java.util.UUID
 
 internal class NotificationPresenter(private val context: Context, private val state: NotificationState) {
@@ -33,7 +34,8 @@ internal class NotificationPresenter(private val context: Context, private val s
         service.enableVibration(false)
         val alerts = NotificationChannel(ALERT_CHANNEL, text.attention, NotificationManager.IMPORTANCE_DEFAULT)
         val replies = NotificationChannel(REPLY_CHANNEL, text.replies, NotificationManager.IMPORTANCE_DEFAULT)
-        listOf(service, alerts, replies).forEach {
+        val reminders = NotificationChannel(REMINDER_CHANNEL, text.reminders, NotificationManager.IMPORTANCE_HIGH)
+        listOf(service, alerts, replies, reminders).forEach {
             it.lockscreenVisibility = Notification.VISIBILITY_PRIVATE
             manager.createNotificationChannel(it)
         }
@@ -62,6 +64,37 @@ internal class NotificationPresenter(private val context: Context, private val s
         val action = Action(state.connection.scope, if (sessionId == null) "sessions" else "session", sessionId, projectId)
         val route = issue(action, "$PREFIX.reply.${UUID.randomUUID()}", false)
         notify(route, REPLY_CHANNEL, title.take(80), body.take(180))
+    }
+
+    /** A reminder the page posts itself (no native service); taps route like native ones. */
+    fun postReminder(title: String, body: String, itemId: String, occurrence: String, projectId: String?) {
+        check(permissionGranted() && channelAllowed(REMINDER_CHANNEL))
+        check(state.connection.scope.isNotEmpty())
+        showReminder(itemId, occurrence, projectId, title, body)
+    }
+
+    // The id is remembered before posting: a reminder is bound to its time, so a post that
+    // fails (channel off, permission lost) is not retried later.
+    fun reminder(reminder: Reminder, now: Long) {
+        if (!state.ledger.rememberReminder(reminder.id)) return
+        state.save()
+        if (!permissionGranted() || !channelAllowed(REMINDER_CHANNEL)) return
+        val body = text.reminder(reminder, now, TimeZone.getDefault(), android.text.format.DateFormat.is24HourFormat(context))
+        showReminder(reminder.itemId, reminder.occurrence, reminder.projectId, reminder.title, body)
+    }
+
+    // One tag per occurrence: the "2 hours before" reminder replaces the "1 day before" one,
+    // and still alerts because a reminder never sets only-alert-once.
+    private fun showReminder(itemId: String, occurrence: String, projectId: String?, title: String, body: String) {
+        val tag = "$PREFIX.reminder.${digest("$itemId@$occurrence")}"
+        state.ledger.issued.values.filter { it.tag == tag }.toList()
+            .forEach { state.ledger.issued.remove(it.action.actionId) }
+        val action = Action(state.connection.scope, "agenda", projectId = projectId, itemId = itemId, occurrence = occurrence)
+        notify(issue(action, tag, false), REMINDER_CHANNEL, title.take(80), body.take(240)) {
+            it.setOnlyAlertOnce(false).setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_REMINDER)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body.take(240)))
+        }
     }
 
     fun reconcile(owner: String, alerts: List<Alert>) {
@@ -136,9 +169,12 @@ internal class NotificationPresenter(private val context: Context, private val s
         return route
     }
 
-    private fun notify(route: Issued, channel: String, title: String, body: String) {
+    private fun notify(
+        route: Issued, channel: String, title: String, body: String,
+        style: (NotificationCompat.Builder) -> NotificationCompat.Builder = { it },
+    ) {
         try {
-            manager.notify(route.tag, ALERT_ID, base(channel, title, body, route).setAutoCancel(true).build())
+            manager.notify(route.tag, ALERT_ID, style(base(channel, title, body, route).setAutoCancel(true)).build())
         } catch (error: Exception) {
             state.ledger.issued.remove(route.action.actionId)
             state.save()
@@ -182,5 +218,6 @@ internal class NotificationPresenter(private val context: Context, private val s
         const val SERVICE_CHANNEL = "$PREFIX.connection.v1"
         const val ALERT_CHANNEL = "$PREFIX.attention.v1"
         const val REPLY_CHANNEL = "$PREFIX.replies.v1"
+        const val REMINDER_CHANNEL = "$PREFIX.reminders.v1"
     }
 }

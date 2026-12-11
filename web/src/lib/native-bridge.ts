@@ -22,6 +22,8 @@ export interface NativeNotificationStatus {
   scope: string;
   /** Absent on shells that predate native turn-completion notifications. */
   completionNotifications?: boolean;
+  /** True when the background service posts agenda reminders itself; absent on older shells. */
+  agendaReminders?: boolean;
 }
 
 /** One channel of a native update check: what the shell found for `ui` / `shell`. */
@@ -43,10 +45,13 @@ export interface NativeCheckReport {
 export interface NativeNotificationAction {
   actionId: string;
   scope: string;
-  kind: 'session' | 'approvals' | 'sessions';
+  kind: 'session' | 'approvals' | 'sessions' | 'agenda';
   sessionId?: string;
   projectId?: string;
   approvalId?: string;
+  /** kind 'agenda': the reminded item and its occurrence date. */
+  itemId?: string;
+  occurrence?: string;
 }
 
 /** `setup_probe`: what the machine already has (desktop/src-tauri/src/setup.rs `SetupProbe`). */
@@ -342,10 +347,10 @@ export async function mobileNotificationStatus(): Promise<NativeNotificationStat
   if (isNativeCommandMissing(result)) return null;
   if (!result.ok) throw new Error('Unable to read native notification status');
   const status = result.value;
-  const owned: unknown = status && Reflect.get(status, 'completionNotifications');
+  const optional = ['completionNotifications', 'agendaReminders'].map((key) => status && Reflect.get(status, key));
   if (!status || typeof status.scope !== 'string'
     || !['enabled', 'running', 'permissionGranted'].every((key) => typeof Reflect.get(status, key) === 'boolean')
-    || (owned !== undefined && typeof owned !== 'boolean')) {
+    || optional.some((value) => value !== undefined && typeof value !== 'boolean')) {
     throw new Error('Invalid native notification status');
   }
   return status;
@@ -361,7 +366,7 @@ function notificationAction(value: unknown): NativeNotificationAction | null {
   const action = value as NativeNotificationAction;
   if (typeof action.actionId !== 'string' || !action.actionId) return null;
   if (typeof action.scope !== 'string' || !action.scope) return null;
-  if (!['session', 'sessions', 'approvals'].includes(action.kind)) return null;
+  if (!['session', 'sessions', 'approvals', 'agenda'].includes(action.kind)) return null;
   return action;
 }
 

@@ -72,6 +72,8 @@ internal class CortexTransport(private val connection: Connection) {
     }
 
     companion object {
-        val EVENTS = listOf("session.status", "session.interaction", "session.rewound")
+        const val REMINDER_EVENT = "agenda.reminder"
+        // Servers accept any event name, so an older server simply never sends reminders.
+        val EVENTS = listOf("session.status", "session.interaction", "session.rewound", REMINDER_EVENT)
     }
 }

@@ -42,6 +42,30 @@ describe('retained Android actions', () => {
     await expect(mobileNotificationStatus()).rejects.toThrow('Invalid native');
   });
 
+  it('reads native agenda reminders as an optional capability of newer shells', async () => {
+    const shell = { enabled: true, running: true, permissionGranted: true, scope: 'server-a' };
+    invoke.mockResolvedValueOnce(shell);
+    expect((await mobileNotificationStatus())?.agendaReminders).toBeUndefined();
+    invoke.mockResolvedValueOnce({ ...shell, agendaReminders: true });
+    expect((await mobileNotificationStatus())?.agendaReminders).toBe(true);
+    invoke.mockResolvedValueOnce({ ...shell, agendaReminders: 1 });
+    await expect(mobileNotificationStatus()).rejects.toThrow('Invalid native');
+  });
+
+  it('delivers and acknowledges agenda reminder taps', async () => {
+    const agenda = { actionId: 'r1', scope: 'server-a', kind: 'agenda', itemId: 'ag_1', occurrence: '2026-12-03' };
+    invoke.mockImplementation(async (command) => {
+      if (command === 'mobile_notifications_status') return { enabled: true, running: true, permissionGranted: true, scope: 'server-a' };
+      if (command.endsWith('pending_actions')) return { actions: [agenda] };
+      return {};
+    });
+    const handled = vi.fn();
+    const off = await listenNativeNotificationActions(handled);
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('plugin:cortex-notifications|ack_action', { actionId: 'r1' }));
+    expect(handled).toHaveBeenCalledWith(agenda);
+    off();
+  });
+
   it('serializes different taps so slower earlier routing cannot overwrite the latest target', async () => {
     let resolve!: () => void;
     const handled = vi.fn().mockImplementationOnce(() => new Promise<void>((done) => { resolve = done; }));
