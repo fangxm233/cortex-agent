@@ -44,6 +44,7 @@ export const agendaEn = {
   'agenda.err.doneEvent': 'Only deadlines can be marked done',
   'agenda.err.thisField': '"${field}" can only change for the whole series or this and following occurrences',
   'agenda.err.repeatingStatus': 'Name the occurrence to mark a repeating item done',
+  'agenda.err.wake': 'wake_me needs a session to wake',
 } as const;
 
 export const agendaZh: Record<keyof typeof agendaEn, string> = {
@@ -90,4 +91,5 @@ export const agendaZh: Record<keyof typeof agendaEn, string> = {
   'agenda.err.doneEvent': '只有截止条目可以标记完成',
   'agenda.err.thisField': '"${field}" 只能对整个系列或"此次及以后"修改',
   'agenda.err.repeatingStatus': '重复条目需要指定是哪一次才能标记完成',
+  'agenda.err.wake': 'wake_me 需要一个可唤醒的会话',
 };
