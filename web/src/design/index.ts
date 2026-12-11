@@ -18,6 +18,12 @@ export { MSelect, type MSelectOption, type MSelectProps } from './MSelect';
 export { Popover, type PopoverProps } from './Popover';
 export { Select, type SelectDensity, type SelectOption, type SelectProps, type SelectValue } from './Select';
 export { Combobox, type ComboboxProps } from './Combobox';
+export { SegmentedControl, type SegmentedControlProps, type SegmentedOption, type SegmentedSize } from './SegmentedControl';
+export {
+  DateField, TimeField, FieldCell, fieldCellStyle, FIELD_INPUT_STYLE, FIELD_TEXT_STYLE,
+  type DateTimeFieldProps, type FieldSize,
+} from './DateTimeFields';
+export { TimezoneSelect, AOE_TIME_ZONE, type TimezoneSelectProps } from './TimezoneSelect';
 export { CONTROL_HEIGHT } from './controls';
 export { ToastProvider, useToast, useToastOptional, useToastItems, type ToastInput } from './Toast';
 export { ToastViewport, useAutoDismiss } from './ToastViewport';

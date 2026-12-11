@@ -31,6 +31,7 @@ import { accountsEn, accountsZh } from './accounts-vocab';
 import { statsEn, statsZh } from './stats-vocab';
 import { pathPickerEn, pathPickerZh } from './path-picker-vocab';
 import { sessionRefEn, sessionRefZh } from './session-ref-vocab';
+import { agendaEn, agendaZh } from './agenda-vocab';
 import { enBase } from './vocab-en-base';
 import { enExtra } from './vocab-en-extra';
 import { zhBase } from './vocab-zh-base';
@@ -75,6 +76,7 @@ export const en = {
   ...statsEn,
   ...pathPickerEn,
   ...sessionRefEn,
+  ...agendaEn,
 };
 
 export type Vocab = typeof en;
@@ -118,4 +120,5 @@ export const zh: Record<keyof Vocab, string> = {
   ...statsZh,
   ...pathPickerZh,
   ...sessionRefZh,
+  ...agendaZh,
 };
