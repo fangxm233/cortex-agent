@@ -44,6 +44,7 @@ export const agendaEn = {
   'agenda.err.doneEvent': 'Only deadlines can be marked done',
   'agenda.err.thisField': '"${field}" can only change for the whole series or this and following occurrences',
   'agenda.err.repeatingStatus': 'Name the occurrence to mark a repeating item done',
+  'agenda.err.wake': 'wake_me needs a session to wake',
 } as const;
 
 export const agendaZh: Record<keyof typeof agendaEn, string> = {
@@ -66,7 +67,7 @@ export const agendaZh: Record<keyof typeof agendaEn, string> = {
   'agenda.unit.hour.other': '${n} 小时',
   'agenda.unit.day.one': '1 天',
   'agenda.unit.day.other': '${n} 天',
-  'agenda.unit.join': '${a}${b}',
+  'agenda.unit.join': '${a} ${b}',
   'agenda.reminder.event.future': '[日程提醒]「${title}」${left}后开始（${when}）。',
   'agenda.reminder.event.now': '[日程提醒]「${title}」现在开始（${when}）。',
   'agenda.reminder.deadline.future': '[日程提醒]「${title}」${left}后截止（${when}）。',
@@ -90,4 +91,5 @@ export const agendaZh: Record<keyof typeof agendaEn, string> = {
   'agenda.err.doneEvent': '只有截止条目可以标记完成',
   'agenda.err.thisField': '"${field}" 只能对整个系列或"此次及以后"修改',
   'agenda.err.repeatingStatus': '重复条目需要指定是哪一次才能标记完成',
+  'agenda.err.wake': 'wake_me 需要一个可唤醒的会话',
 };

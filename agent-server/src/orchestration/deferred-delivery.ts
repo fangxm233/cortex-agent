@@ -12,7 +12,7 @@ export type DeliveryPurpose = 'human' | 'automatic';
 /** Batch states still owed a delivery. `uncertain` is retained for inspection, not owed. */
 const OPEN_STATES = new Set<DeferredDeliveryBatch['state']>(['pending', 'inflight']);
 const AUTOMATIC = new Set([
-  'monitor', 'external-signal', 'team-lead', 'worker-result', 'worker-question',
+  'monitor', 'reminder', 'external-signal', 'team-lead', 'worker-result', 'worker-question',
   'agent-result', 'resume', 'deferred', 'scheduled',
 ]);
 
