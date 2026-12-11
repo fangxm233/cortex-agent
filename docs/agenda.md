@@ -113,7 +113,8 @@ The window opens on the current month. Its toolbar has the previous and next mon
 **Month** / **List** switch, a project filter, **Show done**, the settings button and **New**.
 
 - **Month** shows up to three items per day; a busier day shows two and a "+N" that opens the whole
-  day. Deadlines carry a flag, which turns red when overdue; repeating items carry a repeat icon;
+  day. Deadlines carry a flag, which turns red when overdue and becomes a checkbox under the pointer
+  or keyboard focus, so a deadline can be marked done from the grid; repeating items carry a repeat icon;
   done items are struck through. Clicking empty space in a day starts a new item on that date, and
   clicking an item opens it.
 - **List** starts with an **Overdue** section, whose rows also show their date, then groups the
@@ -134,7 +135,9 @@ zone, the repeat rule, the reminders (presets from **At time** to **1w before**,
 time), the location, the project and the notes. A new item takes the project you are working in.
 For an item an agent created, the editor links to that agent's session, and when the item wakes a
 session, **Stop waking** turns that off. Deleting an item that does not repeat asks for confirmation;
-for a repeating item, the scope question takes its place.
+for a repeating item, the scope question takes its place. A deadline's editor also has **Mark done**
+(or **Mark not done**) next to **Delete**; it applies at once and, on a repeating deadline, only to
+the opened occurrence.
 
 The settings button opens the agenda settings: the default reminders for events and for deadlines,
 the default time zone agents use, **Also remind me on Feishu / Slack**, **Import ICS** and
