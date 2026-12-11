@@ -80,6 +80,27 @@ class RemindersTest {
             NotificationText("en").reminder(ddl, ddl.anchorAt - 90 * minute, denver, true))
     }
 
+    @Test fun milestonesAndUnknownKindsUseNeutralWording() {
+        val results = meeting.copy(kind = "milestone", title = "RSS results")
+        val en = NotificationText("en")
+        val zh = NotificationText("zh")
+        assertEquals("In 15 min · 14:00 · Room 3", en.reminder(results, results.firedAt, denver, true))
+        assertEquals("还有 15 分钟 · 14:00 · Room 3", zh.reminder(results, results.firedAt, denver, true))
+        assertEquals("Now · 14:00 · Room 3", en.reminder(results, results.anchorAt, denver, true))
+        assertEquals("现在 · 14:00 · Room 3", zh.reminder(results, results.anchorAt + 5 * minute, denver, true))
+        assertEquals("还有 3 天 · 12月3日 14:00 · Room 3",
+            zh.reminder(results, results.anchorAt - 3 * 1440 * minute, denver, true))
+        assertEquals("In 3 days · Dec 3 14:00 · Room 3",
+            en.reminder(results.copy(kind = "checkpoint"), results.anchorAt - 3 * 1440 * minute, denver, true))
+        val shanghai = TimeZone.getTimeZone("Asia/Shanghai")
+        val day = Reminder("m", "ag_4", "2026-12-20", "milestone", "Results", "2026-12-20", "Asia/Shanghai",
+            1797728400000, 1797728400000)
+        assertEquals("今天", zh.reminder(day, day.anchorAt, shanghai, true))
+        assertEquals("Tomorrow", en.reminder(day, day.anchorAt - 1440 * minute, shanghai, true))
+        assertEquals("还有 3 天 · 12月20日", zh.reminder(day, day.anchorAt - 3 * 1440 * minute, shanghai, true))
+        assertEquals("In 3 days · Dec 20 · 线上", en.reminder(day.copy(location = "线上"), day.anchorAt - 3 * 1440 * minute, shanghai, true))
+    }
+
     @Test fun allDayItemsNameTheDayInsteadOfAClockTime() {
         val shanghai = TimeZone.getTimeZone("Asia/Shanghai")
         val ddl = Reminder("a", "ag_3", "2026-12-20", "deadline", "Report", "2026-12-20", "Asia/Shanghai",

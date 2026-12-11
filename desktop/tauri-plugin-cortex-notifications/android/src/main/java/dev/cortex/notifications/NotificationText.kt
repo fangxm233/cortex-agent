@@ -64,9 +64,22 @@ internal class NotificationText(locale: String) {
     private fun allDay(reminder: Reminder, now: Long, zone: TimeZone): String {
         val named = dayLabel(reminder.start, now, zone)
         val day = named ?: dateText(reminder.start)
-        return if (reminder.deadline) label("Due ${named?.lowercase(Locale.US) ?: day}", "${day}截止")
-            else label("$day, all day", "$day · 全天")
+        return when {
+            reminder.deadline -> label("Due ${named?.lowercase(Locale.US) ?: day}", "${day}截止")
+            reminder.event -> label("$day, all day", "$day · 全天")
+            else -> named ?: "${neutralIn(duration(daysUntil(reminder.start, now, zone) * 24 * 60))} · $day"
+        }
     }
+
+    private fun daysUntil(key: String, now: Long, zone: TimeZone): Long {
+        val utc = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+        val target = utc.parse(key)?.time ?: return 0
+        val today = utc.parse(dayKey(now, zone))?.time ?: return 0
+        return Math.round((target - today) / DAY.toDouble())
+    }
+
+    // Milestones, and any kind this build does not know, read neither "starts" nor "due".
+    private fun neutralIn(span: String) = label("In $span", "还有 $span")
 
     private fun timed(reminder: Reminder, now: Long, zone: TimeZone, hour24: Boolean): String {
         val clock = if (hour24) "HH:mm" else label("h:mm a", "a h:mm")
@@ -88,6 +101,7 @@ internal class NotificationText(locale: String) {
     private fun remaining(reminder: Reminder, now: Long): String {
         val left = reminder.anchorAt - now
         val span = duration(Math.round(Math.abs(left) / 60_000.0))
+        if (!reminder.deadline && !reminder.event) return if (left >= 60_000) neutralIn(span) else label("Now", "现在")
         return when {
             Math.abs(left) < 60_000 -> if (reminder.deadline) label("Due now", "现在截止") else label("Starting now", "现在开始")
             left > 0 -> if (reminder.deadline) label("Due in $span", "${span}后截止") else label("Starts in $span", "${span}后开始")

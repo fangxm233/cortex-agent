@@ -67,6 +67,7 @@ internal data class Reminder(
 ) {
     val allDay: Boolean get() = !start.contains('T')
     val deadline: Boolean get() = kind == "deadline"
+    val event: Boolean get() = kind == "event"
 }
 
 internal object Protocol {
