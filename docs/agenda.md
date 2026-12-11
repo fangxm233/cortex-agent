@@ -120,10 +120,14 @@ The window opens on the current month. Its toolbar has the previous and next mon
   or keyboard focus, so a deadline can be marked done from the grid; repeating items carry a repeat icon;
   done items are struck through. Clicking empty space in a day starts a new item on that date, and
   clicking an item opens it.
-- **List** starts with an **Overdue** section, whose rows also show their date, then groups the
-  month day by day: Today, Tomorrow, then dates. A row shows the time, title and location, and the
-  project while the filter shows all projects. Deadlines carry a checkbox to mark
-  them done, which on a repeating deadline marks only that occurrence, and open ones show a
+- **List** is one continuous scroll through past and future months, grouped by day (Today, Tomorrow,
+  then dates; days without items are left out). It opens on today's group with earlier days above,
+  loads more months as you near either end, marks each month with a small separator, and the title
+  follows the month at the top; **Today** scrolls back to today and the arrows to the previous or next
+  month. Switching views keeps the month. A past-due deadline stays on its own day, in red; while any
+  are overdue, a bar above today counts them and scrolls to the earliest. A row shows the time, title
+  and location, and the project while the filter shows all projects. Deadlines carry a checkbox to
+  mark them done, which on a repeating deadline marks only that occurrence, and open ones show a
   countdown ("in 3h", "overdue 2d").
 
 An item that spans several days appears on every day it covers in both views; after its first day it
@@ -153,7 +157,8 @@ overdue deadlines first, each with its day and time, or how long it is overdue. 
 opens the Agenda screen;
 tapping a row opens that item.
 
-The Agenda screen (`/m/agenda`) opens as a list grouped by day, with a **List** / **Month** switch.
+The Agenda screen (`/m/agenda`) opens on the same continuous list as the desktop, at today, with a
+**List** / **Month** switch.
 The month view marks each day with dots; tapping a day lists its items below. **+** starts a new
 item, on the selected day when one is picked. Items open in a bottom sheet with the same fields as on
 desktop. The **⋯** menu holds **Show done**, the agenda settings, **Import ICS** and **Export ICS**.
