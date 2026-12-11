@@ -24,6 +24,8 @@ import { isUpdateDevMode } from '@domain/system/server-update-check.js';
 import { createForwardRoutes } from '@platform/ui-http/port-forward.js';
 import { createDevicePortRoutes } from '@platform/ui-http/device-ports.js';
 import { createFileRoutes } from '@platform/ui-http/file-routes.js';
+import { createAgendaRoutes } from '@platform/ui-http/agenda-routes.js';
+import { agendaIcs } from '@domain/agenda/agenda-ics.js';
 import { BROWSER_STREAM_PATH, createBrowserStream } from '@platform/ui-http/browser-stream.js';
 import {
   insertText, isTakenOver, listBrowserSessions, setTakeover, streamPort,
@@ -158,6 +160,8 @@ function uiCustomRoutes(
       projectContextDir: (projectId) => projectStore.get(projectId)?.contextDir,
       resolveMemoryFilePath,
     }),
+    // The agenda export as a download (a GET URL the Android download manager can save).
+    ...createAgendaRoutes({ exportIcs: (req) => agendaIcs.exportIcs(req) }),
     // Frontend OTA: serves the built SPA as a manifest + ZIP bundle so the desktop shell can
     // self-update its frontend. Empty (disabled) when the SPA is not built. Same auth gate as tRPC.
     ...createOtaRoutes(spaDir),

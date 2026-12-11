@@ -1,8 +1,9 @@
 import type { AgendaItemInfo } from '@core/types/agenda.js';
 import { AgendaError } from '@domain/agenda/agenda-validate.js';
 import { toItemInfo } from '@domain/agenda/agenda-view.js';
-import { agendaOf, withSessionTitles } from '../query/agenda.js';
-import type { AgendaSettings, MutateArgs, Result, UiServiceDeps } from '../types.js';
+import { importFromRequest } from '@domain/agenda/agenda-ics.js';
+import { agendaIcsOf, agendaOf, withSessionTitles } from '../query/agenda.js';
+import type { AgendaImportResult, AgendaSettings, MutateArgs, Result, UiServiceDeps } from '../types.js';
 
 /** Agenda errors carry their ui-service code; anything else is internal. */
 async function attempt<T>(run: () => Promise<T>): Promise<Result<T>> {
@@ -39,4 +40,9 @@ export function handleAgendaUpdateSettings(
   deps: UiServiceDeps, args: MutateArgs<'agenda.updateSettings'>,
 ): Promise<Result<AgendaSettings>> {
   return attempt(() => agendaOf(deps).updateSettings(args));
+}
+
+export function handleAgendaImportIcs(deps: UiServiceDeps, args: MutateArgs<'agenda.importIcs'>): Promise<Result<AgendaImportResult>> {
+  const seam = agendaIcsOf(deps);
+  return attempt(() => importFromRequest(seam.ics, args, 'fetch' in seam ? seam.fetch : undefined));
 }

@@ -25,7 +25,7 @@ import {
 import { handleExecutionsList, handleExecutionsGet } from './query/executions.js';
 import { handleWaitpointsList } from './query/waitpoints.js';
 import { handleMonitorsList } from './query/monitors.js';
-import { handleAgendaGet, handleAgendaList, handleAgendaRecentReminders, handleAgendaSettings } from './query/agenda.js';
+import { handleAgendaExportIcs, handleAgendaGet, handleAgendaList, handleAgendaRecentReminders, handleAgendaSettings } from './query/agenda.js';
 import { handleMemoryTree, handleMemoryFile } from './query/memory.js';
 import { handleApprovalsList } from './query/approvals.js';
 import { handleIssuesList } from './query/issues.js';
@@ -102,7 +102,7 @@ import { handleCreateSession, handleSendSession, handleCancelSession, handleDele
 import { handleCancelExecution } from './mutate/executions.js';
 import { handleCancelWaitpoint } from './mutate/waitpoints.js';
 import { handleStopMonitor } from './mutate/monitors.js';
-import { handleAgendaAdd, handleAgendaRemove, handleAgendaUpdate, handleAgendaUpdateSettings } from './mutate/agenda.js';
+import { handleAgendaAdd, handleAgendaImportIcs, handleAgendaRemove, handleAgendaUpdate, handleAgendaUpdateSettings } from './mutate/agenda.js';
 import {
   handlePauseSchedule,
   handleResumeSchedule,
@@ -179,6 +179,7 @@ export const queryHandlers = {
   'agenda.get': (deps, params) => handleAgendaGet(deps, params),
   'agenda.settings': (deps) => handleAgendaSettings(deps),
   'agenda.recentReminders': (deps, params) => handleAgendaRecentReminders(deps, params),
+  'agenda.exportIcs': (deps, params) => handleAgendaExportIcs(deps, params),
   'executions.get': (deps, params) => handleExecutionsGet(deps, params),
   'memory.tree': (deps, params) => handleMemoryTree(deps, params),
   'memory.file': (deps, params) => handleMemoryFile(deps, params),
@@ -249,6 +250,7 @@ export const mutateHandlers = {
   'agenda.update': (deps, args) => handleAgendaUpdate(deps, args),
   'agenda.remove': (deps, args) => handleAgendaRemove(deps, args),
   'agenda.updateSettings': (deps, args) => handleAgendaUpdateSettings(deps, args),
+  'agenda.importIcs': (deps, args) => handleAgendaImportIcs(deps, args),
   'schedules.pause': (deps, args) => handlePauseSchedule(deps, args),
   'schedules.resume': (deps, args) => handleResumeSchedule(deps, args),
   'schedules.remove': (deps, args) => handleRemoveSchedule(deps, args),
@@ -326,6 +328,8 @@ const AUDIT_REDACTORS: Partial<Record<MutateOp, (args: AuditArgs) => unknown>> =
   'connections.upsert': ({ key: _key, ...safe }) => safe,
   'usageSharing.set': ({ enabled }) => ({ enabled }),
   'telemetry.report': ({ kind }) => ({ kind }),
+  // A calendar file is up to 5 MB of someone's schedule: record its size, not its contents.
+  'agenda.importIcs': ({ text, ...safe }) => ({ ...safe, ...(typeof text === 'string' ? { textLength: text.length } : {}) }),
 };
 
 function dropNoteText({ text: _privateText, ...safe }: AuditArgs): AuditArgs {

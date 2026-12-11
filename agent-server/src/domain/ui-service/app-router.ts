@@ -72,6 +72,8 @@ import {
   agendaUpdateInput,
   agendaRemoveInput,
   agendaUpdateSettingsInput,
+  agendaExportIcsInput,
+  agendaImportIcsInput,
   scheduleActionInput,
   scheduleAddInput,
   scheduleUpdateInput,
@@ -319,10 +321,12 @@ function agendaRouter(service: UiService) {
     get: makeQuery(service, 'agenda.get', agendaGetInput),
     settings: makeQuery(service, 'agenda.settings', agendaSettingsInput),
     recentReminders: makeQuery(service, 'agenda.recentReminders', agendaRecentRemindersInput),
+    exportIcs: makeQuery(service, 'agenda.exportIcs', agendaExportIcsInput),
     add: makeMutation(service, 'agenda.add', agendaAddInput),
     update: makeMutation(service, 'agenda.update', agendaUpdateInput),
     remove: makeMutation(service, 'agenda.remove', agendaRemoveInput),
     updateSettings: makeMutation(service, 'agenda.updateSettings', agendaUpdateSettingsInput),
+    importIcs: makeMutation(service, 'agenda.importIcs', agendaImportIcsInput),
   });
 }
 
