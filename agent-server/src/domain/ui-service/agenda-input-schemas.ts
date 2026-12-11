@@ -7,7 +7,7 @@
 import { z } from 'zod';
 import type { AgendaImportRequest, AgendaItemInput, AgendaSettingsPatch, AgendaUpdateInput } from '@core/types/agenda.js';
 
-const kind = z.enum(['event', 'deadline', 'milestone']);
+const kind = z.enum(['event', 'deadline', 'milestone', 'memo']);
 const scope = z.enum(['this', 'following', 'all']);
 const clearable = z.string().nullable();
 
@@ -23,7 +23,8 @@ const itemFields = {
   kind,
   title: z.string(),
   allDay: z.boolean().optional(),
-  start: z.string(),
+  // Every kind but a memo needs one; the service says which is missing.
+  start: z.string().optional(),
   end: clearable.optional(),
   timezone: z.string().optional(),
   location: clearable.optional(),
@@ -42,6 +43,12 @@ export const agendaListInput = z.object({
 
 export const agendaGetInput = z.object({ id: z.string().min(1) });
 
+export const agendaMemosInput = z.object({
+  projectId: z.string().optional(),
+  includeDone: z.boolean().optional(),
+  query: z.string().optional(),
+});
+
 export const agendaSettingsInput = z.object({});
 
 export const agendaRecentRemindersInput = z.object({ since: z.number() });
@@ -56,7 +63,6 @@ export const agendaUpdateInput: z.ZodType<AgendaUpdateInput, AgendaUpdateInput> 
     ...itemFields,
     kind: kind.optional(),
     title: z.string().optional(),
-    start: z.string().optional(),
     status: z.enum(['open', 'done']).optional(),
     wake: z.null().optional(),
   }),

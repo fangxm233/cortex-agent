@@ -1,8 +1,11 @@
-// Agenda: dated items (events, deadlines and milestones) with reminders. Shared by the store, the domain, the
-// event bus and the UI contract, so the shapes live in core.
+// Agenda: dated items (events, deadlines and milestones) with reminders, and undated memos. Shared by
+// the store, the domain, the event bus and the UI contract, so the shapes live in core.
 
-/** A milestone is a point in time (a results date, an opening): no end, no done state, never overdue. */
-export type AgendaKind = 'event' | 'deadline' | 'milestone';
+/** The kinds on a calendar. A milestone is a point in time (a results date, an opening): no end, no
+ *  done state, never overdue. */
+export type AgendaTimedKind = 'event' | 'deadline' | 'milestone';
+/** A memo is an undated note or to-do: no time, zone, reminders or repeat; it can be done. */
+export type AgendaKind = AgendaTimedKind | 'memo';
 export type AgendaStatus = 'open' | 'done';
 export type AgendaFreq = 'daily' | 'weekly' | 'monthly' | 'yearly';
 /** Which occurrences of a repeating item an update or removal touches. */
@@ -68,6 +71,8 @@ export interface AgendaItem {
   reminderState: Record<string, AgendaReminderState>;
   createdAt: number;
   updatedAt: number;
+  /** Memos only: when it was marked done. */
+  completedAt?: number;
 }
 
 export interface AgendaSettings {
@@ -115,7 +120,8 @@ export interface AgendaItemInput {
   title: string;
   /** Absent: true when `start` is a bare date. */
   allDay?: boolean;
-  start: string;
+  /** Required for every kind but a memo, which has no time fields at all. */
+  start?: string;
   /** Events only; null or '' clears it on update. */
   end?: string | null;
   /** Absent: `settings.defaultTimezone`. */
@@ -143,15 +149,18 @@ export interface AgendaUpdateInput {
   patch: Omit<AgendaPatch, 'wake'> & { wake?: null };
 }
 
-/** The series or single item as clients see it (no reminder bookkeeping). */
+/** The series or single item as clients see it (no reminder bookkeeping). A memo has no `start`
+ *  or `timezone`, `allDay: false` and `reminders: []`. */
 export interface AgendaItemInfo {
   id: string;
   kind: AgendaKind;
   title: string;
   allDay: boolean;
-  start: string;
+  /** Absent only for a memo. */
+  start?: string;
   end?: string;
-  timezone: string;
+  /** Absent only for a memo. */
+  timezone?: string;
   location?: string;
   projectId?: string;
   notes?: string;
@@ -165,6 +174,8 @@ export interface AgendaItemInfo {
   icsUid?: string;
   createdAt: number;
   updatedAt: number;
+  /** Memos only: when it was marked done. */
+  completedAt?: number;
   /** Server-rendered rule in the server locale, e.g. "Every Mon, Wed". */
   repeatText?: string;
 }
@@ -208,6 +219,14 @@ export interface AgendaListQuery {
   query?: string;
 }
 
+/** `agenda.memos`: open memos newest first, then (with includeDone) done ones by completion, newest first. */
+export interface AgendaMemosQuery {
+  projectId?: string;
+  includeDone?: boolean;
+  /** Case-insensitive match on title and notes. */
+  query?: string;
+}
+
 export type AgendaImportAction = 'create' | 'update' | 'skip';
 
 export interface AgendaImportRequest {
@@ -236,11 +255,13 @@ export interface AgendaImportResult {
   deadlines: number;
   /** Always set by the server; optional for clients built before milestones. */
   milestones?: number;
+  /** Always set by the server; optional for clients built before memos. */
+  memos?: number;
   repeating: number;
   /** Server locale, at most 50. */
   warnings: string[];
   /** The first 20 entries and what the import does with each. */
-  preview: { title: string; kind: AgendaKind; start: string; timezone: string; repeating: boolean; action: AgendaImportAction }[];
+  preview: { title: string; kind: AgendaKind; start?: string; timezone?: string; repeating: boolean; action: AgendaImportAction }[];
 }
 
 export interface AgendaExportRequest {

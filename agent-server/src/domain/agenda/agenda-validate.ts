@@ -2,7 +2,7 @@
 // item always has a valid zone, matching start/end forms and a sane repeat rule.
 
 import { t } from '@core/i18n.js';
-import type { AgendaItem, AgendaKind, AgendaRepeat } from '@core/types/agenda.js';
+import type { AgendaItem, AgendaKind, AgendaRepeat, AgendaTimedKind } from '@core/types/agenda.js';
 import { datePart, isValidTimeZone, parseWall } from './zoned-time.js';
 
 export type AgendaErrorCode = 'invalid-args' | 'not-found';
@@ -121,7 +121,7 @@ function checkProject(value: unknown, ctx: ValidateContext): string | undefined 
 }
 
 /** Only events span time; the other kinds are a single point. */
-export const END_ERRORS: Record<Exclude<AgendaKind, 'event'>, string> = {
+export const END_ERRORS: Record<Exclude<AgendaTimedKind, 'event'>, string> = {
   deadline: 'agenda.err.deadlineEnd',
   milestone: 'agenda.err.milestoneEnd',
 };

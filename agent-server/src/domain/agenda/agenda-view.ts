@@ -1,7 +1,7 @@
 // What clients read: items without reminder bookkeeping, and occurrences expanded over a range.
 
 import type {
-  AgendaItem, AgendaItemInfo, AgendaListQuery, AgendaListResult, AgendaOccurrenceInfo,
+  AgendaItem, AgendaItemInfo, AgendaListQuery, AgendaListResult, AgendaMemosQuery, AgendaOccurrenceInfo,
 } from '@core/types/agenda.js';
 import { repeatText } from './agenda-text.js';
 import { expand, type Occurrence } from './recurrence.js';
@@ -65,4 +65,14 @@ export function listAgenda(all: AgendaItem[], q: AgendaListQuery, now: number): 
   const overdue = overdueOf(items, now);
   const referenced = new Set([...occurrences, ...overdue].map((o) => o.itemId));
   return { occurrences, items: items.filter((i) => referenced.has(i.id)).map(toItemInfo), overdue };
+}
+
+const doneAt = (m: AgendaItem) => m.completedAt ?? m.updatedAt;
+
+/** Open memos newest first, then done ones by when they were done, newest first. */
+export function listMemos(all: AgendaItem[], q: AgendaMemosQuery): AgendaItemInfo[] {
+  const memos = all.filter((item) => item.kind === 'memo' && matches(item, q));
+  const open = memos.filter((m) => m.status === 'open').sort((a, b) => b.createdAt - a.createdAt);
+  const done = q.includeDone ? memos.filter((m) => m.status === 'done').sort((a, b) => doneAt(b) - doneAt(a)) : [];
+  return [...open, ...done].map(toItemInfo);
 }

@@ -66,6 +66,7 @@ import {
   monitorsStopInput,
   agendaListInput,
   agendaGetInput,
+  agendaMemosInput,
   agendaSettingsInput,
   agendaRecentRemindersInput,
   agendaAddInput,
@@ -319,6 +320,7 @@ function agendaRouter(service: UiService) {
   return router({
     list: makeQuery(service, 'agenda.list', agendaListInput),
     get: makeQuery(service, 'agenda.get', agendaGetInput),
+    memos: makeQuery(service, 'agenda.memos', agendaMemosInput),
     settings: makeQuery(service, 'agenda.settings', agendaSettingsInput),
     recentReminders: makeQuery(service, 'agenda.recentReminders', agendaRecentRemindersInput),
     exportIcs: makeQuery(service, 'agenda.exportIcs', agendaExportIcsInput),

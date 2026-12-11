@@ -5,7 +5,7 @@
 import { randomBytes } from 'node:crypto';
 import { t } from '@core/i18n.js';
 import type {
-  AgendaCreatedBy, AgendaFile, AgendaItem, AgendaItemInput, AgendaListQuery, AgendaListResult, AgendaPatch,
+  AgendaCreatedBy, AgendaFile, AgendaItem, AgendaItemInfo, AgendaItemInput, AgendaListQuery, AgendaListResult, AgendaMemosQuery, AgendaPatch,
   AgendaReminderFired, AgendaScope, AgendaSettings, AgendaSettingsPatch,
 } from '@core/types/agenda.js';
 import type { CortexEventInput } from '@events/index.js';
@@ -14,7 +14,7 @@ import { ctx as jobCtx } from '@domain/scheduling/job-registry.js';
 import { AgendaRepo } from '@store/agenda-repo.js';
 import { applyAll, applyThis, effectiveScope, removeScoped, splitFollowing, withFields, type ScopeContext } from './agenda-scope.js';
 import { AgendaError, checkReminders, invalid, normalizeFields } from './agenda-validate.js';
-import { listAgenda } from './agenda-view.js';
+import { listAgenda, listMemos } from './agenda-view.js';
 import { isValidTimeZone, systemTimeZone } from './zoned-time.js';
 
 export interface AgendaServiceDeps {
@@ -152,6 +152,10 @@ export function createAgendaService(deps: AgendaServiceDeps) {
     return listAgenda((await deps.repo.read()).items, q, deps.now());
   }
 
+  async function memos(q: AgendaMemosQuery): Promise<AgendaItemInfo[]> {
+    return listMemos((await deps.repo.read()).items, q);
+  }
+
   async function settings(): Promise<AgendaSettings> {
     return (await deps.repo.read()).settings;
   }
@@ -185,7 +189,7 @@ export function createAgendaService(deps: AgendaServiceDeps) {
     return count;
   }
 
-  return { add, update, remove, get, list, settings, updateSettings, recentReminders, clearProject };
+  return { add, update, remove, get, list, memos, settings, updateSettings, recentReminders, clearProject };
 }
 
 export type AgendaService = ReturnType<typeof createAgendaService>;

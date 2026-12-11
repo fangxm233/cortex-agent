@@ -25,7 +25,7 @@ import {
 import { handleExecutionsList, handleExecutionsGet } from './query/executions.js';
 import { handleWaitpointsList } from './query/waitpoints.js';
 import { handleMonitorsList } from './query/monitors.js';
-import { handleAgendaExportIcs, handleAgendaGet, handleAgendaList, handleAgendaRecentReminders, handleAgendaSettings } from './query/agenda.js';
+import { handleAgendaExportIcs, handleAgendaGet, handleAgendaList, handleAgendaMemos, handleAgendaRecentReminders, handleAgendaSettings } from './query/agenda.js';
 import { handleMemoryTree, handleMemoryFile } from './query/memory.js';
 import { handleApprovalsList } from './query/approvals.js';
 import { handleIssuesList } from './query/issues.js';
@@ -177,6 +177,7 @@ export const queryHandlers = {
   'monitors.list': (deps, params) => handleMonitorsList(deps, params),
   'agenda.list': (deps, params) => handleAgendaList(deps, params),
   'agenda.get': (deps, params) => handleAgendaGet(deps, params),
+  'agenda.memos': (deps, params) => handleAgendaMemos(deps, params),
   'agenda.settings': (deps) => handleAgendaSettings(deps),
   'agenda.recentReminders': (deps, params) => handleAgendaRecentReminders(deps, params),
   'agenda.exportIcs': (deps, params) => handleAgendaExportIcs(deps, params),
