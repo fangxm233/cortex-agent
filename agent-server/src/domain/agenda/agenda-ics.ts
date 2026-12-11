@@ -36,8 +36,10 @@ function keyedBySeries(fields: AgendaFields, draft: IcsDraft): Pick<AgendaItem, 
   return { ...(exdates.length ? { exdates } : {}), ...(Object.keys(overrides).length ? { overrides } : {}) };
 }
 
+const KIND_COUNTERS = { event: 'events', deadline: 'deadlines', milestone: 'milestones' } as const;
+
 function emptyResult(dryRun: boolean): AgendaImportResult {
-  return { dryRun, total: 0, created: 0, updated: 0, skipped: 0, events: 0, deadlines: 0, repeating: 0, warnings: [], preview: [] };
+  return { dryRun, total: 0, created: 0, updated: 0, skipped: 0, events: 0, deadlines: 0, milestones: 0, repeating: 0, warnings: [], preview: [] };
 }
 
 export function createAgendaIcs(deps: AgendaServiceDeps) {
@@ -73,7 +75,7 @@ export function createAgendaIcs(deps: AgendaServiceDeps) {
     if (action === 'skip') result.skipped += 1;
     else {
       result[action === 'create' ? 'created' : 'updated'] += 1;
-      result[item!.kind === 'event' ? 'events' : 'deadlines'] += 1;
+      result[KIND_COUNTERS[item!.kind]] = (result[KIND_COUNTERS[item!.kind]] ?? 0) + 1;
       if (item!.repeat) result.repeating += 1;
     }
     if (result.preview.length < MAX_PREVIEW) {

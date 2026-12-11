@@ -19,7 +19,7 @@ const CALENDAR = [
 function harness() {
   let data: AgendaFile = {
     items: [], recentFired: [],
-    settings: { defaultTimezone: DENVER, defaultReminders: { event: [15], deadline: [1440, 120] }, imReminders: true },
+    settings: { defaultTimezone: DENVER, defaultReminders: { event: [15], deadline: [1440, 120], milestone: [0] }, imReminders: true },
   };
   let ids = 0;
   const projects = new Set(['nimbus', 'general']);

@@ -1,7 +1,8 @@
-// Agenda: dated items (events and deadlines) with reminders. Shared by the store, the domain, the
+// Agenda: dated items (events, deadlines and milestones) with reminders. Shared by the store, the domain, the
 // event bus and the UI contract, so the shapes live in core.
 
-export type AgendaKind = 'event' | 'deadline';
+/** A milestone is a point in time (a results date, an opening): no end, no done state, never overdue. */
+export type AgendaKind = 'event' | 'deadline' | 'milestone';
 export type AgendaStatus = 'open' | 'done';
 export type AgendaFreq = 'daily' | 'weekly' | 'monthly' | 'yearly';
 /** Which occurrences of a repeating item an update or removal touches. */
@@ -71,14 +72,14 @@ export interface AgendaItem {
 
 export interface AgendaSettings {
   defaultTimezone: string;
-  defaultReminders: { event: number[]; deadline: number[] };
+  defaultReminders: { event: number[]; deadline: number[]; milestone: number[] };
   imReminders: boolean;
 }
 
 /** `agenda.updateSettings`: any subset, including one reminder list. */
 export interface AgendaSettingsPatch {
   defaultTimezone?: string;
-  defaultReminders?: { event?: number[]; deadline?: number[] };
+  defaultReminders?: { event?: number[]; deadline?: number[]; milestone?: number[] };
   imReminders?: boolean;
 }
 
@@ -233,6 +234,8 @@ export interface AgendaImportResult {
   skipped: number;
   events: number;
   deadlines: number;
+  /** Always set by the server; optional for clients built before milestones. */
+  milestones?: number;
   repeating: number;
   /** Server locale, at most 50. */
   warnings: string[];

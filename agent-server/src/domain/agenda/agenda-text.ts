@@ -83,10 +83,17 @@ export interface ReminderTextInput {
   projectId?: string;
 }
 
-/** The message an IM post and a woken agent read. */
+/** A milestone on an all-day date reads "today" when its 09:00 reminder arrives, not "now". */
+function tenseOf(r: ReminderTextInput): 'future' | 'today' | 'now' {
+  if (r.minutesBefore > 0) return 'future';
+  return r.kind === 'milestone' && r.start.length === 10 ? 'today' : 'now';
+}
+
+/** The message an IM post and a woken agent read. Milestones use neutral wording ("In 3 days ·
+ *  RSS results"), events "starts", deadlines "due". */
 export function reminderText(r: ReminderTextInput): string {
   const when = wallLabel(r.start, r.timezone);
-  const tense = r.minutesBefore > 0 ? 'future' : 'now';
+  const tense = tenseOf(r);
   let text = t(`agenda.reminder.${r.kind}.${tense}`, { title: r.title, when, left: minutesText(r.minutesBefore) });
   if (r.location) text += t('agenda.reminder.location', { location: r.location });
   if (r.projectId) text += t('agenda.reminder.project', { project: r.projectId });

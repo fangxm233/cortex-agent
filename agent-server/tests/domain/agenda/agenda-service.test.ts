@@ -10,7 +10,7 @@ const DAY = 86_400_000;
 function harness(now = Date.parse('2026-12-11T17:00:00Z')) {
   let data: AgendaFile = {
     items: [], recentFired: [],
-    settings: { defaultTimezone: DENVER, defaultReminders: { event: [15], deadline: [1440, 120] }, imReminders: true },
+    settings: { defaultTimezone: DENVER, defaultReminders: { event: [15], deadline: [1440, 120], milestone: [0] }, imReminders: true },
   };
   const events: CortexEventInput[] = [];
   let ids = 0;
@@ -199,7 +199,7 @@ describe('settings and projects', () => {
   test('updateSettings validates and keeps unspecified fields', async () => {
     const h = harness();
     const next = await h.service.updateSettings({ defaultReminders: { event: [30, 5] }, imReminders: false });
-    expect(next).toEqual({ defaultTimezone: DENVER, defaultReminders: { event: [30, 5], deadline: [1440, 120] }, imReminders: false });
+    expect(next).toEqual({ defaultTimezone: DENVER, defaultReminders: { event: [30, 5], deadline: [1440, 120], milestone: [0] }, imReminders: false });
     await rejects(h.service.updateSettings({ defaultTimezone: 'Nowhere/City' }), 'invalid-args');
   });
 

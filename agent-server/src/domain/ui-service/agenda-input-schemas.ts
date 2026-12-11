@@ -7,7 +7,7 @@
 import { z } from 'zod';
 import type { AgendaImportRequest, AgendaItemInput, AgendaSettingsPatch, AgendaUpdateInput } from '@core/types/agenda.js';
 
-const kind = z.enum(['event', 'deadline']);
+const kind = z.enum(['event', 'deadline', 'milestone']);
 const scope = z.enum(['this', 'following', 'all']);
 const clearable = z.string().nullable();
 
@@ -73,6 +73,7 @@ export const agendaUpdateSettingsInput: z.ZodType<AgendaSettingsPatch, AgendaSet
   defaultReminders: z.object({
     event: z.array(z.number().int()),
     deadline: z.array(z.number().int()),
+    milestone: z.array(z.number().int()),
   }).partial().optional(),
   imReminders: z.boolean().optional(),
 });

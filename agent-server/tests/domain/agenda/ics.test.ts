@@ -197,7 +197,7 @@ describe('import into the store', () => {
   function harness(items: AgendaItem[] = []) {
     let data: AgendaFile = {
       items, recentFired: [],
-      settings: { defaultTimezone: DENVER, defaultReminders: { event: [15], deadline: [1440, 120] }, imReminders: true },
+      settings: { defaultTimezone: DENVER, defaultReminders: { event: [15], deadline: [1440, 120], milestone: [0] }, imReminders: true },
     };
     let writes = 0;
     let ids = 0;

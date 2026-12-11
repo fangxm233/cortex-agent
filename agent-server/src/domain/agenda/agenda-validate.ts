@@ -38,7 +38,7 @@ export interface ValidateContext {
 }
 
 function checkKind(kind: unknown): AgendaKind {
-  if (kind !== 'event' && kind !== 'deadline') throw invalid('agenda.err.kind');
+  if (kind !== 'event' && kind !== 'deadline' && kind !== 'milestone') throw invalid('agenda.err.kind');
   return kind;
 }
 
@@ -120,11 +120,17 @@ function checkProject(value: unknown, ctx: ValidateContext): string | undefined 
   return value;
 }
 
+/** Only events span time; the other kinds are a single point. */
+export const END_ERRORS: Record<Exclude<AgendaKind, 'event'>, string> = {
+  deadline: 'agenda.err.deadlineEnd',
+  milestone: 'agenda.err.milestoneEnd',
+};
+
 function checkTimes(c: FieldCandidate, kind: AgendaKind): Pick<AgendaFields, 'allDay' | 'start' | 'end'> {
   const allDay = typeof c.allDay === 'boolean' ? c.allDay : (typeof c.start === 'string' && c.start.length === 10);
   const start = checkWall(c.start, allDay, 'agenda.err.start');
   if (c.end === undefined || c.end === null || c.end === '') return { allDay, start };
-  if (kind === 'deadline') throw invalid('agenda.err.deadlineEnd');
+  if (kind !== 'event') throw invalid(END_ERRORS[kind]);
   const end = checkWall(c.end, allDay, 'agenda.err.end');
   if (end < start) throw invalid('agenda.err.end', { value: end });
   return { allDay, start, end };

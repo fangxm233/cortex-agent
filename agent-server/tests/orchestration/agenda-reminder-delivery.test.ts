@@ -13,7 +13,7 @@ const fired: AgendaReminderFired = {
 };
 
 const settings = (imReminders: boolean): AgendaSettings => ({
-  defaultTimezone: 'UTC', defaultReminders: { event: [15], deadline: [1440] }, imReminders,
+  defaultTimezone: 'UTC', defaultReminders: { event: [15], deadline: [1440], milestone: [0] }, imReminders,
 });
 
 const item = (over: Partial<AgendaItem> = {}) => ({ id: 'ag_abc12345', wake: { sessionId: 's-1' }, ...over }) as AgendaItem;

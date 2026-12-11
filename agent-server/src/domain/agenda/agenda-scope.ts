@@ -4,7 +4,7 @@
 //   all       — the series itself changes.
 
 import type { AgendaItem, AgendaOverride, AgendaPatch, AgendaScope } from '@core/types/agenda.js';
-import { AgendaError, checkOverrideText, checkReminders, checkRepeat, invalid, normalizeFields, type AgendaFields, type FieldCandidate, type ValidateContext } from './agenda-validate.js';
+import { AgendaError, END_ERRORS, checkOverrideText, checkReminders, checkRepeat, invalid, normalizeFields, type AgendaFields, type FieldCandidate, type ValidateContext } from './agenda-validate.js';
 import { baseWalls, isSeriesDate, seriesIndex, timingOf } from './recurrence.js';
 import { t } from '@core/i18n.js';
 import { addDays, datePart, parseWall } from './zoned-time.js';
@@ -39,8 +39,8 @@ export function mergePatch(base: AgendaFields, patch: AgendaPatch): FieldCandida
   }
   for (const key of OPTIONAL_KEYS) if (out[key] === null || out[key] === '') delete out[key];
   convertAllDay(base, patch, out);
-  // A deadline has no end: switching an event to a deadline drops it.
-  if (out.kind === 'deadline' && patch.end === undefined) delete out.end;
+  // Only events have an end: switching an event to another kind drops it.
+  if (out.kind !== 'event' && patch.end === undefined) delete out.end;
   return out;
 }
 
@@ -53,7 +53,7 @@ export function withFields(item: AgendaItem, fields: AgendaFields, now: number):
   next.startAt = timing.startAt;
   if (timing.endAt !== undefined) next.endAt = timing.endAt;
   else delete next.endAt;
-  if (next.kind === 'event') next.status = 'open';
+  if (next.kind !== 'deadline') next.status = 'open';
   if (!next.repeat) {
     delete next.exdates;
     delete next.overrides;
@@ -108,7 +108,7 @@ function overrideTimes(item: AgendaItem, patch: AgendaPatch, ov: AgendaOverride)
   };
   if (typeof patch.start === 'string') ov.start = check(patch.start, 'agenda.err.start');
   if (patch.end === undefined) return;
-  if (patch.end && item.kind === 'deadline') throw invalid('agenda.err.deadlineEnd');
+  if (patch.end && item.kind !== 'event') throw invalid(END_ERRORS[item.kind]);
   if (patch.end) ov.end = check(patch.end, 'agenda.err.end');
   else delete ov.end;
 }
