@@ -4,7 +4,7 @@ import { deviceTimeZone, parseDateKey, zonedDateKey } from '@/lib/zoned-time';
 import { useNowTick } from '@/lib/useNowTick';
 import type { AgendaOccurrenceInfo, AgendaScope } from './agenda-types';
 import {
-  gridRange, groupByDay, listRange, listSections, monthGrid, monthOf, occurrenceKey, shiftMonth, weekStartFor,
+  dateRange, gridWindow, groupByDay, listSections, listWindow, monthGrid, monthOf, occurrenceKey, shiftMonth, weekStartFor,
   type GridDay, type ListSection, type MonthCursor, type WeekStart,
 } from './agenda-vm';
 import { useAgendaEditor, type AgendaEditor } from './useAgendaEditor';
@@ -59,9 +59,10 @@ function useWindow(view: AgendaView, cursor: MonthCursor, weekStart: WeekStart, 
   const todayKey = zonedDateKey(now, zone);
   const grid = useMemo(() => monthGrid(cursor, weekStart, todayKey), [cursor, weekStart, todayKey]);
   // The list window moves with the day, not the minute: keyed on todayKey, not now.
-  const range = useMemo(() => (view === 'month' ? gridRange(grid, zone) : listRange(cursor, zone, Date.now())),
+  const window = useMemo(() => (view === 'month' ? gridWindow(grid) : listWindow(cursor, zone, Date.now())),
     [view, grid, zone, cursor, todayKey]);
-  return { grid, range };
+  const range = useMemo(() => dateRange(window.first, window.last, zone), [window, zone]);
+  return { grid, window, range };
 }
 
 function useFocus(focus: AgendaFocus | null | undefined, data: AgendaListResult | undefined, editor: AgendaEditor,
@@ -106,7 +107,7 @@ export function useAgendaController(options: AgendaControllerOptions): AgendaCon
   const now = useNowTick(true, 60_000);
   const weekStart = weekStartFor(useLang());
   const nav = useNavigation(options.initialView, zone);
-  const { grid, range } = useWindow(nav.view, nav.cursor, weekStart, zone, now);
+  const { grid, window, range } = useWindow(nav.view, nav.cursor, weekStart, zone, now);
   const list = useAgendaList({ ...range, projectId: nav.projectFilter || undefined, includeDone: nav.showDone });
   const settings = useAgendaSettings();
   const mutations = useAgendaMutations();
@@ -120,8 +121,8 @@ export function useAgendaController(options: AgendaControllerOptions): AgendaCon
   const target = editor.state?.target;
   return {
     ...nav, displayZone: zone, weekStart, now, grid, data: list.data, loadFailed: list.isError, settings, mutations, editor,
-    days: useMemo(() => groupByDay(list.data?.occurrences ?? [], zone), [list.data, zone]),
-    sections: useMemo(() => (list.data ? listSections(list.data, zone, now) : []), [list.data, zone, now]),
+    days: useMemo(() => groupByDay(list.data?.occurrences ?? [], zone, window), [list.data, zone, window]),
+    sections: useMemo(() => (list.data ? listSections(list.data, zone, now, window) : []), [list.data, zone, now, window]),
     selectedKey: target?.mode === 'edit' && target.occurrence ? occurrenceKey(target.occurrence) : null,
     openOccurrence,
     newOn: (date) => editor.open({ mode: 'create', date }),

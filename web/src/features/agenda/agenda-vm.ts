@@ -82,11 +82,25 @@ export function gridRange(grid: GridDay[], timeZone: string): { from: number; to
   return dateRange(grid[0].date, grid[grid.length - 1].date, timeZone);
 }
 
+/** The dates a view shows, inclusive. */
+export interface DayWindow {
+  first: string;
+  last: string;
+}
+
+export function gridWindow(grid: GridDay[]): DayWindow {
+  return { first: grid[0].date, last: grid[grid.length - 1].date };
+}
+
 /** The list view's window: the cursor month, from today on when the cursor is this month. */
+export function listWindow(cursor: MonthCursor, timeZone: string, now: number): DayWindow {
+  const first = sameMonth(cursor, monthOf(now, timeZone)) ? zonedDateKey(now, timeZone) : monthStart(cursor);
+  return { first, last: monthEnd(cursor) };
+}
+
 export function listRange(cursor: MonthCursor, timeZone: string, now: number): { from: number; to: number } {
-  const today = zonedDateKey(now, timeZone);
-  const first = sameMonth(cursor, monthOf(now, timeZone)) ? today : monthStart(cursor);
-  return dateRange(first, monthEnd(cursor), timeZone);
+  const window = listWindow(cursor, timeZone, now);
+  return dateRange(window.first, window.last, timeZone);
 }
 
 /** Weekday headers in grid order. */
@@ -108,23 +122,52 @@ export function occurrenceDay(o: AgendaOccurrenceInfo, timeZone: string): string
   return o.allDay ? o.start.slice(0, 10) : zonedDateKey(o.startAt, timeZone);
 }
 
-function compareOccurrences(a: AgendaOccurrenceInfo, b: AgendaOccurrenceInfo): number {
-  if (a.allDay !== b.allDay) return a.allDay ? -1 : 1;
-  return a.startAt - b.startAt || a.title.localeCompare(b.title);
+/** The last display-zone day an occurrence covers. An all-day item ends on its own end date; a timed
+ *  one on the day its end falls in, where an end at midnight closes the day before. */
+function lastDay(o: AgendaOccurrenceInfo, timeZone: string): string {
+  if (o.allDay) return (o.end ?? o.start).slice(0, 10);
+  if (o.kind === 'deadline' || o.endAt == null || o.endAt <= o.startAt) return occurrenceDay(o, timeZone);
+  return zonedDateKey(o.endAt - 1, timeZone);
 }
 
-export function sortOccurrences(list: AgendaOccurrenceInfo[]): AgendaOccurrenceInfo[] {
-  return [...list].sort(compareOccurrences);
+/** Every day an occurrence covers, from its start day to its end day, kept inside `window` when given. */
+export function occurrenceDays(o: AgendaOccurrenceInfo, timeZone: string, window?: DayWindow): string[] {
+  const start = occurrenceDay(o, timeZone);
+  const end = lastDay(o, timeZone);
+  const first = window && window.first > start ? window.first : start;
+  const last = window && window.last < end ? window.last : end;
+  const days: string[] = [];
+  for (let day = first; day <= last; day = addDays(day, 1)) days.push(day);
+  return days;
 }
 
-export function groupByDay(list: AgendaOccurrenceInfo[], timeZone: string): Map<string, AgendaOccurrenceInfo[]> {
+/** True on the days after an occurrence's first: it shows there all-day style, without a start time. */
+export function continuesOn(o: AgendaOccurrenceInfo, date: string, timeZone: string): boolean {
+  return occurrenceDay(o, timeZone) < date;
+}
+
+function coversDay(o: AgendaOccurrenceInfo, date: string, timeZone: string): boolean {
+  return occurrenceDay(o, timeZone) <= date && date <= lastDay(o, timeZone);
+}
+
+/** All-day items (and continuations) first, then by start time. */
+function dayComparator(date: string, timeZone: string) {
+  const allDayStyle = (o: AgendaOccurrenceInfo) => o.allDay || continuesOn(o, date, timeZone);
+  return (a: AgendaOccurrenceInfo, b: AgendaOccurrenceInfo): number => {
+    const styleA = allDayStyle(a);
+    if (styleA !== allDayStyle(b)) return styleA ? -1 : 1;
+    return a.startAt - b.startAt || a.title.localeCompare(b.title);
+  };
+}
+
+/** Each day's occurrences; a multi-day one is listed on every day it covers inside `window`. */
+export function groupByDay(list: AgendaOccurrenceInfo[], timeZone: string, window?: DayWindow): Map<string, AgendaOccurrenceInfo[]> {
   const days = new Map<string, AgendaOccurrenceInfo[]>();
   for (const o of list) {
-    const day = occurrenceDay(o, timeZone);
-    days.set(day, [...(days.get(day) ?? []), o]);
+    for (const day of occurrenceDays(o, timeZone, window)) days.set(day, [...(days.get(day) ?? []), o]);
   }
   const ordered = [...days.keys()].sort();
-  return new Map(ordered.map((day) => [day, sortOccurrences(days.get(day)!)]));
+  return new Map(ordered.map((day) => [day, [...days.get(day)!].sort(dayComparator(day, timeZone))]));
 }
 
 export interface DayChips {
@@ -149,7 +192,8 @@ export interface ListSection {
 }
 
 /** Overdue deadlines first, then one section per day; an overdue occurrence is listed once. */
-export function listSections(result: Pick<AgendaListResult, 'occurrences' | 'overdue'>, timeZone: string, now: number): ListSection[] {
+export function listSections(result: Pick<AgendaListResult, 'occurrences' | 'overdue'>, timeZone: string, now: number,
+  window?: DayWindow): ListSection[] {
   const today = zonedDateKey(now, timeZone);
   const tomorrow = addDays(today, 1);
   const overdueKeys = new Set(result.overdue.map(occurrenceKey));
@@ -158,7 +202,7 @@ export function listSections(result: Pick<AgendaListResult, 'occurrences' | 'ove
     sections.push({ key: 'overdue', kind: 'overdue', rows: [...result.overdue].sort((a, b) => a.startAt - b.startAt) });
   }
   const rest = result.occurrences.filter((o) => !overdueKeys.has(occurrenceKey(o)));
-  for (const [date, rows] of groupByDay(rest, timeZone)) {
+  for (const [date, rows] of groupByDay(rest, timeZone, window)) {
     const kind: SectionKind = date === today ? 'today' : date === tomorrow ? 'tomorrow' : 'date';
     sections.push({ key: date, kind, date, rows });
   }
@@ -241,13 +285,21 @@ export function badgeCount(result: Pick<AgendaListResult, 'occurrences' | 'overd
   const today = zonedDateKey(now, timeZone);
   const overdue = new Set(result.overdue.map(occurrenceKey));
   const todays = result.occurrences.filter((o) => o.status === 'open' && !overdue.has(occurrenceKey(o))
-    && occurrenceDay(o, timeZone) === today);
+    && coversDay(o, today, timeZone));
   return todays.length + overdue.size;
 }
 
 function stillAhead(o: AgendaOccurrenceInfo, now: number): boolean {
   if (o.allDay) return (o.end ?? o.start).slice(0, 10) >= zonedDateKey(now, o.timezone);
   return (o.endAt ?? o.startAt) >= now;
+}
+
+/** When an upcoming item happens, for the project card: `Today 14:00`, `Tomorrow All day`; one already
+ *  under way since an earlier day reads as today, all day. */
+export function upcomingWhen(o: AgendaOccurrenceInfo, timeZone: string, now: number, L: Vocab): string {
+  const today = zonedDateKey(now, timeZone);
+  if (continuesOn(o, today, timeZone)) return `${L.timeToday} ${L.agAllDay}`;
+  return `${relativeDay(o, timeZone, now, L)} ${startClock(o, timeZone, L)}`;
 }
 
 /** The next `limit` open occurrences from now on (overdue deadlines lead). */

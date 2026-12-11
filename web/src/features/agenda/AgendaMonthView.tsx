@@ -3,7 +3,7 @@ import { Popover } from '@/design';
 import { MENU_FOCUS } from '@/design/MenuChrome';
 import { fmt, useVocab } from '@/i18n';
 import type { AgendaOccurrenceInfo } from './agenda-types';
-import { dateLabel, dayChips, weekdayHeaders, type GridDay, type WeekStart } from './agenda-vm';
+import { continuesOn, dateLabel, dayChips, weekdayHeaders, type GridDay, type WeekStart } from './agenda-vm';
 import { AgendaChip } from './AgendaOccurrence';
 
 // The month grid: seven columns, whole weeks, rows sharing the height. A cell shows up to three
@@ -36,7 +36,7 @@ function MoreButton({ day, list, displayZone, onOpen, more }: {
       <div data-agenda-day-popover={day.date} style={{ width: 220, display: 'flex', flexDirection: 'column', gap: 2 }}>
         <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--proto-ink)', padding: '0 4px 4px' }}>{dateLabel(day.date, L)}</div>
         {list.map((o) => <AgendaChip key={`${o.itemId}@${o.occurrence}`} o={o} displayZone={displayZone}
-          onOpen={(picked) => { setOpen(false); onOpen(picked); }} />)}
+          continued={continuesOn(o, day.date, displayZone)} onOpen={(picked) => { setOpen(false); onOpen(picked); }} />)}
       </div>
     </Popover>
   );
@@ -65,7 +65,7 @@ function DayCell({ day, list, displayZone, onOpen, onNew, selectedKey }: Omit<Ag
       <span style={dayNumberStyle(day)}>{day.day}</span>
       {chips.map((o) => (
         <div key={`${o.itemId}@${o.occurrence}`} style={{ borderRadius: 5, outline: selectedKey === `${o.itemId}@${o.occurrence}` ? '1.5px solid var(--proto-accent)' : undefined }}>
-          <AgendaChip o={o} displayZone={displayZone} onOpen={onOpen} />
+          <AgendaChip o={o} displayZone={displayZone} continued={continuesOn(o, day.date, displayZone)} onOpen={onOpen} />
         </div>
       ))}
       {more > 0 && <MoreButton day={day} list={list ?? []} more={more} displayZone={displayZone} onOpen={onOpen} />}

@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { pickVocab } from '@/i18n';
 import type { AgendaOccurrenceInfo } from './agenda-types';
 import {
-  badgeCount, clockSpan, datedClock, dayChips, deadlineCountdown, gridRange, groupByDay, listRange, listSections, monthGrid,
-  monthTitle, originalZoneLabel, relativeDay, sectionLabel, shiftMonth, upcoming, weekdayHeaders, weekStartFor,
+  badgeCount, clockSpan, continuesOn, datedClock, dayChips, deadlineCountdown, gridRange, groupByDay, listRange, listSections,
+  listWindow, monthGrid, monthTitle, occurrenceDays, originalZoneLabel, relativeDay, sectionLabel, shiftMonth, upcoming,
+  upcomingWhen, weekdayHeaders, weekStartFor,
 } from './agenda-vm';
 
 const en = pickVocab('en');
@@ -141,5 +142,52 @@ describe('relativeDay', () => {
     // An all-day item keeps its own date even where its start instant falls on another day.
     const allDay = occ({ allDay: true, start: '2026-12-12', startAt: at('2026-12-12T00:00:00Z') });
     expect(relativeDay(allDay, DENVER, now, en)).toBe('Tomorrow');
+  });
+});
+
+describe('multi-day items', () => {
+  // Conference travel, Dec 28-30, as an all-day item and as a timed one (Mon 09:00 to Wed 17:00 Denver).
+  const trip = occ({ itemId: 'trip', allDay: true, start: '2026-12-28', end: '2026-12-30', startAt: at('2026-12-28T07:00:00Z'), endAt: at('2026-12-31T07:00:00Z') });
+  const timed = occ({ itemId: 'timed', start: '2026-12-28T09:00', end: '2026-12-30T17:00', startAt: at('2026-12-28T16:00:00Z'), endAt: at('2026-12-31T00:00:00Z') });
+
+  it('covers every day from start to end in the display zone', () => {
+    expect(occurrenceDays(trip, DENVER)).toEqual(['2026-12-28', '2026-12-29', '2026-12-30']);
+    expect(occurrenceDays(timed, DENVER)).toEqual(['2026-12-28', '2026-12-29', '2026-12-30']);
+    // The same instants seen from Shanghai run Dec 29 01:00 to Dec 31 08:00.
+    expect(occurrenceDays(timed, 'Asia/Shanghai')).toEqual(['2026-12-29', '2026-12-30', '2026-12-31']);
+    const toMidnight = occ({ startAt: at('2026-12-29T05:00:00Z'), endAt: at('2026-12-29T07:00:00Z') }); // 22:00 to 00:00
+    expect(occurrenceDays(toMidnight, DENVER)).toEqual(['2026-12-28']);
+    expect(occurrenceDays(occ({ kind: 'deadline', startAt: at('2026-12-28T16:00:00Z') }), DENVER)).toEqual(['2026-12-28']);
+    expect(occurrenceDays(trip, DENVER, { first: '2026-12-29', last: '2027-01-31' })).toEqual(['2026-12-29', '2026-12-30']);
+  });
+
+  it('marks the days after the first as continuations', () => {
+    expect(continuesOn(timed, '2026-12-28', DENVER)).toBe(false);
+    expect(continuesOn(timed, '2026-12-29', DENVER)).toBe(true);
+    expect(continuesOn(trip, '2026-12-30', DENVER)).toBe(true);
+  });
+
+  it('puts the item on each day it covers, with continuations among the all-day items', () => {
+    const breakfast = occ({ itemId: 'b', startAt: at('2026-12-29T15:00:00Z') }); // Dec 29 08:00
+    const days = groupByDay([breakfast, timed], DENVER);
+    expect([...days.keys()]).toEqual(['2026-12-28', '2026-12-29', '2026-12-30']);
+    expect(days.get('2026-12-29')!.map((o) => o.itemId)).toEqual(['timed', 'b']);
+    const clipped = groupByDay([trip], DENVER, { first: '2026-12-01', last: '2026-12-29' });
+    expect([...clipped.keys()]).toEqual(['2026-12-28', '2026-12-29']);
+  });
+
+  it('lists a trip under today when it started before the window', () => {
+    const now = at('2026-12-29T20:00:00Z');
+    const window = listWindow({ year: 2026, month: 12 }, DENVER, now);
+    expect(window).toEqual({ first: '2026-12-29', last: '2026-12-31' });
+    const sections = listSections({ occurrences: [trip], overdue: [] }, DENVER, now, window);
+    expect(sections.map((s) => [s.kind, s.date])).toEqual([['today', '2026-12-29'], ['tomorrow', '2026-12-30']]);
+  });
+
+  it('counts an ongoing trip as today and says so on the upcoming card', () => {
+    const now = at('2026-12-29T20:00:00Z');
+    expect(badgeCount({ occurrences: [timed], overdue: [] }, DENVER, now)).toBe(1);
+    expect(upcomingWhen(timed, DENVER, now, en)).toBe('Today All day');
+    expect(upcomingWhen(timed, DENVER, at('2026-12-27T20:00:00Z'), zh)).toBe('明天 09:00');
   });
 });

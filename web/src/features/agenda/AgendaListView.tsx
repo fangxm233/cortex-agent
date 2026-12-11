@@ -1,7 +1,7 @@
 import { EmptyState } from '@/design';
 import { useVocab } from '@/i18n';
 import type { AgendaOccurrenceInfo } from './agenda-types';
-import { occurrenceKey, sectionLabel, type ListSection } from './agenda-vm';
+import { continuesOn, occurrenceKey, sectionLabel, type ListSection } from './agenda-vm';
 import { AgendaRow } from './AgendaOccurrence';
 
 // The list view: overdue deadlines first, then one section per day.
@@ -36,7 +36,7 @@ export function AgendaListView({ sections, displayZone, now, selectedKey, projec
           <SectionHead section={section} />
           {section.rows.map((o) => (
             <AgendaRow key={occurrenceKey(o)} o={o} displayZone={displayZone} now={now} selected={selectedKey === occurrenceKey(o)}
-              withDate={section.kind === 'overdue'} projectLabel={projectLabel(o.projectId)} onOpen={onOpen} onToggleDone={onToggleDone} />
+              withDate={section.kind === 'overdue'} continued={!!section.date && continuesOn(o, section.date, displayZone)} projectLabel={projectLabel(o.projectId)} onOpen={onOpen} onToggleDone={onToggleDone} />
           ))}
         </section>
       ))}

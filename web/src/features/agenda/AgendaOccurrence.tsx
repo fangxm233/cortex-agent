@@ -23,8 +23,9 @@ export function KindMark({ o }: { o: AgendaOccurrenceInfo }): JSX.Element {
   return <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: 3, background: dot, flex: 'none', margin: '0 2px' }} />;
 }
 
-export function AgendaChip({ o, displayZone, onOpen }: {
-  o: AgendaOccurrenceInfo; displayZone: string; onOpen: (o: AgendaOccurrenceInfo) => void;
+/** `continued`: the chip sits on a later day of a multi-day item, so it shows no start time. */
+export function AgendaChip({ o, displayZone, continued = false, onOpen }: {
+  o: AgendaOccurrenceInfo; displayZone: string; continued?: boolean; onOpen: (o: AgendaOccurrenceInfo) => void;
 }): JSX.Element {
   const L = useVocab();
   return (
@@ -36,7 +37,7 @@ export function AgendaChip({ o, displayZone, onOpen }: {
         color: occurrenceColor(o), fontSize: 11.5, lineHeight: '19px', textAlign: 'left', cursor: 'pointer',
       }}>
       <KindMark o={o} />
-      {!o.allDay && <span style={{ flex: 'none', color: 'var(--proto-muted)', fontVariantNumeric: 'tabular-nums' }}>{startClock(o, displayZone, L)}</span>}
+      {!o.allDay && !continued && <span style={{ flex: 'none', color: 'var(--proto-muted)', fontVariantNumeric: 'tabular-nums' }}>{startClock(o, displayZone, L)}</span>}
       <span style={{ minWidth: 0, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', ...(o.status === 'done' ? DONE_TEXT : null) }}>{o.title}</span>
       {o.repeating && <span style={{ flex: 'none', color: 'var(--proto-faint)' }}><RepeatGlyph size={9} /></span>}
     </button>
@@ -83,22 +84,29 @@ export interface AgendaRowProps {
   touch?: boolean;
   /** Show the day with the clock: the row sits outside its day's group (overdue). */
   withDate?: boolean;
+  /** The row sits on a later day of a multi-day item: it reads all day, without a start time. */
+  continued?: boolean;
   onOpen: (o: AgendaOccurrenceInfo) => void;
   onToggleDone: (o: AgendaOccurrenceInfo) => void;
 }
 
-function RowClock({ o, displayZone, touch, withDate }: { o: AgendaOccurrenceInfo; displayZone: string; touch: boolean; withDate: boolean }) {
+function RowClock({ o, displayZone, touch, withDate, continued }: {
+  o: AgendaOccurrenceInfo; displayZone: string; touch: boolean; withDate: boolean; continued: boolean;
+}) {
   const L = useVocab();
-  const original = originalZoneLabel(o, displayZone, L);
+  const original = continued ? null : originalZoneLabel(o, displayZone, L);
+  const clock = continued ? L.agAllDay : withDate ? datedClock(o, displayZone, L) : clockSpan(o, displayZone, L);
   return (
     <span style={{ width: touch ? 84 : 92, flex: 'none', fontSize: 12, color: 'var(--proto-muted)', fontVariantNumeric: 'tabular-nums', lineHeight: 1.35 }}>
-      {withDate ? datedClock(o, displayZone, L) : clockSpan(o, displayZone, L)}
+      {clock}
       {original && <span data-agenda-original-tz style={{ display: 'block', fontSize: 10.5, color: 'var(--proto-faint)' }}>{original}</span>}
     </span>
   );
 }
 
-export function AgendaRow({ o, displayZone, now, selected, projectLabel, touch = false, withDate = false, onOpen, onToggleDone }: AgendaRowProps): JSX.Element {
+export function AgendaRow({
+  o, displayZone, now, selected, projectLabel, touch = false, withDate = false, continued = false, onOpen, onToggleDone,
+}: AgendaRowProps): JSX.Element {
   const L = useVocab();
   const lang = useLang();
   const countdown = deadlineCountdown(o, now, L, lang);
@@ -111,7 +119,7 @@ export function AgendaRow({ o, displayZone, now, selected, projectLabel, touch =
         borderRadius: touch ? 0 : 8, cursor: 'pointer',
         background: selected ? 'var(--proto-line-2)' : undefined,
       }}>
-      <RowClock o={o} displayZone={displayZone} touch={touch} withDate={withDate} />
+      <RowClock o={o} displayZone={displayZone} touch={touch} withDate={withDate} continued={continued} />
       <KindMark o={o} />
       <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
         <span style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0, fontSize: touch ? 14.5 : 13, color: occurrenceColor(o) === 'var(--proto-faint)' ? 'var(--proto-muted)' : 'var(--proto-ink)' }}>
