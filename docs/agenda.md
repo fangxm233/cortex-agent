@@ -116,8 +116,9 @@ The window opens on the current month. Its toolbar has the previous and next mon
   day. Deadlines carry a flag, which turns red when overdue; repeating items carry a repeat icon;
   done items are struck through. Clicking empty space in a day starts a new item on that date, and
   clicking an item opens it.
-- **List** starts with an **Overdue** section, then groups the month day by day: Today, Tomorrow,
-  then dates. A row shows the time, title, location and project. Deadlines carry a checkbox to mark
+- **List** starts with an **Overdue** section, whose rows also show their date, then groups the
+  month day by day: Today, Tomorrow, then dates. A row shows the time, title and location, and the
+  project while the filter shows all projects. Deadlines carry a checkbox to mark
   them done, which on a repeating deadline marks only that occurrence, and open ones show a
   countdown ("in 3h", "overdue 2d").
 
@@ -133,15 +134,21 @@ session, **Stop waking** turns that off. Deleting an item that does not repeat a
 for a repeating item, the scope question takes its place.
 
 The settings button opens the agenda settings: the default reminders for events and for deadlines,
-the default time zone agents use, **Also remind me on Feishu / Slack**, and **Export ICS**.
+the default time zone agents use, **Also remind me on Feishu / Slack**, **Import ICS** and
+**Export ICS**.
 
 ### Android
+
+The **Agenda** card in the project panel lists the next three open items across all projects,
+overdue deadlines first, each with its day and time, or how long it is overdue. Tapping the card
+opens the Agenda screen;
+tapping a row opens that item.
 
 The Agenda screen (`/m/agenda`) opens as a list grouped by day, with a **List** / **Month** switch.
 The month view marks each day with dots; tapping a day lists its items below. **+** starts a new
 item, on the selected day when one is picked. Items open in a bottom sheet with the same fields as on
-desktop. The **⋯** menu holds **Show done**, the agenda settings and **Export ICS**. Tapping a
-reminder notification opens this screen on the item.
+desktop. The **⋯** menu holds **Show done**, the agenda settings, **Import ICS** and **Export ICS**.
+Tapping a reminder notification opens this screen on the item.
 
 ## ICS import and export
 
@@ -165,8 +172,13 @@ an item wakes is not exported.
 
 ### Import
 
-An import reads a file or a URL fetched once (`http`, `https` or `webcal`, within 10 seconds), up to
-5 MB and 2,000 entries. Calendar events become events, and tasks (`VTODO`) become deadlines, done when
+**Import ICS** opens the import panel, beside the calendar on desktop and as a sheet on Android. Pick
+a **File** or paste a **Link**, set the options, and press **Preview**. **Import** becomes available
+once a preview shows something to create or update; changing the source or an option asks for a new
+preview, so what is imported is what was previewed.
+
+An import reads a file or a URL fetched once by the server (`http`, `https` or `webcal`, within 10
+seconds), up to 5 MB and 2,000 entries. Calendar events become events, and tasks (`VTODO`) become deadlines, done when
 the task is completed.
 
 - **Time zones**: IANA names, vendor-prefixed names such as `/mozilla.org/…/America/New_York`, and the
@@ -176,16 +188,20 @@ the task is completed.
   date or a count come through, along with removed and changed occurrences. For any other rule, such
   as "the second Tuesday of every month", only the first occurrence is imported, with a warning.
 - **Reminders**: alarms before the start become reminders. An entry without alarms gets the default
-  reminders for its kind, unless the import is told not to add any.
+  reminders for its kind, unless that option is off.
 
 An import has these options:
 
 | Option | Default | Effect |
 |---|---|---|
+| Project | As in the file | Files every imported item under one project, or under none. With **As in the file**, an item exported from Cortex keeps its project if that project exists |
+| Items imported before | Update | An entry whose calendar UID matches an item already in the agenda (from an earlier import or a Cortex export) updates that item; **Skip** leaves it alone |
 | Only future items | on | Skips items and series that have already ended |
-| Items imported before | update | An entry whose calendar UID matches an item already in the agenda (from an earlier import or a Cortex export) updates that item; **skip** leaves it alone |
-| Project | as in the file | Files every imported item under one project, or none. Otherwise an item exported from Cortex keeps its project if that project exists |
-| Preview | — | A dry run reports the counts, the first 20 items with what would happen to each, and the warnings, without importing |
+| Use default reminders when the file has none | on | Gives entries without alarms the default reminders for their kind |
+
+The preview is a dry run: it reports the counts of events, deadlines and repeating items, what would
+be created, updated and skipped, the first 20 items with what would happen to each, and the
+warnings, without importing anything.
 
 Agents import with `agenda_import`, which takes a file path on the server host or a URL, and previews
 with `dry_run`.
