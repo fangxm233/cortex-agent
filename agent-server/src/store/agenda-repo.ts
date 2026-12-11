@@ -29,9 +29,10 @@ function migrateSettings(raw: unknown, timeZone: string): AgendaSettings {
   };
 }
 
+/** A memo needs only an id; a timed item also its start and zone. */
 function isItem(value: unknown): value is AgendaItem {
-  return isRecord(value) && typeof value.id === 'string' && typeof value.start === 'string'
-    && typeof value.timezone === 'string';
+  if (!isRecord(value) || typeof value.id !== 'string') return false;
+  return value.kind === 'memo' || (typeof value.start === 'string' && typeof value.timezone === 'string');
 }
 
 /** Shape guard: fills defaults, drops malformed records. Idempotent. */

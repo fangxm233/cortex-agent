@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'vitest';
-import type { AgendaItem } from '../../../src/core/types/agenda.js';
+import type { AgendaTimedItem } from '../../../src/core/types/agenda.js';
 import { expand, isSeriesDate, seriesDates } from '../../../src/domain/agenda/recurrence.js';
 
 const DENVER = 'America/Denver';
 const iso = (ms: number) => new Date(ms).toISOString();
 
-function item(over: Partial<AgendaItem>): AgendaItem {
+function item(over: Partial<AgendaTimedItem>): AgendaTimedItem {
   return {
     id: 'ag_test0001', kind: 'event', title: 'Sync', allDay: false, start: '2026-12-14T10:00',
     timezone: DENVER, startAt: 0, reminders: [], status: 'open', createdBy: { type: 'user' },

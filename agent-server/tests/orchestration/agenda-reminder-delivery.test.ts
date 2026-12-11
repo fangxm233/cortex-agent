@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import type { AgendaItem, AgendaReminderFired, AgendaSettings } from '../../src/core/types/agenda.js';
+import type { AgendaReminderFired, AgendaSettings, AgendaTimedItem } from '../../src/core/types/agenda.js';
 import { setLocale } from '../../src/core/i18n.js';
 import { createAgendaReminderDelivery, type AgendaDeliveryDeps } from '../../src/orchestration/agenda-reminder-delivery.js';
 import { buildDeliveryMessage } from '../../src/orchestration/session-gateway.js';
@@ -16,7 +16,7 @@ const settings = (imReminders: boolean): AgendaSettings => ({
   defaultTimezone: 'UTC', defaultReminders: { event: [15], deadline: [1440], milestone: [0] }, imReminders,
 });
 
-const item = (over: Partial<AgendaItem> = {}) => ({ id: 'ag_abc12345', wake: { sessionId: 's-1' }, ...over }) as AgendaItem;
+const item = (over: Partial<AgendaTimedItem> = {}) => ({ id: 'ag_abc12345', wake: { sessionId: 's-1' }, ...over }) as AgendaTimedItem;
 
 function harness(channels: Record<string, string>) {
   const posts: string[] = [];

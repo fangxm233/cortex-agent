@@ -1,8 +1,9 @@
 // Field checks shared by add and update. Every write goes through `normalizeFields`, so a stored
-// item always has a valid zone, matching start/end forms and a sane repeat rule.
+// item always has a valid zone, matching start/end forms and a sane repeat rule, and a memo none of
+// those at all.
 
 import { t } from '@core/i18n.js';
-import type { AgendaItem, AgendaKind, AgendaRepeat, AgendaTimedKind } from '@core/types/agenda.js';
+import type { AgendaItem, AgendaKind, AgendaMemo, AgendaRepeat, AgendaTimedItem, AgendaTimedKind } from '@core/types/agenda.js';
 import { datePart, isValidTimeZone, parseWall } from './zoned-time.js';
 
 export type AgendaErrorCode = 'invalid-args' | 'not-found';
@@ -26,19 +27,29 @@ export const MAX_REMINDER_MINUTES = 86_400;
 const MAX_INTERVAL = 999;
 const MAX_COUNT = 5000;
 
-/** The user-editable fields of an item. */
-export type AgendaFields = Pick<AgendaItem,
+/** The user-editable fields of a timed item. */
+export type AgendaTimedFields = Pick<AgendaTimedItem,
   'kind' | 'title' | 'allDay' | 'start' | 'end' | 'timezone' | 'location' | 'projectId' | 'notes' | 'reminders' | 'repeat'>;
+/** The user-editable fields of a memo. */
+export type AgendaMemoFields = Pick<AgendaMemo, 'kind' | 'title' | 'projectId' | 'notes'>;
+export type AgendaFields = AgendaTimedFields | AgendaMemoFields;
 
 /** A candidate before checks: anything may be missing or loosely typed. */
-export type FieldCandidate = { [K in keyof AgendaFields]?: unknown };
+export type FieldCandidate = { [K in keyof AgendaTimedFields]?: unknown };
+
+/** The fields only a timed item has; a memo rejects them, and turning into one drops them. */
+export const TIMED_ONLY_FIELDS = ['allDay', 'start', 'end', 'timezone', 'location', 'reminders', 'repeat'] as const;
+
+export function isTimed(item: AgendaItem): item is AgendaTimedItem {
+  return item.kind !== 'memo';
+}
 
 export interface ValidateContext {
   projectExists: (id: string) => boolean;
 }
 
 function checkKind(kind: unknown): AgendaKind {
-  if (kind !== 'event' && kind !== 'deadline' && kind !== 'milestone') throw invalid('agenda.err.kind');
+  if (kind !== 'event' && kind !== 'deadline' && kind !== 'milestone' && kind !== 'memo') throw invalid('agenda.err.kind');
   return kind;
 }
 
@@ -126,7 +137,7 @@ export const END_ERRORS: Record<Exclude<AgendaTimedKind, 'event'>, string> = {
   milestone: 'agenda.err.milestoneEnd',
 };
 
-function checkTimes(c: FieldCandidate, kind: AgendaKind): Pick<AgendaFields, 'allDay' | 'start' | 'end'> {
+function checkTimes(c: FieldCandidate, kind: AgendaTimedKind): Pick<AgendaTimedFields, 'allDay' | 'start' | 'end'> {
   const allDay = typeof c.allDay === 'boolean' ? c.allDay : (typeof c.start === 'string' && c.start.length === 10);
   const start = checkWall(c.start, allDay, 'agenda.err.start');
   if (c.end === undefined || c.end === null || c.end === '') return { allDay, start };
@@ -139,9 +150,26 @@ function checkTimes(c: FieldCandidate, kind: AgendaKind): Pick<AgendaFields, 'al
 const fitsLocation = (s: string) => s.length <= MAX_LOCATION;
 const fitsNotes = (s: string) => Buffer.byteLength(s, 'utf8') <= MAX_NOTES_BYTES;
 
+/** An empty value stands for "not set": a form may send `allDay: false` or `reminders: []` for a memo. */
+function isSet(value: unknown): boolean {
+  if (value === undefined || value === null || value === '' || value === false) return false;
+  return !(Array.isArray(value) && value.length === 0);
+}
+
+function normalizeMemo(c: FieldCandidate, ctx: ValidateContext): AgendaMemoFields {
+  if (TIMED_ONLY_FIELDS.some((key) => isSet(c[key]))) throw invalid('agenda.err.memoTime');
+  const notes = checkOptionalText(c.notes, fitsNotes, 'agenda.err.notes');
+  const projectId = checkProject(c.projectId, ctx);
+  return { kind: 'memo', title: checkTitle(c.title), ...(notes ? { notes } : {}), ...(projectId ? { projectId } : {}) };
+}
+
 /** Check and normalize a full set of fields; throws an `AgendaError` naming the first problem. */
 export function normalizeFields(c: FieldCandidate, ctx: ValidateContext): AgendaFields {
   const kind = checkKind(c.kind);
+  return kind === 'memo' ? normalizeMemo(c, ctx) : normalizeTimed(c, kind, ctx);
+}
+
+function normalizeTimed(c: FieldCandidate, kind: AgendaTimedKind, ctx: ValidateContext): AgendaTimedFields {
   const times = checkTimes(c, kind);
   const location = checkOptionalText(c.location, fitsLocation, 'agenda.err.location');
   const notes = checkOptionalText(c.notes, fitsNotes, 'agenda.err.notes');

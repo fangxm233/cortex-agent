@@ -1,7 +1,8 @@
 // Agenda items → one VCALENDAR. Zones are named by IANA TZID without VTIMEZONE blocks (Google,
 // Apple and Thunderbird resolve them); fixed-offset zones on single items go out as UTC instants.
+// Timed items are VEVENTs; a memo is a VTODO with no DTSTART or DUE.
 
-import type { AgendaItem } from '@core/types/agenda.js';
+import type { AgendaItem, AgendaMemo, AgendaTimedItem } from '@core/types/agenda.js';
 import { escapeText, propLine } from './ics-text.js';
 import { isFixedOffsetZone } from './ics-zones.js';
 import { baseWalls, occurrenceOn } from './recurrence.js';
@@ -23,18 +24,18 @@ const compactDate = (date: string) => date.replace(/-/g, '');
 const compactLocal = (wall: string) => `${compactDate(datePart(wall))}T${wall.slice(11, 13)}${wall.slice(14, 16)}00`;
 
 /** One DTSTART/DTEND-style property for a wall time of `item`. */
-function timeProp(name: string, item: AgendaItem, wall: string): string {
+function timeProp(name: string, item: AgendaTimedItem, wall: string): string {
   if (item.allDay) return propLine(name, compactDate(datePart(wall)), { VALUE: 'DATE' });
   if (useUtc(item)) return propLine(name, utcStamp(wallToEpoch(wall, item.timezone)));
   return propLine(name, compactLocal(wall), { TZID: item.timezone });
 }
 
-function useUtc(item: AgendaItem): boolean {
+function useUtc(item: AgendaTimedItem): boolean {
   return item.timezone === 'UTC' || item.timezone === 'Etc/UTC' || (!item.repeat && isFixedOffsetZone(item.timezone));
 }
 
 /** DTSTART/DTEND lines: all-day DTEND is the exclusive next day; a deadline or milestone ends where it starts. */
-function timeLines(item: AgendaItem, start: string, end: string | undefined): string[] {
+function timeLines(item: AgendaTimedItem, start: string, end: string | undefined): string[] {
   const lines = [timeProp('DTSTART', item, start)];
   if (item.allDay) lines.push(timeProp('DTEND', item, addDays(datePart(end ?? start), 1)));
   else if (item.kind !== 'event') lines.push(timeProp('DTEND', item, start));
@@ -42,12 +43,12 @@ function timeLines(item: AgendaItem, start: string, end: string | undefined): st
   return lines;
 }
 
-function untilValue(item: AgendaItem, until: string): string {
+function untilValue(item: AgendaTimedItem, until: string): string {
   if (item.allDay) return compactDate(until);
   return utcStamp(wallToEpoch(`${until}T23:59`, item.timezone) + 59_000);
 }
 
-function rruleLine(item: AgendaItem): string | null {
+function rruleLine(item: AgendaTimedItem): string | null {
   const r = item.repeat;
   if (!r) return null;
   const parts = [`FREQ=${r.freq.toUpperCase()}`];
@@ -69,7 +70,7 @@ export function durationValue(minutes: number): string {
   return `${sign}P${days ? `${days}D` : ''}${time ? `T${time}` : ''}`;
 }
 
-function alarmLines(item: AgendaItem): string[] {
+function alarmLines(item: AgendaTimedItem): string[] {
   return item.reminders.flatMap((minutes) => [
     'BEGIN:VALARM', 'ACTION:DISPLAY', propLine('DESCRIPTION', escapeText(item.title)),
     propLine('TRIGGER', durationValue(item.allDay ? ALL_DAY_ANCHOR_MIN - minutes : -minutes)),
@@ -85,17 +86,31 @@ function textLines(fields: { title: string; location?: string; notes?: string })
   ];
 }
 
-function cortexLines(item: AgendaItem, done: boolean): string[] {
+function projectLines(item: AgendaItem): string[] {
+  return item.projectId ? [propLine('CATEGORIES', escapeText(item.projectId)), propLine('X-CORTEX-PROJECT', escapeText(item.projectId))] : [];
+}
+
+function cortexLines(item: AgendaTimedItem, done: boolean): string[] {
   return [
     // A zone written as UTC instants comes back as itself on a Cortex re-import.
     ...(useUtc(item) && !item.allDay && item.timezone !== 'UTC' ? [`X-CORTEX-TZID:${item.timezone}`] : []),
-    ...(item.projectId ? [propLine('CATEGORIES', escapeText(item.projectId)), propLine('X-CORTEX-PROJECT', escapeText(item.projectId))] : []),
+    ...projectLines(item),
     `X-CORTEX-KIND:${item.kind}`,
     ...(done ? ['X-CORTEX-STATUS:done'] : []),
   ];
 }
 
-function masterEvent(item: AgendaItem, stamp: string): string[] {
+function memoTodo(item: AgendaMemo, stamp: string): string[] {
+  const done = item.status === 'done';
+  return [
+    'BEGIN:VTODO', propLine('UID', exportUid(item)), `DTSTAMP:${stamp}`,
+    ...textLines(item), ...projectLines(item), 'X-CORTEX-KIND:memo',
+    ...(done ? ['STATUS:COMPLETED', `COMPLETED:${utcStamp(item.completedAt ?? item.updatedAt)}`] : []),
+    'END:VTODO',
+  ];
+}
+
+function masterEvent(item: AgendaTimedItem, stamp: string): string[] {
   const exdates = (item.exdates ?? []).map((date) => timeProp('EXDATE', item, baseWalls(item, date).start));
   const rrule = rruleLine(item);
   return [
@@ -107,7 +122,7 @@ function masterEvent(item: AgendaItem, stamp: string): string[] {
   ];
 }
 
-function overrideEvent(item: AgendaItem, date: string, stamp: string): string[] {
+function overrideEvent(item: AgendaTimedItem, date: string, stamp: string): string[] {
   const occ = occurrenceOn(item, date);
   return [
     'BEGIN:VEVENT', propLine('UID', exportUid(item)), `DTSTAMP:${stamp}`,
@@ -124,6 +139,10 @@ export function serializeIcs(items: AgendaItem[], now: number): string {
     'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Cortex//Agenda//EN', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Cortex Agenda',
   ];
   for (const item of items) {
+    if (item.kind === 'memo') {
+      lines.push(...memoTodo(item, stamp));
+      continue;
+    }
     lines.push(...masterEvent(item, stamp));
     if (!item.repeat) continue;
     for (const date of Object.keys(item.overrides ?? {})) lines.push(...overrideEvent(item, date, stamp));

@@ -6,14 +6,14 @@ import { randomBytes } from 'node:crypto';
 import { t } from '@core/i18n.js';
 import type {
   AgendaCreatedBy, AgendaFile, AgendaItem, AgendaItemInfo, AgendaItemInput, AgendaListQuery, AgendaListResult, AgendaMemosQuery, AgendaPatch,
-  AgendaReminderFired, AgendaScope, AgendaSettings, AgendaSettingsPatch,
+  AgendaReminderFired, AgendaScope, AgendaSettings, AgendaSettingsPatch, AgendaTimedItem,
 } from '@core/types/agenda.js';
 import type { CortexEventInput } from '@events/index.js';
 import { projectStore } from '@domain/projects/project-store.js';
 import { ctx as jobCtx } from '@domain/scheduling/job-registry.js';
 import { AgendaRepo } from '@store/agenda-repo.js';
 import { applyAll, applyThis, effectiveScope, removeScoped, splitFollowing, withFields, type ScopeContext } from './agenda-scope.js';
-import { AgendaError, checkReminders, invalid, normalizeFields } from './agenda-validate.js';
+import { AgendaError, checkReminders, invalid, isTimed, normalizeFields } from './agenda-validate.js';
 import { listAgenda, listMemos } from './agenda-view.js';
 import { isValidTimeZone, systemTimeZone } from './zoned-time.js';
 
@@ -76,23 +76,27 @@ function checkSettings(patch: AgendaSettingsPatch, cur: AgendaSettings): AgendaS
 }
 
 export function createAgendaService(deps: AgendaServiceDeps) {
-  const scopeContext = (): ScopeContext => ({ now: deps.now(), newId: deps.newId, projectExists: deps.projectExists });
+  const scopeContext = (settings: AgendaSettings): ScopeContext => ({
+    now: deps.now(), newId: deps.newId, projectExists: deps.projectExists, settings,
+  });
   const changed = (projectId?: string) => deps.publish({ type: 'agenda.changed', ...(projectId ? { projectId } : {}) });
 
-  /** Build a new item from input, filling the zone and reminders from settings. */
+  /** Build a new item from input; a timed one takes its zone and reminders from settings when absent. */
   function build(input: AgendaItemInput, settings: AgendaSettings, opts: AddOptions): AgendaItem {
     const now = deps.now();
-    const fields = normalizeFields({
+    const fields = normalizeFields(input.kind === 'memo' ? input : {
       ...input,
       timezone: input.timezone ?? settings.defaultTimezone,
       reminders: input.reminders ?? settings.defaultReminders[input.kind] ?? [],
     }, deps);
+    if (fields.kind === 'memo' && opts.wake) throw invalid('agenda.err.memoTime');
     const shell: AgendaItem = {
-      id: deps.newId(), ...fields, startAt: 0, status: 'open', createdBy: opts.createdBy,
-      ...(opts.wake ? { wake: opts.wake } : {}), ...(opts.icsUid ? { icsUid: opts.icsUid } : {}),
-      reminderState: {}, createdAt: now, updatedAt: now,
+      id: deps.newId(), kind: 'memo', title: fields.title, status: 'open', createdBy: opts.createdBy,
+      ...(opts.icsUid ? { icsUid: opts.icsUid } : {}), reminderState: {}, createdAt: now, updatedAt: now,
     };
-    return withFields(shell, fields, now);
+    const item = withFields(shell, fields, now);
+    if (isTimed(item) && opts.wake) item.wake = opts.wake;
+    return item;
   }
 
   async function add(input: AgendaItemInput, opts: AddOptions): Promise<AgendaItem> {
@@ -109,13 +113,14 @@ export function createAgendaService(deps: AgendaServiceDeps) {
   function updateIn(data: AgendaFile, id: string, req: UpdateRequest): { before: AgendaItem; after: AgendaItem } {
     const index = indexOf(data, id);
     const item = data.items[index];
-    const ctx = scopeContext();
+    const ctx = scopeContext(data.settings);
     const scope = effectiveScope(item, req.occurrence, req.scope);
-    if (scope === 'this') {
-      data.items[index] = applyThis(item, req.occurrence!, req.patch, ctx);
-      return { before: item, after: data.items[index] };
+    const part = isTimed(item) && scope !== 'all' ? partOfSeries(item, req, scope, ctx) : null;
+    if (part?.occurrence) {
+      data.items[index] = part.occurrence;
+      return { before: item, after: part.occurrence };
     }
-    const split = scope === 'following' ? splitFollowing(item, req.occurrence!, ctx) : null;
+    const split = part?.following;
     if (!split) {
       data.items[index] = applyAll(item, req.patch, ctx);
       return { before: item, after: data.items[index] };
@@ -124,6 +129,13 @@ export function createAgendaService(deps: AgendaServiceDeps) {
     data.items[index] = split.old;
     data.items.push(next);
     return { before: item, after: next };
+  }
+
+  /** Scope `this` or `following` on a series; a series turns into a memo only as a whole. */
+  function partOfSeries(item: AgendaTimedItem, req: UpdateRequest, scope: AgendaScope, ctx: ScopeContext) {
+    if (req.patch.kind === 'memo') throw invalid('agenda.err.memoScope');
+    if (scope === 'this') return { occurrence: applyThis(item, req.occurrence!, req.patch, ctx) };
+    return { following: splitFollowing(item, req.occurrence!, ctx) };
   }
 
   async function update(id: string, req: UpdateRequest): Promise<AgendaItem> {
