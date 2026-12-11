@@ -83,6 +83,15 @@ import type { ExecutionRecord } from '@store/execution-repo.js';
 import type { PendingInjectionRecord } from '@store/pending-injection-repo.js';
 import type { Waitpoint } from '@store/waitpoint-repo.js';
 import type { MonitorRecord } from '@store/monitor-repo.js';
+import type { AgendaService } from '@domain/agenda/agenda-service.js';
+export type {
+  AgendaKind, AgendaStatus, AgendaFreq, AgendaScope, AgendaRepeat, AgendaOverride, AgendaCreatedBy,
+  AgendaSettings, AgendaSettingsPatch, AgendaReminderFired, AgendaItemInput, AgendaPatch, AgendaItemInfo,
+  AgendaOccurrenceInfo, AgendaListResult, AgendaUpdateInput,
+} from '@core/types/agenda.js';
+import type {
+  AgendaItemInfo, AgendaListResult, AgendaReminderFired, AgendaSettings,
+} from '@core/types/agenda.js';
 import type { SessionTotals } from '@store/session-totals.js';
 export type { SessionTotals } from '@store/session-totals.js';
 import type { ScheduleTask } from '@store/schedule-repo.js';
@@ -1888,6 +1897,10 @@ export interface QueryReturnMap {
   'executions.list': ExecutionInfo[];
   'waitpoints.list': WaitpointInfo[];
   'monitors.list': MonitorInfo[];
+  'agenda.list': AgendaListResult;
+  'agenda.get': AgendaItemInfo;
+  'agenda.settings': AgendaSettings;
+  'agenda.recentReminders': AgendaReminderFired[];
   'executions.get': ExecutionDetailInfo;
   'memory.tree': MemoryTree;
   'memory.file': MemoryFile;
@@ -1959,6 +1972,10 @@ export interface MutateReturnMap {
   'executions.cancel': ExecutionsCancelReturn;
   'waitpoints.cancel': WaitpointsCancelReturn;
   'monitors.stop': MonitorsStopReturn;
+  'agenda.add': AgendaItemInfo;
+  'agenda.update': AgendaItemInfo;
+  'agenda.remove': { removed: true };
+  'agenda.updateSettings': AgendaSettings;
   'schedules.pause': void;
   'schedules.resume': void;
   'schedules.remove': void;
@@ -2244,6 +2261,8 @@ export interface UiServiceDeps {
     list(): Promise<MonitorRecord[]>;
     stop(id: string): Promise<boolean>;
   };
+  /** Agenda seam (`agenda.*` ops). Optional: handlers fall back to the agenda singleton. */
+  agenda?: AgendaService;
   /** Board registry seam (boards.* ops). Optional — handlers fall back to the boardRepo
    *  singleton when absent; tests inject it for determinism. */
   boardStore?: {

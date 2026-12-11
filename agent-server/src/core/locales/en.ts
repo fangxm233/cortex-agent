@@ -10,6 +10,7 @@ import { noticesEn } from './slices/notices.js';
 import { uimsgEn } from './slices/uimsg.js';
 import { tuiEn } from './slices/tui.js';
 import { uiextraEn } from './slices/uiextra.js';
+import { agendaEn } from './slices/agenda.js';
 
 /** Canonical English message table, aggregated from per-cluster slices. Keys are dot-namespaced
  *  by area (lang/cmd/status/...). Values may contain ${param} placeholders resolved by i18n.t().
@@ -30,6 +31,7 @@ export const en = {
   ...uimsgEn,
   ...tuiEn,
   ...uiextraEn,
+  ...agendaEn,
 };
 
 /** The exact keyset every locale must provide. zh.ts is typed against this. */
