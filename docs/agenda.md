@@ -11,13 +11,15 @@ through the server, so all of them see the same items.
 
 ## Items
 
-An item is an **event**, a **deadline** or a **milestone**:
+An item is an **event**, a **deadline**, a **milestone** or a **memo**:
 
 - An **event** has a start and, optionally, an end: a meeting, a talk, a flight.
 - A **deadline** has a due time and can be checked off. A deadline that is still open after its due
   time is **overdue**. An all-day deadline becomes overdue only once its day has ended.
 - A **milestone** is a single point in time, such as the day results come out: it has no end and
   nothing to check off, so it is never overdue. The agenda marks it with a green ◆ and counts down to it.
+- A **memo** is an undated note or to-do: a title, a project and notes, with no time, reminders or
+  repeat. It can be checked off, and it lives in the **Memos** tab rather than in the calendar.
 
 Each item's time is a wall-clock time together with an IANA time zone, for example 14:00 in
 `America/Denver`. The item keeps that clock time in its own zone, so a deadline set to 23:59 AoE
@@ -113,7 +115,7 @@ The calendar button at the top right, next to Usage and Settings, opens the **Ag
 does **View → Agenda**. The button's badge counts today's open items plus overdue deadlines.
 
 The window opens on the current month. Its toolbar has the previous and next month, **Today**, a
-**Month** / **List** switch, a project filter, **Show done**, the settings button and **New**.
+**Month** / **List** / **Memos** switch, a project filter, **Show done**, the settings button and **New**.
 
 - **Month** shows up to three items per day; a busier day shows two and a "+N" that opens the whole
   day. Deadlines carry a flag, which turns red when overdue and becomes a checkbox under the pointer
@@ -129,6 +131,10 @@ The window opens on the current month. Its toolbar has the previous and next mon
   and location, and the project while the filter shows all projects. Deadlines carry a checkbox to
   mark them done, which on a repeating deadline marks only that occurrence, and open ones show a
   countdown ("in 3h", "overdue 2d").
+- **Memos** lists the memos by project (those without one first), newest on top, under a line where
+  typing a title and pressing Enter adds a memo to the filtered project. Done memos collect in a
+  collapsed **Done (N)** group that **Show done** opens. The month arrows and **Today** are hidden
+  there, and **New** starts a memo.
 
 An item that spans several days appears on every day it covers in both views; after its first day it
 reads as all day, without a start time.
@@ -136,13 +142,16 @@ reads as all day, without a start time.
 Times are shown in the device's time zone. When an item's own zone differs, a list row adds its
 original time underneath, for example `12-04 23:59 AoE`.
 
-Opening an item docks the editor on the right side of the window. It holds the type (event or
-deadline), **All day**, the title, the start (**Due** for a deadline) and an optional end, the time
+Opening an item docks the editor on the right side of the window. It holds the type (event,
+deadline, milestone or memo), **All day**, the title, the start (**Due** for a deadline) and an optional end, the time
 zone, the repeat rule, the reminders (presets from **At time** to **1w before**, or a custom lead
 time), the location, the project and the notes. A new item takes the project you are working in.
 For an item an agent created, the editor links to that agent's session, and when the item wakes a
 session, **Stop waking** turns that off. Deleting an item that does not repeat asks for confirmation;
-for a repeating item, the scope question takes its place. A deadline's editor also has **Mark done**
+for a repeating item, the scope question takes its place. A memo shows only the title, project and
+notes; switching it to a timed type fills in a time: a deadline due tonight at 23:59 (tomorrow once
+that has passed), an event at the next full hour for an hour, or a milestone today, all day. A
+deadline's or memo's editor also has **Mark done**
 (or **Mark not done**) next to **Delete**; it applies at once and, on a repeating deadline, only to
 the opened occurrence.
 
@@ -158,7 +167,7 @@ opens the Agenda screen;
 tapping a row opens that item.
 
 The Agenda screen (`/m/agenda`) opens on the same continuous list as the desktop, at today, with a
-**List** / **Month** switch.
+**List** / **Month** / **Memos** switch; the Memos tab has the same quick-add line.
 The month view marks each day with dots; tapping a day lists its items below. **+** starts a new
 item, on the selected day when one is picked. Items open in a bottom sheet with the same fields as on
 desktop. The **⋯** menu holds **Show done**, the agenda settings, **Import ICS** and **Export ICS**.
@@ -227,8 +236,8 @@ Agents use six tools in the `cortex-ext` bundle; their parameters are listed in
 
 | Tool | Purpose |
 |---|---|
-| `agenda_list` | Occurrences in a range (the next 14 days by default) plus open overdue deadlines, each with its time in the item's zone, in UTC, and how far from now |
-| `agenda_add` | Add an event, deadline or milestone |
+| `agenda_list` | Occurrences in a range (the next 14 days by default) plus open overdue deadlines and open memos, each dated entry with its time in the item's zone, in UTC, and how far from now |
+| `agenda_add` | Add an event, deadline, milestone or memo |
 | `agenda_update` | Change an item, one occurrence, or this and the following occurrences |
 | `agenda_delete` | Delete an item, one occurrence, or this and the following occurrences |
 | `agenda_import` | Import an `.ics` file or URL |
