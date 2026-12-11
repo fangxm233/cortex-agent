@@ -13,6 +13,8 @@ vi.mock('@/i18n', async () => {
 vi.mock('@/design/Toast', () => ({ useToastOptional: () => null }));
 vi.mock('@/features/settings/useSettings', () => ({ useSettings: () => ({ open: vi.fn() }) }));
 vi.mock('@/features/schedule/useScheduleModal', () => ({ useScheduleModal: () => ({ open: vi.fn() }) }));
+const agenda = vi.hoisted(() => ({ open: vi.fn() }));
+vi.mock('@/features/agenda/useAgendaModal', () => ({ useAgendaModal: () => agenda }));
 vi.mock('@/features/projects/CurrentProjectProvider', () => ({ useCurrentProject: () => ({ currentProjectId: null }) }));
 vi.mock('@/features/session/state/SelectedSessionProvider', () => ({
   useSelectedSession: () => ({ selectedSessionId: null, setSelectedSession: vi.fn() }),
@@ -43,7 +45,7 @@ beforeEach(() => {
 afterEach(() => { act(() => renderer.unmount()); vi.unstubAllGlobals(); });
 
 describe('useAppMenus', () => {
-  it('offers notes and machines in the View menu', () => {
+  it('offers notes, machines and the agenda in the View menu', () => {
     const view = menu.menus.find((group) => group.id === 'view')!;
     const ids = view.items.flatMap((node) => (node.kind === 'item' ? [node.id] : []));
     expect(ids).toEqual(expect.arrayContaining(['view.notes', 'view.machines']));
@@ -57,6 +59,8 @@ describe('useAppMenus', () => {
     expect(dispatchEvent.mock.calls[0][0]).toMatchObject({ type: 'keydown', key: 'N', shiftKey: true });
     (view.items.find((node) => node.kind === 'item' && node.id === 'view.machines') as Extract<MenuNode, { kind: 'item' }>).run();
     expect(machines.open).toHaveBeenCalledOnce();
+    (view.items.find((node) => node.kind === 'item' && node.id === 'view.agenda') as Extract<MenuNode, { kind: 'item' }>).run();
+    expect(agenda.open).toHaveBeenCalledOnce();
   });
 
   it('disables and relabels updates during the real command, including stale repeated actions', async () => {

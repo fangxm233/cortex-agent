@@ -5,6 +5,7 @@ import { captionInsetLeft, titleBarMode, usesCommandKey } from '@/lib/desktop-pl
 import { useSettings } from '@/features/settings/useSettings';
 import { getSettingsNavIcon } from '@/features/settings/settings-nav';
 import { MachinesMenu } from '@/features/machines/MachinesMenu';
+import { AgendaKey } from '@/features/agenda/AgendaKey';
 import { useConnectionStatus } from '@/features/connection/ConnectionStatusProvider';
 import { connectionDot, connectionLabelKey } from '@/features/connection/connection-status';
 import { BrandBadge } from '@/features/workbench/rail/LeftRail';
@@ -227,6 +228,7 @@ export function TopBar(): JSX.Element {
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 2, flex: 'none', paddingRight: 'var(--app-gutter)' }}>
         <MachinesMenu onManage={() => openSettingsSection('machines')} />
+        <AgendaKey />
         {/* Usage is checked far more often than anything else in Settings, so it gets its own key
             that opens the sheet already on that page. */}
         <IconButton size={32} label={L.stNavUsage} onClick={() => openSettingsSection('usage')}>

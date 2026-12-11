@@ -4,6 +4,7 @@ import { useVocab } from '@/i18n';
 import { useToastOptional } from '@/design/Toast';
 import { useSettings } from '@/features/settings/useSettings';
 import { useScheduleModal } from '@/features/schedule/useScheduleModal';
+import { useAgendaModal } from '@/features/agenda/useAgendaModal';
 import { useCurrentProject } from '@/features/projects/CurrentProjectProvider';
 import { useSelectedSession } from '@/features/session/state/SelectedSessionProvider';
 import { DRAFT_SENTINEL } from '@/features/session/state/selected-session';
@@ -55,6 +56,7 @@ export function useAppMenus(): { menus: MenuDef[]; windowActions: WindowActions 
   const toast = useToastOptional();
   const settings = useSettings();
   const scheduleModal = useScheduleModal();
+  const agendaModal = useAgendaModal();
   const newProject = useNewProjectModal();
   const daemonStatus = useDaemonStatusModal();
   const about = useAboutModal();
@@ -148,6 +150,7 @@ export function useAppMenus(): { menus: MenuDef[]; windowActions: WindowActions 
           run: () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'N', metaKey: true, ctrlKey: true, shiftKey: true, bubbles: true })),
         },
         { kind: 'item', id: 'view.machines', label: L.mViewMachines, run: machinesMenu.open },
+        { kind: 'item', id: 'view.agenda', label: L.agOpen, run: () => agendaModal.open() },
         separator,
         { kind: 'item', id: 'view.workbench', label: L.mViewWorkbench, run: () => navigate('/workbench') },
         { kind: 'item', id: 'view.overview', label: L.mViewOverview, run: () => navigate('/overview') },
@@ -190,7 +193,7 @@ export function useAppMenus(): { menus: MenuDef[]; windowActions: WindowActions 
     };
 
     return [file, edit, view, help];
-  }, [L, navigate, toast, settings, scheduleModal, newProject, daemonStatus, about, railCollapsed, dock, machinesMenu, theme,
+  }, [L, navigate, toast, settings, scheduleModal, agendaModal, newProject, daemonStatus, about, railCollapsed, dock, machinesMenu, theme,
     setTheme, currentProjectId, selectedSessionId, setSelectedSession, windowActions, native, checkingUpdates, checkUpdates]);
 
   return { menus, windowActions };

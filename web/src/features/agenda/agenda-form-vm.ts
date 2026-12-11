@@ -2,8 +2,8 @@ import { fmt } from '@/i18n/fmt';
 import type { Vocab } from '@/i18n';
 import { addDays, isTimeZone, parseClock, parseDateKey, weekdayOf, zonedParts } from '@/lib/zoned-time';
 import type {
-  AgendaFreq, AgendaItemInfo, AgendaItemInput, AgendaKind, AgendaOccurrenceInfo, AgendaPatch, AgendaRepeat,
-  AgendaScope, AgendaSettings,
+  AgendaFreq, AgendaItemInfo, AgendaItemInput, AgendaKind, AgendaOccurrenceInfo, AgendaRepeat,
+  AgendaScope, AgendaSettings, AgendaUpdateInput,
 } from './agenda-types';
 
 // The editor's form model: what the panel edits, how it validates, and how it becomes an
@@ -258,6 +258,8 @@ export function addInput(form: AgendaForm): AgendaItemInput {
 }
 
 type PatchField = keyof AgendaItemInput;
+/** The patch the UI sends: it can clear a wake but never set one. */
+export type EditorPatch = AgendaUpdateInput['patch'];
 
 function fieldValues(form: AgendaForm): Record<PatchField, unknown> {
   return {
@@ -278,11 +280,11 @@ export function changedFields(initial: AgendaForm, form: AgendaForm): PatchField
  * The `agenda.update` patch: changed fields only. An emptied text field is sent as '' (which
  * clears it), and a removed repeat rule as null.
  */
-export function buildPatch(initial: AgendaForm, form: AgendaForm): AgendaPatch {
+export function buildPatch(initial: AgendaForm, form: AgendaForm): EditorPatch {
   const values = fieldValues(form);
   const patch: Record<string, unknown> = {};
   for (const key of changedFields(initial, form)) patch[key] = values[key];
-  return patch as AgendaPatch;
+  return patch as EditorPatch;
 }
 
 /** Fields a single occurrence can carry on its own (the server's override shape). */
@@ -304,12 +306,12 @@ function shiftWall(wall: string, dayDelta: number, time: string | undefined): st
  * A patch made on one occurrence, applied to the whole series: a moved start moves the series'
  * own start by the same number of days (to the new clock), so the rule keeps its first date.
  */
-export function seriesPatch(patch: AgendaPatch, item: Pick<AgendaItemInfo, 'start' | 'end'>, occ: Pick<AgendaOccurrenceInfo, 'start'>): AgendaPatch {
+export function seriesPatch(patch: EditorPatch, item: Pick<AgendaItemInfo, 'start' | 'end'>, occ: Pick<AgendaOccurrenceInfo, 'start'>): EditorPatch {
   if (!patch.start) return patch;
   const [occDate] = occ.start.split('T');
   const [newDate, newTime] = patch.start.split('T');
   const delta = Math.round((wallMinutes(newDate, '00:00') - wallMinutes(occDate, '00:00')) / 1440);
-  const next: AgendaPatch = { ...patch, start: shiftWall(item.start, delta, newTime) };
+  const next: EditorPatch = { ...patch, start: shiftWall(item.start, delta, newTime) };
   if (patch.end) {
     const [endDate, endTime] = patch.end.split('T');
     const endDelta = Math.round((wallMinutes(endDate, '00:00') - wallMinutes(occDate, '00:00')) / 1440);

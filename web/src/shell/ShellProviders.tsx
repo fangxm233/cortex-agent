@@ -7,6 +7,7 @@ import { ConnectionStatusProvider } from '@/features/connection/ConnectionStatus
 import { LiveEventsProvider } from '@/features/live/LiveEventsProvider';
 import { BoardLiveSync } from '@/features/board/useBoardLiveSync';
 import { SessionsLiveSync } from '@/features/session/live/useSessionsLiveSync';
+import { AgendaLiveSync } from '@/features/agenda/useAgendaLiveSync';
 
 // The providers BOTH chromes mount — one definition, and still one mount per chrome rather than a
 // lift into the root `providers.tsx`. ConnectionStatusProvider's header records that per-shell
@@ -18,6 +19,7 @@ import { SessionsLiveSync } from '@/features/session/live/useSessionsLiveSync';
 //   BoardLiveSync     keeps board queries and bindings current, so a chat's board bar appears the
 //                     moment its session is bound, on either chrome
 //   SessionsLiveSync  keeps the cached session lists current (dots, context, task lists, order)
+//   AgendaLiveSync    refetches the agenda (sheet, badge, mobile card) when an item changes anywhere
 //   ConnectionStatus  derived from that stream
 //   CurrentProject    the selected project, read by both chromes' navigation
 //   ModalRegistry     the open-overlay store (design/modal-registry). The desktop shell renders the
@@ -34,6 +36,7 @@ export function ShellProviders({ children }: { children: ReactNode }): JSX.Eleme
     <LiveEventsProvider>
       <BoardLiveSync />
       <SessionsLiveSync />
+      <AgendaLiveSync />
       <ConnectionStatusProvider>
         <CurrentProjectProvider>
           <ModalRegistryProvider>

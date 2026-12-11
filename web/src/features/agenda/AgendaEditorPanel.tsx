@@ -1,0 +1,101 @@
+import { Button, IconButton } from '@/design';
+import { useVocab, type Vocab } from '@/i18n';
+import type { AgendaScope, AgendaSettings } from './agenda-types';
+import type { ChoiceOption } from './agenda-field-kit';
+import { FieldVariantContext, type FieldVariant } from './agenda-field-kit';
+import { AgendaEditorFields } from './AgendaEditorFields';
+import { CloseGlyph } from './AgendaGlyphs';
+import type { AgendaEditor, ScopePrompt } from './useAgendaEditor';
+
+// The editor as a panel: the desktop modal docks it on the right, the mobile sheet fills with it.
+// Saving or deleting one occurrence of a repeating item swaps the footer for the scope choice.
+
+const SCOPE_KEY: Record<AgendaScope, keyof Vocab> = { this: 'agScopeThis', following: 'agScopeFollowing', all: 'agScopeAll' };
+
+export function AgendaScopePrompt({ prompt, onPick, onCancel }: {
+  prompt: ScopePrompt; onPick: (scope: AgendaScope) => void; onCancel: () => void;
+}): JSX.Element {
+  const L = useVocab();
+  return (
+    <div data-agenda-scope-prompt={prompt.action} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--proto-ink)' }}>{prompt.action === 'save' ? L.agScopeEdit : L.agScopeDelete}</div>
+      {prompt.scopes.map((scope) => (
+        <Button key={scope} data-agenda-scope={scope} variant={prompt.action === 'delete' ? 'danger-outline' : 'secondary'}
+          onClick={() => onPick(scope)} style={{ justifyContent: 'flex-start' }}>{L[SCOPE_KEY[scope]]}</Button>
+      ))}
+      <Button variant="ghost" onClick={onCancel}>{L.cancel}</Button>
+    </div>
+  );
+}
+
+export interface AgendaEditorPanelProps {
+  editor: AgendaEditor;
+  projects: ChoiceOption<string>[];
+  settings?: AgendaSettings;
+  pending: boolean;
+  variant: FieldVariant;
+  onOpenSession: (sessionId: string) => void;
+}
+
+function Provenance({ editor, onOpenSession }: Pick<AgendaEditorPanelProps, 'editor' | 'onOpenSession'>) {
+  const L = useVocab();
+  const target = editor.state?.target;
+  if (target?.mode !== 'edit') return null;
+  const { createdBy, wake } = target.item;
+  if (createdBy.type !== 'agent' && !wake) return null;
+  const link = (sessionId: string, label: string) => (
+    <button type="button" onClick={() => onOpenSession(sessionId)} style={{ border: 0, padding: 0, background: 'transparent', color: 'var(--proto-accent)', cursor: 'pointer', fontSize: 12 }}>{label}</button>
+  );
+  return (
+    <div data-agenda-provenance style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--proto-muted)' }}>
+      {createdBy.type === 'agent' && <span>{L.agCreatedByAgent} · {link(createdBy.sessionId, L.agOpenSession)}</span>}
+      {wake && <span data-agenda-wake style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+        {L.agWakes} · {link(wake.sessionId, wake.sessionTitle || L.agOpenSession)}
+        <button type="button" onClick={() => void editor.removeWake()} style={{ border: 0, padding: 0, background: 'transparent', color: 'var(--proto-danger)', cursor: 'pointer', fontSize: 12 }}>{L.agRemoveWake}</button>
+      </span>}
+    </div>
+  );
+}
+
+function Footer({ editor, pending }: Pick<AgendaEditorPanelProps, 'editor' | 'pending'>) {
+  const L = useVocab();
+  const state = editor.state!;
+  if (state.prompt) {
+    const { action } = state.prompt;
+    return <AgendaScopePrompt prompt={state.prompt} onCancel={editor.dismissPrompt}
+      onPick={(scope) => void (action === 'save' ? editor.save(scope) : editor.remove(scope))} />;
+  }
+  const editing = state.target.mode === 'edit';
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      {editing && <Button variant="danger-outline" data-agenda-delete disabled={pending} onClick={() => void editor.remove()}>{L.agDelete}</Button>}
+      <Button variant="secondary" onClick={editor.close} style={{ marginLeft: 'auto' }}>{L.cancel}</Button>
+      <Button variant="primary" data-agenda-save disabled={pending} onClick={() => void editor.save()}>{editing ? L.agSave : L.agCreate}</Button>
+    </div>
+  );
+}
+
+export function AgendaEditorPanel({ editor, projects, settings, pending, variant, onOpenSession }: AgendaEditorPanelProps): JSX.Element | null {
+  const L = useVocab();
+  const state = editor.state;
+  if (!state) return null;
+  const title = state.target.mode === 'edit' ? L.agEditItem : L.agNewItem;
+  return (
+    <FieldVariantContext.Provider value={variant}>
+      <div data-agenda-editor={state.target.mode} style={{ display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%' }}>
+        {variant === 'desktop' && <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 10px 8px 16px', flex: 'none' }}>
+          <span style={{ fontSize: 14, fontWeight: 620, color: 'var(--proto-ink)' }}>{title}</span>
+          <IconButton label={L.cmClose} size={26} onClick={editor.close} style={{ marginLeft: 'auto' }}><CloseGlyph size={12} /></IconButton>
+        </div>}
+        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: variant === 'desktop' ? '4px 16px 16px' : '4px 16px 16px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <Provenance editor={editor} onOpenSession={onOpenSession} />
+          <AgendaEditorFields form={state.form} errors={editor.errors} showRequired={state.showRequired} projects={projects}
+            settings={settings} onChange={editor.change} />
+        </div>
+        <div style={{ flex: 'none', padding: '10px 16px 14px', borderTop: '1px solid var(--proto-line-2)' }}>
+          <Footer editor={editor} pending={pending} />
+        </div>
+      </div>
+    </FieldVariantContext.Provider>
+  );
+}
