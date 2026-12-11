@@ -10,7 +10,7 @@ import { EventBus } from '../../../src/events/index.js';
 function setup() {
   let data: AgendaFile = {
     items: [], recentFired: [],
-    settings: { defaultTimezone: 'UTC', defaultReminders: { event: [15], deadline: [1440] }, imReminders: true },
+    settings: { defaultTimezone: 'UTC', defaultReminders: { event: [15], deadline: [1440], milestone: [0] }, imReminders: true },
   };
   const serviceDeps: AgendaServiceDeps = {
     repo: { read: async () => data, mutate: async (fn) => { const { next, result } = fn(structuredClone(data)); data = next; return result; } },

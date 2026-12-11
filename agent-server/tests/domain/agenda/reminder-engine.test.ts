@@ -20,7 +20,7 @@ function item(over: Partial<AgendaItem>): AgendaItem {
 }
 
 function harness(items: AgendaItem[], start: number) {
-  let data: AgendaFile = { items, recentFired: [], settings: { defaultTimezone: UTC, defaultReminders: { event: [15], deadline: [1440] }, imReminders: true } };
+  let data: AgendaFile = { items, recentFired: [], settings: { defaultTimezone: UTC, defaultReminders: { event: [15], deadline: [1440], milestone: [0] }, imReminders: true } };
   const clock = { now: start };
   const published: CortexEventInput[] = [];
   const delivered: AgendaReminderFired[] = [];

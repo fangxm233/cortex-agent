@@ -80,7 +80,7 @@ function texts(c: IcsComponent, ctx: Ctx): { title: string; location?: string; n
 
 function kindOf(c: IcsComponent): AgendaKind {
   const declared = textOf(c, 'X-CORTEX-KIND')?.trim().toLowerCase();
-  if (declared === 'event' || declared === 'deadline') return declared;
+  if (declared === 'event' || declared === 'deadline' || declared === 'milestone') return declared;
   return c.name === 'VTODO' ? 'deadline' : 'event';
 }
 

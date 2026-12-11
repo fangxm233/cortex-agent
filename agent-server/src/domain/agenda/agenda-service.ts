@@ -69,6 +69,7 @@ function checkSettings(patch: AgendaSettingsPatch, cur: AgendaSettings): AgendaS
     defaultReminders: {
       event: reminders?.event ? checkReminders(reminders.event) : cur.defaultReminders.event,
       deadline: reminders?.deadline ? checkReminders(reminders.deadline) : cur.defaultReminders.deadline,
+      milestone: reminders?.milestone ? checkReminders(reminders.milestone) : cur.defaultReminders.milestone,
     },
     imReminders: patch.imReminders ?? cur.imReminders,
   };

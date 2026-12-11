@@ -33,11 +33,11 @@ function useUtc(item: AgendaItem): boolean {
   return item.timezone === 'UTC' || item.timezone === 'Etc/UTC' || (!item.repeat && isFixedOffsetZone(item.timezone));
 }
 
-/** DTSTART/DTEND lines: all-day DTEND is the exclusive next day; a deadline ends where it starts. */
+/** DTSTART/DTEND lines: all-day DTEND is the exclusive next day; a deadline or milestone ends where it starts. */
 function timeLines(item: AgendaItem, start: string, end: string | undefined): string[] {
   const lines = [timeProp('DTSTART', item, start)];
   if (item.allDay) lines.push(timeProp('DTEND', item, addDays(datePart(end ?? start), 1)));
-  else if (item.kind === 'deadline') lines.push(timeProp('DTEND', item, start));
+  else if (item.kind !== 'event') lines.push(timeProp('DTEND', item, start));
   else if (end) lines.push(timeProp('DTEND', item, end));
   return lines;
 }

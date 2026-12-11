@@ -23,6 +23,9 @@ function reply(run: () => Promise<unknown>) {
 
 const TIME_HELP = 'Wall clock in the item time zone: "YYYY-MM-DDTHH:mm", or "YYYY-MM-DD" for all day.';
 
+const KINDS = ['event', 'deadline', 'milestone'] as const;
+const KIND_HELP = 'event (has an end), deadline (due, can be done) or milestone (a point in time such as a results date).';
+
 const repeat = z.object({
   freq: z.enum(['daily', 'weekly', 'monthly', 'yearly']),
   interval: z.number().optional().describe('Every N days/weeks/months/years (default 1).'),
@@ -53,13 +56,13 @@ const target = {
 function registerAgendaItemTools(server: McpServer, ctx: CortexToolContext): void {
   server.tool(
     'agenda_list',
-    'List agenda events and deadlines (each repeat expanded), plus open overdue deadlines. Times come in the item zone and UTC, with how far from now.',
+    'List agenda events, deadlines and milestones (each repeat expanded), plus open overdue deadlines. Times come in the item zone and UTC, with how far from now.',
     {
       from: z.string().optional().describe('Date or date-time (default now), in the agenda default zone.'),
       to: z.string().optional().describe('Date (inclusive) or date-time; default from + days.'),
       days: z.number().optional().describe('Range length when to is omitted (default 14).'),
       project: z.string().optional(),
-      kind: z.enum(['event', 'deadline']).optional(),
+      kind: z.enum(KINDS).optional(),
       include_done: z.boolean().optional(),
       query: z.string().optional().describe('Match in title, location or notes.'),
     },
@@ -68,9 +71,9 @@ function registerAgendaItemTools(server: McpServer, ctx: CortexToolContext): voi
 
   server.tool(
     'agenda_add',
-    'Add an agenda event or deadline the user sees in the Agenda UI, with reminders (toast, phone, IM). Project defaults to this session\'s project.',
+    'Add an agenda event, deadline or milestone the user sees in the Agenda UI, with reminders (toast, phone, IM). Project defaults to this session\'s project.',
     {
-      kind: z.enum(['event', 'deadline']),
+      kind: z.enum(KINDS).describe(KIND_HELP),
       ...fields,
       title: z.string(),
       start: z.string().describe(TIME_HELP),
@@ -84,7 +87,7 @@ function registerAgendaItemTools(server: McpServer, ctx: CortexToolContext): voi
     'Change an agenda item, one occurrence, or this-and-following occurrences. Only the given fields change; "" clears end/location/notes/project.',
     {
       ...target,
-      kind: z.enum(['event', 'deadline']).optional(),
+      kind: z.enum(KINDS).optional().describe(KIND_HELP),
       ...fields,
       repeat: repeat.nullable().optional().describe('null removes the repeat rule.'),
       status: z.enum(['open', 'done']).optional().describe('Deadlines only; name the occurrence for a repeating one.'),

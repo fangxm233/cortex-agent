@@ -7,7 +7,7 @@ export const AGENDA_FILE = path.join(STORE_DIR, 'agenda.json');
 export const RECENT_FIRED_CAP = 100;
 
 export function defaultAgendaSettings(timeZone: string): AgendaSettings {
-  return { defaultTimezone: timeZone, defaultReminders: { event: [15], deadline: [1440, 120] }, imReminders: true };
+  return { defaultTimezone: timeZone, defaultReminders: { event: [15], deadline: [1440, 120], milestone: [0] }, imReminders: true };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -23,6 +23,7 @@ function migrateSettings(raw: unknown, timeZone: string): AgendaSettings {
     defaultReminders: {
       event: Array.isArray(reminders.event) ? reminders.event as number[] : base.defaultReminders.event,
       deadline: Array.isArray(reminders.deadline) ? reminders.deadline as number[] : base.defaultReminders.deadline,
+      milestone: Array.isArray(reminders.milestone) ? reminders.milestone as number[] : base.defaultReminders.milestone,
     },
     imReminders: typeof raw.imReminders === 'boolean' ? raw.imReminders : base.imReminders,
   };
