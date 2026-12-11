@@ -2,9 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLang, useVocab } from '@/i18n';
 import { deviceTimeZone, parseDateKey, zonedDateKey } from '@/lib/zoned-time';
 import { useNowTick } from '@/lib/useNowTick';
-import type { AgendaOccurrenceInfo, AgendaScope } from './agenda-types';
+import type { AgendaOccurrenceInfo } from './agenda-types';
 import {
-  dateRange, gridWindow, groupByDay, listSections, listWindow, monthGrid, monthOf, occurrenceKey, shiftMonth, weekStartFor,
+  dateRange, doneToggleInput, gridWindow, groupByDay, listSections, listWindow, monthGrid, monthOf, occurrenceKey, shiftMonth, weekStartFor,
   type GridDay, type ListSection, type MonthCursor, type WeekStart,
 } from './agenda-vm';
 import { useAgendaEditor, type AgendaEditor } from './useAgendaEditor';
@@ -84,9 +84,7 @@ function useFocus(focus: AgendaFocus | null | undefined, data: AgendaListResult 
 function useToggleDone(mutations: AgendaMutations, onError: AgendaControllerOptions['onError']) {
   const L = useVocab();
   return useCallback((o: AgendaOccurrenceInfo) => {
-    const status = o.status === 'done' ? 'open' : 'done';
-    const scoped = o.repeating ? { occurrence: o.occurrence, scope: 'this' as AgendaScope } : {};
-    mutations.update({ id: o.itemId, ...scoped, patch: { status } }).catch((error) => onError(L.agSaveFailed, error));
+    mutations.update(doneToggleInput(o)).catch((error) => onError(L.agSaveFailed, error));
   }, [mutations, onError, L]);
 }
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { pickVocab } from '@/i18n';
 import type { AgendaItemInfo, AgendaSettings } from './agenda-types';
 import {
-  addInput, buildPatch, changeKind, changeStart, customReminder, formErrors, formFromItem, newAgendaForm,
+  addInput, buildPatch, changeKind, changeStart, customReminder, editorDoneSubject, formErrors, formFromItem, newAgendaForm,
   reminderLabel, repeatFormFrom, repeatFromForm, repeatSummary, saveScopes, seriesPatch, toggleReminder,
   type AgendaForm,
 } from './agenda-form-vm';
@@ -166,5 +166,24 @@ describe('repeat summary', () => {
     expect(repeatSummary({ freq: 'monthly', interval: 2, count: 6 }, '2026-12-31', en)).toBe('Every 2 months on day 31 · 6 times');
     expect(repeatSummary({ freq: 'yearly', interval: 1 }, '2026-03-14', zh)).toBe('每年 3月14日');
     expect(repeatSummary(null, '2026-03-14', en)).toBe('');
+  });
+});
+
+describe('editor done button', () => {
+  const occurrence = {
+    itemId: 'ag_d', occurrence: '2026-12-15', kind: 'deadline' as const, title: 'Report', allDay: false, timezone: 'UTC',
+    start: '2026-12-15T17:00', startAt: Date.parse('2026-12-15T17:00:00Z'), status: 'done' as const, repeating: true, overdue: false,
+  };
+
+  it('flips a saved deadline, the opened occurrence of a repeating one', () => {
+    const single = item({ id: 'ag_d', kind: 'deadline', start: '2026-12-15T17:00', status: 'open' });
+    expect(editorDoneSubject(single)).toEqual({ itemId: 'ag_d', occurrence: '2026-12-15', repeating: false, status: 'open' });
+    const series = item({ id: 'ag_d', kind: 'deadline', repeat: { freq: 'weekly', interval: 1 } });
+    expect(editorDoneSubject(series, occurrence)).toEqual({ itemId: 'ag_d', occurrence: '2026-12-15', repeating: true, status: 'done' });
+  });
+
+  it('offers nothing for events or a repeating deadline opened without its occurrence', () => {
+    expect(editorDoneSubject(item({ kind: 'event' }))).toBeNull();
+    expect(editorDoneSubject(item({ kind: 'deadline', repeat: { freq: 'daily', interval: 1 } }))).toBeNull();
   });
 });

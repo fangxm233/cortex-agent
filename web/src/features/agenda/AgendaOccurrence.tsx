@@ -23,24 +23,56 @@ export function KindMark({ o }: { o: AgendaOccurrenceInfo }): JSX.Element {
   return <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: 3, background: dot, flex: 'none', margin: '0 2px' }} />;
 }
 
-/** `continued`: the chip sits on a later day of a multi-day item, so it shows no start time. */
-export function AgendaChip({ o, displayZone, continued = false, onOpen }: {
-  o: AgendaOccurrenceInfo; displayZone: string; continued?: boolean; onOpen: (o: AgendaOccurrenceInfo) => void;
-}): JSX.Element {
+/** A deadline chip's flag doubles as its done toggle: on hover or focus it turns into a small
+ *  checkbox, and a click flips done without opening the item. */
+function ChipDoneToggle({ o, onToggle }: { o: AgendaOccurrenceInfo; onToggle: (o: AgendaOccurrenceInfo) => void }) {
   const L = useVocab();
+  const done = o.status === 'done';
+  const label = done ? L.agMarkOpen : L.agMarkDone;
   return (
-    <button type="button" className={`agenda-chip ${MENU_FOCUS}`} data-agenda-chip={`${o.itemId}@${o.occurrence}`}
+    <button type="button" role="checkbox" aria-checked={done} aria-label={label} title={label} data-agenda-chip-done className={MENU_FOCUS}
+      onClick={(event) => { event.stopPropagation(); onToggle(o); }}
+      style={{ flex: 'none', width: 14, height: 14, display: 'grid', placeItems: 'center', padding: 0, border: 0, borderRadius: 3, background: 'transparent', color: 'inherit', cursor: 'pointer' }}>
+      <span className="inline-flex group-hover:hidden group-focus-within:hidden"><FlagGlyph size={10} /></span>
+      <span aria-hidden="true" className="hidden place-items-center group-hover:grid group-focus-within:grid" style={{
+        width: 11, height: 11, boxSizing: 'border-box', borderRadius: 3, border: `1.3px solid ${done ? 'var(--proto-accent)' : 'currentColor'}`,
+        background: done ? 'var(--proto-accent)' : 'transparent', color: 'var(--proto-card)',
+      }}>{done && <CheckGlyph size={7} />}</span>
+    </button>
+  );
+}
+
+export interface AgendaChipProps {
+  o: AgendaOccurrenceInfo;
+  displayZone: string;
+  /** The chip sits on a later day of a multi-day item, so it shows no start time. */
+  continued?: boolean;
+  onOpen: (o: AgendaOccurrenceInfo) => void;
+  /** Given: a deadline's flag is its done toggle. */
+  onToggleDone?: (o: AgendaOccurrenceInfo) => void;
+}
+
+export function AgendaChip({ o, displayZone, continued = false, onOpen, onToggleDone }: AgendaChipProps): JSX.Element {
+  const L = useVocab();
+  const toggle = o.kind === 'deadline' && onToggleDone;
+  return (
+    <div className="agenda-chip group" data-agenda-chip={`${o.itemId}@${o.occurrence}`}
       onClick={(event) => { event.stopPropagation(); onOpen(o); }}
       style={{
-        display: 'flex', alignItems: 'center', gap: 4, width: '100%', minWidth: 0, height: 19, padding: '0 4px',
-        border: 0, borderRadius: 5, background: o.kind === 'deadline' && o.status === 'open' ? 'var(--proto-accent-bg)' : 'transparent',
-        color: occurrenceColor(o), fontSize: 11.5, lineHeight: '19px', textAlign: 'left', cursor: 'pointer',
+        display: 'flex', alignItems: 'center', gap: 4, width: '100%', minWidth: 0, height: 19, padding: '0 4px', borderRadius: 5,
+        background: o.kind === 'deadline' && o.status === 'open' ? 'var(--proto-accent-bg)' : 'transparent',
+        color: occurrenceColor(o), fontSize: 11.5, lineHeight: '19px', cursor: 'pointer',
       }}>
-      <KindMark o={o} />
-      {!o.allDay && !continued && <span style={{ flex: 'none', color: 'var(--proto-muted)', fontVariantNumeric: 'tabular-nums' }}>{startClock(o, displayZone, L)}</span>}
-      <span style={{ minWidth: 0, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', ...(o.status === 'done' ? DONE_TEXT : null) }}>{o.title}</span>
-      {o.repeating && <span style={{ flex: 'none', color: 'var(--proto-faint)' }}><RepeatGlyph size={9} /></span>}
-    </button>
+      {toggle ? <ChipDoneToggle o={o} onToggle={toggle} /> : <KindMark o={o} />}
+      <button type="button" className={MENU_FOCUS} style={{
+        display: 'flex', alignItems: 'center', gap: 4, flex: 1, minWidth: 0, height: '100%', padding: 0, border: 0,
+        background: 'transparent', color: 'inherit', font: 'inherit', textAlign: 'left', cursor: 'pointer',
+      }}>
+        {!o.allDay && !continued && <span style={{ flex: 'none', color: 'var(--proto-muted)', fontVariantNumeric: 'tabular-nums' }}>{startClock(o, displayZone, L)}</span>}
+        <span style={{ minWidth: 0, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', ...(o.status === 'done' ? DONE_TEXT : null) }}>{o.title}</span>
+        {o.repeating && <span style={{ flex: 'none', color: 'var(--proto-faint)' }}><RepeatGlyph size={9} /></span>}
+      </button>
+    </div>
   );
 }
 

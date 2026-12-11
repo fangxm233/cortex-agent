@@ -5,6 +5,7 @@ import type {
   AgendaFreq, AgendaItemInfo, AgendaItemInput, AgendaKind, AgendaOccurrenceInfo, AgendaRepeat,
   AgendaScope, AgendaSettings, AgendaUpdateInput,
 } from './agenda-types';
+import type { DoneSubject } from './agenda-vm';
 
 // The editor's form model: what the panel edits, how it validates, and how it becomes an
 // `agenda.add` input or an `agenda.update` patch. Wall clock stays split into date and time fields
@@ -386,3 +387,13 @@ export function repeatSummary(repeat: AgendaRepeat | null | undefined, startDate
   if (repeat.count) parts.push(fmt(L.agRuleCount, { n: repeat.count }));
   return parts.join(' · ');
 }
+
+/** The deadline the editor's done button flips, or null: not a saved deadline, or a repeating one
+ *  opened without a particular occurrence. */
+export function editorDoneSubject(item: AgendaItemInfo, occurrence?: AgendaOccurrenceInfo): DoneSubject | null {
+  if (item.kind !== 'deadline') return null;
+  if (occurrence) return { itemId: occurrence.itemId, occurrence: occurrence.occurrence, repeating: occurrence.repeating, status: occurrence.status };
+  if (item.repeat) return null;
+  return { itemId: item.id, occurrence: item.start.slice(0, 10), repeating: false, status: item.status };
+}
+

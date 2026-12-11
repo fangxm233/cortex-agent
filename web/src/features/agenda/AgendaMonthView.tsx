@@ -18,10 +18,13 @@ export interface AgendaMonthViewProps {
   selectedKey?: string | null;
   onOpen: (o: AgendaOccurrenceInfo) => void;
   onNew: (date: string) => void;
+  /** A deadline chip's flag flips done (here and in the "+N" popover). */
+  onToggleDone: (o: AgendaOccurrenceInfo) => void;
 }
 
-function MoreButton({ day, list, displayZone, onOpen, more }: {
-  day: GridDay; list: AgendaOccurrenceInfo[]; displayZone: string; onOpen: (o: AgendaOccurrenceInfo) => void; more: number;
+function MoreButton({ day, list, displayZone, onOpen, onToggleDone, more }: {
+  day: GridDay; list: AgendaOccurrenceInfo[]; displayZone: string; more: number;
+  onOpen: (o: AgendaOccurrenceInfo) => void; onToggleDone: (o: AgendaOccurrenceInfo) => void;
 }) {
   const L = useVocab();
   const [open, setOpen] = useState(false);
@@ -36,7 +39,8 @@ function MoreButton({ day, list, displayZone, onOpen, more }: {
       <div data-agenda-day-popover={day.date} style={{ width: 220, display: 'flex', flexDirection: 'column', gap: 2 }}>
         <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--proto-ink)', padding: '0 4px 4px' }}>{dateLabel(day.date, L)}</div>
         {list.map((o) => <AgendaChip key={`${o.itemId}@${o.occurrence}`} o={o} displayZone={displayZone}
-          continued={continuesOn(o, day.date, displayZone)} onOpen={(picked) => { setOpen(false); onOpen(picked); }} />)}
+          continued={continuesOn(o, day.date, displayZone)} onToggleDone={onToggleDone}
+          onOpen={(picked) => { setOpen(false); onOpen(picked); }} />)}
       </div>
     </Popover>
   );
@@ -51,7 +55,7 @@ function dayNumberStyle(day: GridDay): React.CSSProperties {
   };
 }
 
-function DayCell({ day, list, displayZone, onOpen, onNew, selectedKey }: Omit<AgendaMonthViewProps, 'grid' | 'days' | 'weekStart'> & {
+function DayCell({ day, list, displayZone, onOpen, onNew, onToggleDone, selectedKey }: Omit<AgendaMonthViewProps, 'grid' | 'days' | 'weekStart'> & {
   day: GridDay; list: AgendaOccurrenceInfo[] | undefined;
 }) {
   const { chips, more } = dayChips(list);
@@ -65,10 +69,10 @@ function DayCell({ day, list, displayZone, onOpen, onNew, selectedKey }: Omit<Ag
       <span style={dayNumberStyle(day)}>{day.day}</span>
       {chips.map((o) => (
         <div key={`${o.itemId}@${o.occurrence}`} style={{ borderRadius: 5, outline: selectedKey === `${o.itemId}@${o.occurrence}` ? '1.5px solid var(--proto-accent)' : undefined }}>
-          <AgendaChip o={o} displayZone={displayZone} continued={continuesOn(o, day.date, displayZone)} onOpen={onOpen} />
+          <AgendaChip o={o} displayZone={displayZone} continued={continuesOn(o, day.date, displayZone)} onOpen={onOpen} onToggleDone={onToggleDone} />
         </div>
       ))}
-      {more > 0 && <MoreButton day={day} list={list ?? []} more={more} displayZone={displayZone} onOpen={onOpen} />}
+      {more > 0 && <MoreButton day={day} list={list ?? []} more={more} displayZone={displayZone} onOpen={onOpen} onToggleDone={onToggleDone} />}
     </div>
   );
 }
@@ -88,7 +92,7 @@ export function AgendaMonthView(props: AgendaMonthViewProps): JSX.Element {
         gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))`, borderTop: '1px solid var(--proto-line-2)', borderLeft: '1px solid var(--proto-line-2)',
       }}>
         {props.grid.map((day) => <DayCell key={day.date} day={day} list={props.days.get(day.date)} displayZone={props.displayZone}
-          selectedKey={props.selectedKey} onOpen={props.onOpen} onNew={props.onNew} />)}
+          selectedKey={props.selectedKey} onOpen={props.onOpen} onNew={props.onNew} onToggleDone={props.onToggleDone} />)}
       </div>
     </div>
   );

@@ -33,7 +33,7 @@ function Calendar({ agenda }: { agenda: AgendaController }) {
   if (agenda.loadFailed && !agenda.data) return <EmptyState title={L.agLoadFailed} className="h-full" />;
   if (agenda.view === 'month') {
     return <AgendaMonthView grid={agenda.grid} days={agenda.days} weekStart={agenda.weekStart} displayZone={agenda.displayZone}
-      selectedKey={agenda.selectedKey} onOpen={agenda.openOccurrence} onNew={agenda.newOn} />;
+      selectedKey={agenda.selectedKey} onOpen={agenda.openOccurrence} onNew={agenda.newOn} onToggleDone={agenda.toggleDone} />;
   }
   return <AgendaListView sections={agenda.sections} displayZone={agenda.displayZone} now={agenda.now} selectedKey={agenda.selectedKey}
     projectLabel={(id) => (agenda.projectFilter ? undefined : id)} onOpen={agenda.openOccurrence} onToggleDone={agenda.toggleDone} />;

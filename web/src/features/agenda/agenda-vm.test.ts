@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { pickVocab } from '@/i18n';
 import type { AgendaOccurrenceInfo } from './agenda-types';
 import {
-  badgeCount, clockSpan, continuesOn, datedClock, dayChips, deadlineCountdown, gridRange, groupByDay, listRange, listSections,
+  badgeCount, clockSpan, continuesOn, datedClock, dayChips, doneToggleInput, deadlineCountdown, gridRange, groupByDay, listRange, listSections,
   listWindow, monthGrid, monthTitle, occurrenceDays, originalZoneLabel, relativeDay, sectionLabel, shiftMonth, upcoming,
   upcomingWhen, weekdayHeaders, weekStartFor,
 } from './agenda-vm';
@@ -189,5 +189,14 @@ describe('multi-day items', () => {
     expect(badgeCount({ occurrences: [timed], overdue: [] }, DENVER, now)).toBe(1);
     expect(upcomingWhen(timed, DENVER, now, en)).toBe('Today All day');
     expect(upcomingWhen(timed, DENVER, at('2026-12-27T20:00:00Z'), zh)).toBe('明天 09:00');
+  });
+});
+
+describe('done toggle', () => {
+  it('flips the status, on the one occurrence of a repeating deadline', () => {
+    expect(doneToggleInput({ itemId: 'ag_1', occurrence: '2026-12-15', repeating: false, status: 'open' }))
+      .toEqual({ id: 'ag_1', patch: { status: 'done' } });
+    expect(doneToggleInput({ itemId: 'ag_1', occurrence: '2026-12-15', repeating: true, status: 'done' }))
+      .toEqual({ id: 'ag_1', occurrence: '2026-12-15', scope: 'this', patch: { status: 'open' } });
   });
 });

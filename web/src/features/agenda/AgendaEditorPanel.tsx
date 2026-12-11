@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { Button, IconButton } from '@/design';
 import { useVocab, type Vocab } from '@/i18n';
 import type { AgendaScope, AgendaSettings } from './agenda-types';
@@ -57,6 +58,18 @@ function Provenance({ editor, onOpenSession }: Pick<AgendaEditorPanelProps, 'edi
   );
 }
 
+/** Flips a saved deadline (the opened occurrence of a repeating one) at once; no scope question. */
+function DoneButton({ editor, pending, style }: Pick<AgendaEditorPanelProps, 'editor' | 'pending'> & { style?: CSSProperties }) {
+  const L = useVocab();
+  const subject = editor.doneSubject;
+  if (!subject) return null;
+  const done = subject.status === 'done';
+  return (
+    <Button variant="secondary" data-agenda-done={done ? 'done' : 'open'} aria-pressed={done} disabled={pending}
+      onClick={() => void editor.toggleDone()} style={style}>{done ? L.agMarkOpen : L.agMarkDone}</Button>
+  );
+}
+
 function Footer({ editor, pending }: Pick<AgendaEditorPanelProps, 'editor' | 'pending'>) {
   const L = useVocab();
   const state = editor.state!;
@@ -69,6 +82,7 @@ function Footer({ editor, pending }: Pick<AgendaEditorPanelProps, 'editor' | 'pe
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
       {editing && <Button variant="danger-outline" data-agenda-delete disabled={pending} onClick={() => void editor.remove()}>{L.agDelete}</Button>}
+      <DoneButton editor={editor} pending={pending} />
       <Button variant="secondary" onClick={editor.close} style={{ marginLeft: 'auto' }}>{L.cancel}</Button>
       <Button variant="primary" data-agenda-save disabled={pending} onClick={() => void editor.save()}>{editing ? L.agSave : L.agCreate}</Button>
     </div>
@@ -117,7 +131,10 @@ function MobileLayout(props: AgendaEditorPanelProps & { title: string }) {
       <Provenance editor={editor} onOpenSession={props.onOpenSession} />
       <AgendaEditorFields form={state.form} errors={editor.errors} showRequired={state.showRequired} projects={props.projects}
         settings={props.settings} onChange={editor.change} />
-      {editing && !prompt && <Button variant="danger-outline" data-agenda-delete disabled={pending} onClick={() => void editor.remove()}>{L.agDelete}</Button>}
+      {editing && !prompt && <div style={{ display: 'flex', gap: 8 }}>
+        <DoneButton editor={editor} pending={pending} style={{ flex: 1 }} />
+        <Button variant="danger-outline" data-agenda-delete disabled={pending} onClick={() => void editor.remove()} style={{ flex: 1 }}>{L.agDelete}</Button>
+      </div>}
     </div>
   );
 }

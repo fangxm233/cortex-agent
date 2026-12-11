@@ -4,7 +4,7 @@ import { formatSpan, type TimeLang } from '@/i18n/time-format';
 import {
   addDays, clockKey, dateKey, parseDateKey, weekdayOf, zonedDateKey, zonedOffsetEqual, zonedParts, zonedToEpoch,
 } from '@/lib/zoned-time';
-import type { AgendaListResult, AgendaOccurrenceInfo } from './agenda-types';
+import type { AgendaListResult, AgendaOccurrenceInfo, AgendaUpdateInput } from './agenda-types';
 
 // Calendar math and display labels for the agenda views. Everything is computed in a display time
 // zone (the device's) from the occurrences' epochs, so the views never depend on the browser's
@@ -309,3 +309,14 @@ export function upcoming(result: Pick<AgendaListResult, 'occurrences' | 'overdue
   const next = result.occurrences.filter((o) => o.status === 'open' && !overdue.has(occurrenceKey(o)) && stillAhead(o, now));
   return [...result.overdue, ...next.sort((a, b) => a.startAt - b.startAt)].slice(0, limit);
 }
+
+/** What a done toggle needs to know about a deadline occurrence. */
+export type DoneSubject = Pick<AgendaOccurrenceInfo, 'itemId' | 'occurrence' | 'repeating' | 'status'>;
+
+/** The update every done toggle sends (list checkbox, month chip, editor): the flipped status, on the
+ *  one occurrence of a repeating deadline and never asking for a scope. */
+export function doneToggleInput(o: DoneSubject): AgendaUpdateInput {
+  const patch = { status: o.status === 'done' ? 'open' as const : 'done' as const };
+  return o.repeating ? { id: o.itemId, occurrence: o.occurrence, scope: 'this', patch } : { id: o.itemId, patch };
+}
+
