@@ -1,10 +1,11 @@
 import { describe, expect, test } from 'vitest';
-import type { AgendaFile, AgendaItem } from '../../../src/core/types/agenda.js';
+import type { AgendaFile, AgendaItem, AgendaTimedItem } from '../../../src/core/types/agenda.js';
 import { setLocale } from '../../../src/core/i18n.js';
 import { createAgendaIcs, importFromRequest } from '../../../src/domain/agenda/agenda-ics.js';
 import { durationValue, serializeIcs } from '../../../src/domain/agenda/ics-export.js';
 import { fetchCalendar, normalizeCalendarUrl } from '../../../src/domain/agenda/ics-fetch.js';
-import { parseIcs, type IcsDraft } from '../../../src/domain/agenda/ics-import.js';
+import { parseIcs, type IcsTimedDraft } from '../../../src/domain/agenda/ics-import.js';
+import { timedDrafts } from './_timed.js';
 import { escapeText, foldLine, parseComponents, unescapeText, unfold } from '../../../src/domain/agenda/ics-text.js';
 import { timingOf } from '../../../src/domain/agenda/recurrence.js';
 
@@ -13,8 +14,8 @@ const DENVER = 'America/Denver';
 const NOW = Date.parse('2026-12-11T17:00:00Z');
 const OPTS = { defaultTimezone: DENVER, now: NOW, onlyFuture: false };
 
-function item(over: Partial<AgendaItem>): AgendaItem {
-  const base: AgendaItem = {
+function item(over: Partial<AgendaTimedItem>): AgendaTimedItem {
+  const base: AgendaTimedItem = {
     id: 'ag_ics00001', kind: 'event', title: 'Sync', allDay: false, start: '2026-12-14T10:00', timezone: DENVER,
     startAt: 0, reminders: [], status: 'open', createdBy: { type: 'user' }, reminderState: {}, createdAt: 0, updatedAt: 0,
     ...over,
@@ -24,8 +25,8 @@ function item(over: Partial<AgendaItem>): AgendaItem {
 }
 
 /** Draft fields an item round-trips to. */
-function roundTrip(items: AgendaItem[]): IcsDraft[] {
-  return parseIcs(serializeIcs(items, NOW), OPTS).drafts;
+function roundTrip(items: AgendaItem[]): IcsTimedDraft[] {
+  return timedDrafts(parseIcs(serializeIcs(items, NOW), OPTS).drafts);
 }
 
 const ics = (...lines: string[]) => ['BEGIN:VCALENDAR', 'VERSION:2.0', ...lines, 'END:VCALENDAR'].join('\r\n');
@@ -71,7 +72,7 @@ describe('round trip', () => {
     expect(text).toContain('DTSTART;VALUE=DATE:20261220');
     expect(text).toContain('DTEND;VALUE=DATE:20261223');
     expect(text).toContain('TRIGGER:PT9H');
-    const [d] = parseIcs(text, OPTS).drafts;
+    const [d] = timedDrafts(parseIcs(text, OPTS).drafts);
     expect(d).toMatchObject({ allDay: true, start: '2026-12-20', end: '2026-12-22', reminders: [1440, 0] });
   });
 
@@ -80,7 +81,7 @@ describe('round trip', () => {
     expect(text).toContain('DTSTART:20261205T115900Z');
     expect(text).toContain('DTEND:20261205T115900Z');
     expect(text).toContain('X-CORTEX-KIND:deadline');
-    const [d] = parseIcs(text, OPTS).drafts;
+    const [d] = timedDrafts(parseIcs(text, OPTS).drafts);
     expect(d).toMatchObject({ kind: 'deadline', status: 'done', start: '2026-12-04T23:59', timezone: 'Etc/GMT+12' });
     // Another app's UTC instant reads in the default zone.
     const foreign = parseIcs(text.replace('X-CORTEX-TZID:Etc/GMT+12\r\n', ''), OPTS).drafts[0];
@@ -98,7 +99,7 @@ describe('round trip', () => {
     expect(text).toContain('RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;UNTIL=20270302T065959Z');
     expect(text).toContain('EXDATE;TZID=America/Denver:20261228T100000');
     expect(text).toContain('RECURRENCE-ID;TZID=America/Denver:20261216T100000');
-    const [d] = parseIcs(text, OPTS).drafts;
+    const [d] = timedDrafts(parseIcs(text, OPTS).drafts);
     expect(d.repeat).toEqual({ freq: 'weekly', interval: 2, weekdays: [1, 3], until: '2027-03-01' });
     expect(d.exdates).toEqual(['2026-12-28']);
     expect(d.overrides).toEqual({ '2026-12-16': { start: '2026-12-16T14:00', end: '2026-12-16T15:00', title: 'Moved sync' } });
@@ -144,7 +145,8 @@ describe('foreign files', () => {
       'BEGIN:VALARM', 'TRIGGER;RELATED=START:-PT15M', 'ACTION:DISPLAY', 'END:VALARM', 'END:VEVENT',
       'BEGIN:VEVENT', 'UID:odd-zone', 'SUMMARY:Somewhere', 'DTSTART;TZID=Custom Zone 7:20261218T080000', 'END:VEVENT',
     );
-    const { drafts, warnings } = parseIcs(text, OPTS);
+    const { drafts: parsed, warnings } = parseIcs(text, OPTS);
+    const drafts = timedDrafts(parsed);
     expect(drafts[0]).toMatchObject({ timezone: 'America/Los_Angeles', start: '2026-12-17T13:00', end: '2026-12-17T14:00', reminders: [15] });
     expect(drafts[1]).toMatchObject({ timezone: DENVER, start: '2026-12-18T08:00' });
     expect(warnings).toEqual(['"Somewhere": unknown time zone "Custom Zone 7"; used America/Denver']);
@@ -152,12 +154,13 @@ describe('foreign files', () => {
 
   test('vendor-prefixed TZID paths resolve', () => {
     const text = ics('BEGIN:VEVENT', 'UID:m1', 'SUMMARY:Call', 'DTSTART;TZID=/mozilla.org/20050126_1/Europe/Berlin:20261218T080000', 'END:VEVENT');
-    expect(parseIcs(text, OPTS).drafts[0].timezone).toBe('Europe/Berlin');
+    expect(timedDrafts(parseIcs(text, OPTS).drafts)[0].timezone).toBe('Europe/Berlin');
   });
 
   test('an unsupported RRULE imports the first occurrence with a warning', () => {
     const text = ics('BEGIN:VEVENT', 'UID:x1', 'SUMMARY:First Monday', 'DTSTART;TZID=America/Denver:20261207T090000', 'RRULE:FREQ=MONTHLY;BYDAY=1MO', 'END:VEVENT');
-    const { drafts, warnings } = parseIcs(text, OPTS);
+    const { drafts: parsed, warnings } = parseIcs(text, OPTS);
+    const drafts = timedDrafts(parsed);
     expect(drafts[0].repeat).toBeUndefined();
     expect(drafts[0].start).toBe('2026-12-07T09:00');
     expect(warnings).toEqual(['"First Monday": repeat rule not supported (BYDAY=1MO); imported its first occurrence only']);
@@ -168,7 +171,7 @@ describe('foreign files', () => {
       'BEGIN:VTODO', 'UID:t1', 'SUMMARY:Submit form', 'DUE;VALUE=DATE:20261220', 'STATUS:COMPLETED', 'END:VTODO',
       'BEGIN:VTODO', 'UID:t2', 'SUMMARY:Review', 'DUE:20261221T000000Z', 'END:VTODO',
     );
-    const { drafts } = parseIcs(text, OPTS);
+    const drafts = timedDrafts(parseIcs(text, OPTS).drafts);
     expect(drafts.map(d => [d.kind, d.allDay, d.start, d.status])).toEqual([
       ['deadline', true, '2026-12-20', 'done'], ['deadline', false, '2026-12-20T17:00', 'open'],
     ]);

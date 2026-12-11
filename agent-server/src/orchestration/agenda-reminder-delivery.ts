@@ -4,7 +4,7 @@
 // web clients do not show the reminder twice.
 
 import { createLogger } from '@core/log.js';
-import type { AgendaItem, AgendaReminderFired, AgendaSettings } from '@core/types/agenda.js';
+import type { AgendaTimedItem, AgendaReminderFired, AgendaSettings } from '@core/types/agenda.js';
 import type { EventBus } from '@events/index.js';
 import { agendaRepo } from '@domain/agenda/agenda-service.js';
 import { reminderText } from '@domain/agenda/agenda-text.js';
@@ -49,7 +49,7 @@ async function wakeSession(fired: AgendaReminderFired, sessionId: string, text: 
 }
 
 export function createAgendaReminderDelivery(deps: AgendaDeliveryDeps = productionAgendaDeliveryDeps): DeliverReminder {
-  return async (fired: AgendaReminderFired, item: AgendaItem, settings: AgendaSettings) => {
+  return async (fired: AgendaReminderFired, item: AgendaTimedItem, settings: AgendaSettings) => {
     const text = reminderText(fired);
     const jobs: Array<Promise<void>> = [];
     if (settings.imReminders) jobs.push(deps.postAdmin(text));

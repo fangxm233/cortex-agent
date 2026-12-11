@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import type { AgendaFile, AgendaItem, AgendaReminderFired } from '../../../src/core/types/agenda.js';
+import type { AgendaFile, AgendaItem, AgendaReminderFired, AgendaTimedItem } from '../../../src/core/types/agenda.js';
 import type { CortexEventInput } from '../../../src/events/index.js';
 import { createReminderEngine, MAX_DELAY_MS } from '../../../src/domain/agenda/reminder-engine.js';
 import { planReminders } from '../../../src/domain/agenda/reminder-plan.js';
@@ -9,8 +9,8 @@ const UTC = 'UTC';
 const MIN = 60_000;
 const T0 = Date.parse('2026-12-14T10:00:00Z');
 
-function item(over: Partial<AgendaItem>): AgendaItem {
-  const base: AgendaItem = {
+function item(over: Partial<AgendaTimedItem>): AgendaTimedItem {
+  const base: AgendaTimedItem = {
     id: 'ag_rem00001', kind: 'event', title: 'Sync', allDay: false, start: '2026-12-14T10:00', timezone: UTC,
     startAt: 0, reminders: [15], status: 'open', createdBy: { type: 'user' }, reminderState: {}, createdAt: 0, updatedAt: 0,
     ...over,

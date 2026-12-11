@@ -3,15 +3,15 @@
 
 import type {
   AgendaExportRequest, AgendaExportResult, AgendaFile, AgendaImportAction, AgendaImportRequest, AgendaImportResult,
-  AgendaItem, AgendaOverride,
+  AgendaItem, AgendaOverride, AgendaTimedItem,
 } from '@core/types/agenda.js';
 import { t } from '@core/i18n.js';
 import { productionAgendaDeps, type AgendaServiceDeps } from './agenda-service.js';
 import { fetchCalendar, type FetchLike } from './ics-fetch.js';
 import { withFields } from './agenda-scope.js';
-import { invalid, normalizeFields, type AgendaFields } from './agenda-validate.js';
+import { invalid, isTimed, normalizeFields, type AgendaFields } from './agenda-validate.js';
 import { exportUid, serializeIcs } from './ics-export.js';
-import { parseIcs, type IcsDraft } from './ics-import.js';
+import { parseIcs, type IcsDraft, type IcsTimedDraft } from './ics-import.js';
 import { isSeriesDate } from './recurrence.js';
 import { todayIn } from './zoned-time.js';
 
@@ -27,19 +27,22 @@ function exportFilename(projectId: string | undefined, today: string): string {
 }
 
 /** Overrides and exdates only for dates the rule really produces. */
-function keyedBySeries(fields: AgendaFields, draft: IcsDraft): Pick<AgendaItem, 'exdates' | 'overrides'> {
-  if (!fields.repeat) return {};
-  const shape = { start: fields.start, repeat: fields.repeat };
+function keyedBySeries(item: AgendaTimedItem, draft: IcsTimedDraft): Pick<AgendaTimedItem, 'exdates' | 'overrides'> {
+  if (!item.repeat) return {};
+  const shape = { start: item.start, repeat: item.repeat };
   const exdates = draft.exdates.filter((d) => isSeriesDate(shape, d));
   const overrides: Record<string, AgendaOverride> = {};
   for (const [date, o] of Object.entries(draft.overrides)) if (isSeriesDate(shape, date) && Object.keys(o).length) overrides[date] = o;
   return { ...(exdates.length ? { exdates } : {}), ...(Object.keys(overrides).length ? { overrides } : {}) };
 }
 
-const KIND_COUNTERS = { event: 'events', deadline: 'deadlines', milestone: 'milestones' } as const;
+const KIND_COUNTERS = { event: 'events', deadline: 'deadlines', milestone: 'milestones', memo: 'memos' } as const;
 
 function emptyResult(dryRun: boolean): AgendaImportResult {
-  return { dryRun, total: 0, created: 0, updated: 0, skipped: 0, events: 0, deadlines: 0, milestones: 0, repeating: 0, warnings: [], preview: [] };
+  return {
+    dryRun, total: 0, created: 0, updated: 0, skipped: 0, events: 0, deadlines: 0, milestones: 0, memos: 0, repeating: 0,
+    warnings: [], preview: [],
+  };
 }
 
 export function createAgendaIcs(deps: AgendaServiceDeps) {
@@ -49,6 +52,9 @@ export function createAgendaIcs(deps: AgendaServiceDeps) {
   }
 
   function fieldsFor(draft: IcsDraft, req: ImportOptions, data: AgendaFile): AgendaFields {
+    if (draft.kind === 'memo') {
+      return normalizeFields({ kind: 'memo', title: draft.title, notes: draft.notes, projectId: projectFor(draft, req) }, deps);
+    }
     const defaults = req.useDefaultReminders === false ? [] : data.settings.defaultReminders[draft.kind];
     return normalizeFields({
       kind: draft.kind, title: draft.title, allDay: draft.allDay, start: draft.start, end: draft.end,
@@ -60,27 +66,37 @@ export function createAgendaIcs(deps: AgendaServiceDeps) {
   /** The item a draft becomes: a fresh one, or the matching existing one with replaced fields. */
   function itemFor(draft: IcsDraft, fields: AgendaFields, existing: AgendaItem | undefined, now: number): AgendaItem {
     const base: AgendaItem = existing ?? {
-      id: deps.newId(), ...fields, startAt: 0, status: 'open', createdBy: { type: 'user' },
+      id: deps.newId(), kind: 'memo', title: draft.title, status: 'open', createdBy: { type: 'user' },
       reminderState: {}, createdAt: now, updatedAt: now,
     };
     const next = withFields({ ...base, icsUid: draft.icsUid }, fields, now);
-    delete next.exdates;
-    delete next.overrides;
-    Object.assign(next, keyedBySeries(fields, draft));
-    next.status = !next.repeat && next.kind === 'deadline' ? draft.status : 'open';
+    if (isTimed(next) && draft.kind !== 'memo') {
+      delete next.exdates;
+      delete next.overrides;
+      Object.assign(next, keyedBySeries(next, draft));
+      next.status = !next.repeat && next.kind === 'deadline' ? draft.status : 'open';
+    } else if (next.kind === 'memo' && draft.kind === 'memo') {
+      next.status = draft.status;
+      if (draft.status === 'done') next.completedAt = draft.completedAt ?? next.completedAt ?? now;
+      else delete next.completedAt;
+    }
     return next;
+  }
+
+  function previewRow(draft: IcsDraft, action: AgendaImportAction): AgendaImportResult['preview'][number] {
+    if (draft.kind === 'memo') return { title: draft.title, kind: draft.kind, repeating: false, action };
+    return { title: draft.title, kind: draft.kind, start: draft.start, timezone: draft.timezone, repeating: Boolean(draft.repeat), action };
   }
 
   function record(result: AgendaImportResult, draft: IcsDraft, action: AgendaImportAction, item?: AgendaItem): void {
     if (action === 'skip') result.skipped += 1;
-    else {
+    else if (item) {
+      const counter = KIND_COUNTERS[item.kind];
       result[action === 'create' ? 'created' : 'updated'] += 1;
-      result[KIND_COUNTERS[item!.kind]] = (result[KIND_COUNTERS[item!.kind]] ?? 0) + 1;
-      if (item!.repeat) result.repeating += 1;
+      result[counter] = (result[counter] ?? 0) + 1;
+      if (isTimed(item) && item.repeat) result.repeating += 1;
     }
-    if (result.preview.length < MAX_PREVIEW) {
-      result.preview.push({ title: draft.title, kind: draft.kind, start: draft.start, timezone: draft.timezone, repeating: Boolean(draft.repeat), action });
-    }
+    if (result.preview.length < MAX_PREVIEW) result.preview.push(previewRow(draft, action));
   }
 
   function planOne(draft: IcsDraft, req: ImportOptions, data: AgendaFile, items: AgendaItem[], result: AgendaImportResult): void {

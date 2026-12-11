@@ -10,8 +10,8 @@ import { MAX_ICS_BYTES } from '@domain/agenda/ics-import.js';
 import { projectStore } from '@domain/projects/project-store.js';
 import { agendaService, type AgendaService } from '@domain/agenda/agenda-service.js';
 import { coerceWall, parseOffset, parseWeekday, rangeBound, splitOccurrenceId } from '@domain/agenda/agenda-tool-args.js';
-import { itemView, listView } from '@domain/agenda/agenda-tool-format.js';
-import { AgendaError, invalid } from '@domain/agenda/agenda-validate.js';
+import { itemView, listView, memosView, nowLabel } from '@domain/agenda/agenda-tool-format.js';
+import { AgendaError, invalid, isTimed } from '@domain/agenda/agenda-validate.js';
 
 export interface AgendaWebhookReply {
   success: boolean;
@@ -87,9 +87,7 @@ function defaultProject(a: Args, deps: AgendaWebhookDeps): string | undefined {
   return caller && caller !== 'general' && deps.projectExists(caller) ? caller : undefined;
 }
 
-async function listOp(a: Args, deps: AgendaWebhookDeps): Promise<unknown> {
-  const tz = (await deps.service.settings()).defaultTimezone;
-  const now = deps.now();
+async function occurrencesOp(a: Args, deps: AgendaWebhookDeps, tz: string, now: number): Promise<Record<string, unknown>> {
   const from = a.from ? rangeBound(String(a.from), tz, 'from') : now;
   const days = Math.min(MAX_DAYS, Math.max(1, Number(a.days) || DEFAULT_DAYS));
   const to = a.to ? rangeBound(String(a.to), tz, 'to') : from + days * DAY_MS;
@@ -98,6 +96,20 @@ async function listOp(a: Args, deps: AgendaWebhookDeps): Promise<unknown> {
     query: str(a.query) || undefined,
   }));
   return listView(result, now, tz);
+}
+
+/** Dated items over the range, then memos (undated) in their own section: only memos for kind
+ *  "memo", none for another kind. */
+async function listOp(a: Args, deps: AgendaWebhookDeps): Promise<unknown> {
+  const tz = (await deps.service.settings()).defaultTimezone;
+  const now = deps.now();
+  const memoOnly = a.kind === 'memo';
+  const dated = memoOnly ? { now: nowLabel(now, tz) } : await occurrencesOp(a, deps, tz, now);
+  if (a.kind && !memoOnly) return dated;
+  const memos = await deps.service.memos(definedOnly({
+    projectId: str(a.project) || undefined, includeDone: a.include_done === true, query: str(a.query) || undefined,
+  }));
+  return { ...dated, ...(memoOnly || memos.length ? memosView(memos, now) : {}) };
 }
 
 async function addOp(a: Args, deps: AgendaWebhookDeps): Promise<unknown> {
@@ -122,7 +134,8 @@ function wakeArg(a: Args): AgendaPatch['wake'] {
 async function updateOp(a: Args, deps: AgendaWebhookDeps): Promise<unknown> {
   const { id, occurrence } = splitOccurrenceId(str(a.id), str(a.occurrence) || undefined);
   const current = await deps.service.get(id);
-  const tz = str(a.timezone) || current?.timezone || (await deps.service.settings()).defaultTimezone;
+  const zone = current && isTimed(current) ? current.timezone : '';
+  const tz = str(a.timezone) || zone || (await deps.service.settings()).defaultTimezone;
   const patch: AgendaPatch = definedOnly({ ...fieldsFrom(a, tz), status: a.status, wake: wakeArg(a) });
   const item = await deps.service.update(id, { occurrence, scope: a.scope, patch });
   return itemView(item, deps.now());

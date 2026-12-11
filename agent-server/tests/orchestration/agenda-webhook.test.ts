@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { timed } from '../domain/agenda/_timed.js';
 import type { AgendaFile } from '../../src/core/types/agenda.js';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -78,7 +79,7 @@ describe('/webhook/agenda', () => {
       id: 'ag_00000001', project: 'nimbus', reminders_min: [1440, 120], wakes_session: 'sess-1',
       next: { occurrence: 'ag_00000001@2026-12-12', local: '2026-12-12 23:59 AoE', utc: '2026-12-13T11:59:00Z', when: 'in 1d 18h' },
     });
-    expect(h.data().items[0].createdBy).toEqual({ type: 'agent', sessionId: 'sess-1' });
+    expect(timed(h.data().items[0]).createdBy).toEqual({ type: 'agent', sessionId: 'sess-1' });
   });
 
   test('add from a general session files no project', async () => {
@@ -105,15 +106,15 @@ describe('/webhook/agenda', () => {
     const h = harness();
     await h.call('add', { kind: 'deadline', title: 'Weekly report', start: '2026-12-18T17:00', repeat: { freq: 'weekly' } });
     expect((await h.call('update', { id: 'ag_00000001@2026-12-18', status: 'done' })).success).toBe(true);
-    expect(h.data().items[0].overrides).toEqual({ '2026-12-18': { status: 'done' } });
+    expect(timed(h.data().items[0]).overrides).toEqual({ '2026-12-18': { status: 'done' } });
     expect((await h.call('update', { id: 'ag_00000001', location: 'Lab', wake_me: true })).success).toBe(true);
     expect(h.data().items[0]).toMatchObject({ location: 'Lab', wake: { sessionId: 'sess-1' } });
     await h.call('update', { id: 'ag_00000001', location: '', wake_me: false });
-    expect(h.data().items[0].location).toBeUndefined();
-    expect(h.data().items[0].wake).toBeUndefined();
+    expect(timed(h.data().items[0]).location).toBeUndefined();
+    expect(timed(h.data().items[0]).wake).toBeUndefined();
     const del = await h.call('delete', { id: 'ag_00000001@2026-12-25' });
     expect(del.data).toEqual({ deleted: 'ag_00000001', occurrence: '2026-12-25', scope: 'this' });
-    expect(h.data().items[0].exdates).toEqual(['2026-12-25']);
+    expect(timed(h.data().items[0]).exdates).toEqual(['2026-12-25']);
   });
 
   test('errors come back as readable messages', async () => {
@@ -143,5 +144,68 @@ describe('/webhook/agenda', () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('/webhook/agenda memos', () => {
+  async function seeded() {
+    const h = harness();
+    await h.call('add', { kind: 'event', title: 'Sync', start: '2026-12-14 10:00' });
+    await h.call('add', { kind: 'memo', title: 'Order reagents', notes: 'two boxes\nfrom the usual vendor' });
+    await h.call('add', { kind: 'memo', title: 'Book the room', project: 'general' });
+    await h.call('add', { kind: 'memo', title: 'Old note' });
+    await h.call('update', { id: 'ag_00000004', status: 'done' });
+    return h;
+  }
+
+  test('add takes a memo without start and answers in memo shape', async () => {
+    const h = harness();
+    const added = await h.call('add', { kind: 'memo', title: 'Order reagents', notes: 'two boxes' });
+    expect(added).toEqual({
+      success: true,
+      data: { kind: 'memo', id: 'ag_00000001', title: 'Order reagents', status: 'open', created: 'now', project: 'nimbus', notes: 'two boxes' },
+    });
+    const withTime = await h.call('add', { kind: 'memo', title: 'x', start: '2026-12-14' });
+    expect(withTime).toEqual({ success: false, error: 'A memo has no time, time zone, reminders, repeat, location or wake' });
+    expect((await h.call('add', { kind: 'memo', title: 'x', wake_me: true })).success).toBe(false);
+  });
+
+  test('list puts open memos in their own section, filtered like the rest', async () => {
+    const h = await seeded();
+    const all = (await h.call('list', {})).data as Record<string, any>;
+    expect(all.occurrences.map((o: any) => o.title)).toEqual(['Sync']);
+    // Same creation time here, so insertion order; the order itself is covered with the service.
+    expect(all.memos).toEqual([
+      { id: 'ag_00000002', title: 'Order reagents', status: 'open', created: 'now', project: 'nimbus', notes: 'two boxes from the usual vendor' },
+      { id: 'ag_00000003', title: 'Book the room', status: 'open', created: 'now', project: 'general' },
+    ]);
+    const done = (await h.call('list', { include_done: true })).data as Record<string, any>;
+    expect(done.memos.map((m: any) => [m.title, m.status, m.done])).toEqual([
+      ['Order reagents', 'open', undefined], ['Book the room', 'open', undefined], ['Old note', 'done', 'now'],
+    ]);
+    const nimbus = (await h.call('list', { project: 'nimbus', query: 'vendor' })).data as Record<string, any>;
+    expect(nimbus.memos.map((m: any) => m.title)).toEqual(['Order reagents']);
+  });
+
+  test('kind "memo" lists only memos; another kind leaves them out', async () => {
+    const h = await seeded();
+    const memos = (await h.call('list', { kind: 'memo' })).data as Record<string, any>;
+    expect(Object.keys(memos)).toEqual(['now', 'memos']);
+    expect(memos.memos).toHaveLength(2);
+    const events = (await h.call('list', { kind: 'event' })).data as Record<string, any>;
+    expect(Object.keys(events)).toEqual(['now', 'occurrences']);
+    const none = harness();
+    expect(Object.keys((await none.call('list', {})).data as object)).toEqual(['now', 'occurrences']);
+    expect((await none.call('list', { kind: 'memo' })).data).toMatchObject({ memos: [] });
+  });
+
+  test('update converts both ways', async () => {
+    const h = harness();
+    await h.call('add', { kind: 'event', title: 'Sync', start: '2026-12-14 10:00', end: '2026-12-14 11:00', wake_me: true });
+    const memo = await h.call('update', { id: 'ag_00000001', kind: 'memo' });
+    expect(memo.data).toMatchObject({ kind: 'memo', title: 'Sync', status: 'open' });
+    expect(h.data().items[0]).not.toHaveProperty('wake');
+    const back = await h.call('update', { id: 'ag_00000001', kind: 'deadline', start: '2026-12-20 17:00' });
+    expect(back.data).toMatchObject({ kind: 'deadline', start: '2026-12-20T17:00', timezone: DENVER, reminders_min: [1440, 120] });
   });
 });

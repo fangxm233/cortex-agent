@@ -2,7 +2,7 @@
 // exdates and overrides) inside a time window. Dates are generated in the item's own wall clock and
 // converted to instants one by one, which is what keeps a 10:00 meeting at 10:00 across DST.
 
-import type { AgendaItem, AgendaRepeat, AgendaStatus } from '@core/types/agenda.js';
+import type { AgendaTimedItem, AgendaRepeat, AgendaStatus } from '@core/types/agenda.js';
 import {
   addDays, datePart, dayNumber, epochToWall, formatWall, isValidDate, parseWall, timePart, wallToEpoch, weekdayOf,
 } from './zoned-time.js';
@@ -14,7 +14,7 @@ const MAX_YEAR = 9999;
 const ALL_DAY_ANCHOR = 'T09:00';
 
 /** The fields expansion reads. */
-export type SeriesShape = Pick<AgendaItem,
+export type SeriesShape = Pick<AgendaTimedItem,
   'kind' | 'title' | 'allDay' | 'start' | 'end' | 'timezone' | 'repeat' | 'exdates' | 'overrides' | 'status' | 'location' | 'notes'>;
 
 export interface Occurrence {
@@ -79,7 +79,7 @@ const GENERATORS: Record<AgendaRepeat['freq'], (start: string, r: AgendaRepeat) 
 };
 
 /** Original occurrence dates in order, honouring until/count but not exdates. */
-export function* seriesDates(item: Pick<AgendaItem, 'start' | 'repeat'>): Generator<string> {
+export function* seriesDates(item: Pick<AgendaTimedItem, 'start' | 'repeat'>): Generator<string> {
   const first = datePart(item.start);
   const r = item.repeat;
   if (!r) {
@@ -95,7 +95,7 @@ export function* seriesDates(item: Pick<AgendaItem, 'start' | 'repeat'>): Genera
 }
 
 /** True when `date` is one of the rule's original dates. */
-export function isSeriesDate(item: Pick<AgendaItem, 'start' | 'repeat'>, date: string): boolean {
+export function isSeriesDate(item: Pick<AgendaTimedItem, 'start' | 'repeat'>, date: string): boolean {
   for (const d of seriesDates(item)) {
     if (d >= date) return d === date;
   }
@@ -103,7 +103,7 @@ export function isSeriesDate(item: Pick<AgendaItem, 'start' | 'repeat'>, date: s
 }
 
 /** Zero-based position of `date` in the series; -1 when it is not a series date. */
-export function seriesIndex(item: Pick<AgendaItem, 'start' | 'repeat'>, date: string): number {
+export function seriesIndex(item: Pick<AgendaTimedItem, 'start' | 'repeat'>, date: string): number {
   let i = 0;
   for (const d of seriesDates(item)) {
     if (d >= date) return d === date ? i : -1;
@@ -129,7 +129,7 @@ function allDayTiming(start: string, end: string | undefined, tz: string): Timin
 }
 
 /** Instants of an occurrence's wall times. */
-export function timingOf(item: Pick<AgendaItem, 'allDay' | 'timezone'>, start: string, end?: string): Timing {
+export function timingOf(item: Pick<AgendaTimedItem, 'allDay' | 'timezone'>, start: string, end?: string): Timing {
   if (item.allDay) return allDayTiming(datePart(start), end && datePart(end), item.timezone);
   const startAt = wallToEpoch(start, item.timezone);
   const endAt = end ? wallToEpoch(end, item.timezone) : undefined;
@@ -211,7 +211,7 @@ function epochDate(ms: number, tz: string): string {
 }
 
 /** The last original date of a terminating series; null when it repeats forever. */
-export function lastSeriesDate(item: Pick<AgendaItem, 'start' | 'repeat'>): string | null {
+export function lastSeriesDate(item: Pick<AgendaTimedItem, 'start' | 'repeat'>): string | null {
   if (item.repeat && !item.repeat.until && !item.repeat.count) return null;
   let last: string | null = null;
   for (const d of seriesDates(item)) last = d;

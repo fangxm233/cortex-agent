@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { timed, timedDrafts } from './_timed.js';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -37,7 +38,7 @@ async function code(p: Promise<unknown>): Promise<string | null> {
 describe('milestone validation', () => {
   test('takes the milestone default reminders; no end; no done', async () => {
     const h = harness();
-    const m = await h.service.add({ kind: 'milestone', title: 'RSS results', start: '2026-12-14' }, by);
+    const m = timed(await h.service.add({ kind: 'milestone', title: 'RSS results', start: '2026-12-14' }, by));
     expect(m).toMatchObject({ kind: 'milestone', allDay: true, reminders: [0], status: 'open' });
     expect(await code(h.service.add({ kind: 'milestone', title: 'x', start: '2026-12-14T10:00', end: '2026-12-14T11:00' }, by))).toBe('invalid-args');
     expect(await code(h.service.update(m.id, { patch: { status: 'done' } }))).toBe('invalid-args');
@@ -46,8 +47,8 @@ describe('milestone validation', () => {
 
   test('switching an event with an end to a milestone drops the end', async () => {
     const h = harness();
-    const ev = await h.service.add({ kind: 'event', title: 'Talk', start: '2026-12-14T10:00', end: '2026-12-14T11:00' }, by);
-    const m = await h.service.update(ev.id, { patch: { kind: 'milestone' } });
+    const ev = timed(await h.service.add({ kind: 'event', title: 'Talk', start: '2026-12-14T10:00', end: '2026-12-14T11:00' }, by));
+    const m = timed(await h.service.update(ev.id, { patch: { kind: 'milestone' } }));
     expect(m.kind).toBe('milestone');
     expect(m.end).toBeUndefined();
     expect(m.endAt).toBeUndefined();
@@ -55,7 +56,7 @@ describe('milestone validation', () => {
 
   test('a repeating milestone refuses done on an occurrence too', async () => {
     const h = harness();
-    const m = await h.service.add({ kind: 'milestone', title: 'Release', start: '2026-12-14', repeat: { freq: 'monthly', interval: 1 } }, by);
+    const m = timed(await h.service.add({ kind: 'milestone', title: 'Release', start: '2026-12-14', repeat: { freq: 'monthly', interval: 1 } }, by));
     expect(await code(h.service.update(m.id, { occurrence: '2026-12-14', patch: { status: 'done' } }))).toBe('invalid-args');
   });
 
@@ -124,7 +125,7 @@ describe('milestone ICS', () => {
     expect(text).toContain('DTSTART:20261214T120000Z\r\nDTEND:20261214T120000Z');
     expect(text).toContain('DTSTART;VALUE=DATE:20261220\r\nDTEND;VALUE=DATE:20261221');
     expect(text.match(/X-CORTEX-KIND:milestone/g)).toHaveLength(2);
-    const drafts = parseIcs(text, { defaultTimezone: UTC, now: NOW, onlyFuture: false }).drafts;
+    const drafts = timedDrafts(parseIcs(text, { defaultTimezone: UTC, now: NOW, onlyFuture: false }).drafts);
     expect(drafts.map(d => [d.kind, d.start, d.end, d.allDay, d.reminders])).toEqual([
       ['milestone', '2026-12-14T12:00', undefined, false, [1440]],
       ['milestone', '2026-12-20', undefined, true, [0]],

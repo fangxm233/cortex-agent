@@ -37,6 +37,17 @@ describe('agenda.* through the ui-service', () => {
     expect(list.ok && list.data.occurrences.map(o => o.occurrence)).toEqual(['2026-12-14']);
   });
 
+  test('a memo goes in through agenda.add and comes out of agenda.memos only', async () => {
+    const ui = setup();
+    const added = await ui.mutate('agenda.add', { kind: 'memo', title: 'Order reagents' });
+    expect(added).toMatchObject({ ok: true, data: { kind: 'memo', allDay: false, reminders: [] } });
+    expect(added.ok && 'start' in added.data).toBe(false);
+    const memos = await ui.query('agenda.memos', { includeDone: true });
+    expect(memos.ok && memos.data.map((m) => m.title)).toEqual(['Order reagents']);
+    const list = await ui.query('agenda.list', { from: 0, to: Date.parse('2027-12-31T00:00:00Z') });
+    expect(list.ok && list.data.items).toEqual([]);
+  });
+
   test('errors map to ui-service codes', async () => {
     const ui = setup();
     expect(await ui.query('agenda.get', { id: 'ag_missing1' })).toMatchObject({ ok: false, code: 'not-found' });

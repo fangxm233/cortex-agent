@@ -40,10 +40,27 @@ export interface AgendaReminderState {
   fired: number[];
 }
 
-export interface AgendaItem {
+/** What every stored item has. */
+interface AgendaItemBase {
   id: string;
   kind: AgendaKind;
   title: string;
+  projectId?: string;
+  notes?: string;
+  /** Non-repeating items only; a repeating item's occurrences carry their own in `overrides`. */
+  status: AgendaStatus;
+  createdBy: AgendaCreatedBy;
+  /** UID of the calendar file entry this item was imported from. */
+  icsUid?: string;
+  /** Always empty for a memo. */
+  reminderState: Record<string, AgendaReminderState>;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** An event, deadline or milestone: an item on the calendar. */
+export interface AgendaTimedItem extends AgendaItemBase {
+  kind: AgendaTimedKind;
   allDay: boolean;
   /** Wall clock in `timezone`: 'YYYY-MM-DDTHH:mm', or 'YYYY-MM-DD' when allDay. */
   start: string;
@@ -55,25 +72,23 @@ export interface AgendaItem {
   startAt: number;
   endAt?: number;
   location?: string;
-  projectId?: string;
-  notes?: string;
   /** Minutes before the anchor; 0 = at the time. */
   reminders: number[];
-  /** Non-repeating items only; a repeating item's occurrences carry their own in `overrides`. */
-  status: AgendaStatus;
   repeat?: AgendaRepeat;
   exdates?: string[];
   overrides?: Record<string, AgendaOverride>;
   wake?: { sessionId: string };
-  createdBy: AgendaCreatedBy;
-  /** UID of the calendar file entry this item was imported from. */
-  icsUid?: string;
-  reminderState: Record<string, AgendaReminderState>;
-  createdAt: number;
-  updatedAt: number;
-  /** Memos only: when it was marked done. */
+}
+
+/** An undated note or to-do. */
+export interface AgendaMemo extends AgendaItemBase {
+  kind: 'memo';
+  /** Set when marked done, cleared when reopened. */
   completedAt?: number;
 }
+
+/** A stored item. Narrow on `kind` before touching time fields: only timed items have them. */
+export type AgendaItem = AgendaTimedItem | AgendaMemo;
 
 export interface AgendaSettings {
   defaultTimezone: string;
