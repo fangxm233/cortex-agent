@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ToastInput } from '@/design';
 import type { UseNotificationFeedOptions } from './useNotificationFeed';
 import type { NotificationItem } from './notification-vm';
+import type { AgendaReminderFeedOptions } from './useAgendaReminderFeed';
 
 const harness = vi.hoisted(() => ({
   pathname: '/workbench',
@@ -15,6 +16,8 @@ const harness = vi.hoisted(() => ({
   sessions: vi.fn(),
   notices: [] as Array<{ onclick: null | (() => void); close: () => void }>,
   focus: vi.fn(),
+  openAgenda: vi.fn(),
+  reminderOptions: null as AgendaReminderFeedOptions | null,
 }));
 
 vi.mock('react-router-dom', () => ({
@@ -56,6 +59,13 @@ vi.mock('./useNotificationFeed', () => ({
   },
 }));
 
+vi.mock('@/features/agenda/useAgendaModal', () => ({ useAgendaModal: () => ({ open: harness.openAgenda }) }));
+
+vi.mock('./useAgendaReminderFeed', async (original) => ({
+  ...await original<object>(),
+  useAgendaReminderFeed: (options: AgendaReminderFeedOptions) => { harness.reminderOptions = options; },
+}));
+
 import { NotificationMount } from './NotificationMount';
 
 function item(overrides: Partial<NotificationItem> = {}): NotificationItem {
@@ -87,6 +97,7 @@ beforeEach(() => {
   harness.navigate.mockReset();
   harness.setSelectedSession.mockReset();
   harness.setCurrentProject.mockReset();
+  harness.openAgenda.mockReset();
   act(() => { mounted = create(<NotificationMount />); });
 });
 
@@ -94,6 +105,38 @@ afterEach(() => {
   if (mounted) act(() => mounted?.unmount());
   mounted = null;
   vi.unstubAllGlobals();
+});
+
+const reminder = () => item({ id: 'ag_1@2026-12-14:1:15', sessionId: '', title: 'Sync', meta: 'Starts in 15m',
+  agenda: { itemId: 'ag_1', occurrence: '2026-12-14' } });
+
+describe('NotificationMount agenda reminders', () => {
+  it('raises a resident bubble whose View opens the agenda on the item', () => {
+    act(() => harness.reminderOptions?.publish(reminder()));
+    expect(harness.toasts[0]).toMatchObject({ title: 'Sync', description: 'Starts in 15m', duration: Infinity });
+    act(() => harness.toasts[0].actions?.[0].onClick());
+    expect(harness.openAgenda).toHaveBeenCalledWith({ itemId: 'ag_1', occurrence: '2026-12-14' });
+  });
+
+  it('notifies the OS in the background and opens the item on click', async () => {
+    vi.stubGlobal('document', { visibilityState: 'hidden', hasFocus: () => false });
+    await expect(harness.reminderOptions?.externalDelivery?.(reminder())).resolves.toBe(true);
+    await act(async () => { harness.notices[0].onclick?.(); });
+    expect(harness.openAgenda).toHaveBeenCalledWith({ itemId: 'ag_1', occurrence: '2026-12-14' });
+    expect(harness.navigate).not.toHaveBeenCalled();
+  });
+
+  it('routes a retained desktop click on a reminder to the agenda', async () => {
+    act(() => mounted?.unmount());
+    vi.stubGlobal('__CORTEX_DESKTOP__', true);
+    vi.stubGlobal('__CORTEX_DESKTOP_CONFIG', { serverUrl: 'https://a', token: 'one' });
+    const action = { actionId: 'a2', serverUrl: 'https://a', agendaItemId: 'ag_1', agendaOccurrence: '2026-12-14' };
+    const invoke = vi.fn(async (command) => command === 'desktop_notifications_pending' ? { actions: [action] } : undefined);
+    vi.stubGlobal('__TAURI__', { core: { invoke }, event: { listen: async () => vi.fn() } });
+    await act(async () => { mounted = create(<NotificationMount />); });
+    expect(harness.openAgenda).toHaveBeenCalledWith({ itemId: 'ag_1', occurrence: '2026-12-14' });
+    expect(invoke).toHaveBeenLastCalledWith('desktop_notifications_ack', { actionId: 'a2' });
+  });
 });
 
 describe('NotificationMount', () => {

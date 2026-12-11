@@ -7,7 +7,8 @@ import { notificationForeground } from '@/features/notifications/local-notificat
 import { notificationToast } from '@/features/notifications/publish-notification';
 import { useLocalNotificationDelivery, type NotificationSession } from '@/features/notifications/useLocalNotificationDelivery';
 import type { NotificationItem } from '@/features/notifications/notification-vm';
-import { sessionPathId } from './m-notification-routing';
+import { agendaItemPath, sessionPathId } from './m-notification-routing';
+import { useMobileReminders } from './useMobileReminders';
 import { MNotificationBanners } from './MNotificationToaster';
 
 function useBrowserSessionRoute() {
@@ -24,12 +25,17 @@ export function MBrowserNotificationMount() {
   const navigate = useBrowserSessionRoute();
   const pathname = useRef(useLocation().pathname);
   pathname.current = useLocation().pathname;
-  const externalDelivery = useLocalNotificationDelivery(navigate);
+  const routerNavigate = useNavigate();
+  const openAgenda = useCallback((focus: { itemId: string; occurrence?: string }) => {
+    routerNavigate(agendaItemPath(focus.itemId, focus.occurrence));
+  }, [routerNavigate]);
+  const externalDelivery = useLocalNotificationDelivery(navigate, openAgenda);
   const isSessionOpen = useCallback((id: string) => notificationForeground()
     && sessionPathId(pathname.current) === id, []);
   const publish = useCallback((item: NotificationItem) => {
     toast(notificationToast(item, item.sessionId ? () => navigate(item) : undefined));
   }, [navigate, toast]);
   useNotificationFeed({ isSessionOpen, publish, externalDelivery });
+  useMobileReminders(externalDelivery);
   return <MNotificationBanners />;
 }

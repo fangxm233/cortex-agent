@@ -15,6 +15,7 @@ fn post(queue: &mut Queue, config: &ConnectionConfig) -> String {
             RoutingData {
                 session_id: Some("session".into()),
                 project_id: Some("project".into()),
+                ..Default::default()
             },
         )
         .unwrap()

@@ -44,11 +44,25 @@ async function approvalRoute(data: Record<string, unknown>, lookup: Notification
   return { path, projectId: approval.projectId ?? undefined };
 }
 
+/** The agenda screen opened on one item (and occurrence). */
+export function agendaItemPath(itemId: string, occurrence?: string): string {
+  const query = new URLSearchParams({ item: itemId });
+  if (occurrence) query.set('occurrence', occurrence);
+  return `/m/agenda?${query.toString()}`;
+}
+
+/** An agenda reminder opens the agenda on its item. */
+function agendaRoute(data: Record<string, unknown>): NotificationRoute {
+  const itemId = notificationTargetId(data.itemId);
+  return { path: itemId ? agendaItemPath(itemId, notificationTargetId(data.occurrence)) : '/m/agenda' };
+}
+
 export async function resolveNotificationRoute(
   data: Record<string, unknown>, lookup: NotificationLookups,
 ): Promise<NotificationRoute> {
   const kind = data.kind ?? (data.sessionId ? 'session' : 'sessions');
   if (kind === 'session') return sessionRoute(data, lookup);
   if (kind === 'approvals') return approvalRoute(data, lookup);
+  if (kind === 'agenda') return agendaRoute(data);
   return { path: '/m/sessions' };
 }

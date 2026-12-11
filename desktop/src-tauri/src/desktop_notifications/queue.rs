@@ -11,6 +11,11 @@ pub struct RoutingData {
     pub session_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project_id: Option<String>,
+    /// An agenda reminder's item and occurrence date: a click opens that item.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agenda_item_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agenda_occurrence: Option<String>,
 }
 
 #[derive(Clone, Serialize)]

@@ -115,12 +115,18 @@ export interface NativeCrashRecord {
   appVersion: string;
 }
 
-export interface DesktopNotificationAction {
+export type DesktopNotificationAction = DesktopNotificationTarget & {
   actionId: string;
   serverUrl: string;
+};
+
+/** What a desktop notification click routes to; shells older than agenda reminders drop the agenda pair. */
+export type DesktopNotificationTarget = {
   sessionId?: string;
   projectId?: string;
-}
+  agendaItemId?: string;
+  agendaOccurrence?: string;
+};
 
 /** Connection metadata returned/injected by the shell; older shells omit onboarding intent. */
 export interface NativePageConfig {
@@ -131,7 +137,7 @@ export interface NativePageConfig {
 
 interface NativeCommandMap {
   desktop_notifications_post: {
-    args: { title: string; body: string; data?: { sessionId?: string; projectId?: string }; action?: string };
+    args: { title: string; body: string; data?: DesktopNotificationTarget; action?: string };
     result: void;
   };
   desktop_notifications_pending: { args: undefined; result: { actions: DesktopNotificationAction[] } };

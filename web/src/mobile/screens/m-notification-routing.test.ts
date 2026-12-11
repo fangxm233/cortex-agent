@@ -26,6 +26,14 @@ describe('mobile notification target validation', () => {
       .toEqual({ path: '/m/approvals?approvalId=approval%2Fwith%3F%23', projectId: 'other-project' });
   });
 
+  it('opens an agenda reminder on its item, or the agenda when the item id is unusable', async () => {
+    const lookup = lookups();
+    expect(await resolveNotificationRoute({ kind: 'agenda', itemId: 'ag_1', occurrence: '2026-12-14', projectId: 'forged' }, lookup))
+      .toEqual({ path: '/m/agenda?item=ag_1&occurrence=2026-12-14' });
+    expect(await resolveNotificationRoute({ kind: 'agenda', itemId: '\u0000' }, lookup)).toEqual({ path: '/m/agenda' });
+    expect(lookup.session).not.toHaveBeenCalled();
+  });
+
   it('routes unknown and deleted targets to their safe lists', async () => {
     const lookup = lookups();
     expect(await resolveNotificationRoute({ kind: 'javascript:alert(1)' }, lookup)).toEqual({ path: '/m/sessions' });
