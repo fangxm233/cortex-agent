@@ -50,7 +50,7 @@ const target = {
   scope: z.enum(['this', 'following', 'all']).optional().describe('Repeating items: default "this" with an occurrence, else "all".'),
 };
 
-export function registerAgendaTools(server: McpServer, ctx: CortexToolContext): void {
+function registerAgendaItemTools(server: McpServer, ctx: CortexToolContext): void {
   server.tool(
     'agenda_list',
     'List agenda events and deadlines (each repeat expanded), plus open overdue deadlines. Times come in the item zone and UTC, with how far from now.',
@@ -93,6 +93,9 @@ export function registerAgendaTools(server: McpServer, ctx: CortexToolContext): 
     (args: any) => reply(() => proxy(ctx, 'update', args)),
   );
 
+}
+
+function registerAgendaIcsTools(server: McpServer, ctx: CortexToolContext): void {
   server.tool(
     'agenda_import',
     'Import an .ics calendar (file on the server host, or http(s)/webcal URL fetched once) into the agenda. Entries with a UID already imported are updated (or skipped). Use dry_run to preview.',
@@ -116,11 +119,15 @@ export function registerAgendaTools(server: McpServer, ctx: CortexToolContext): 
     },
     (args: any) => reply(() => proxy(ctx, 'export', args)),
   );
+}
 
+export function registerAgendaTools(server: McpServer, ctx: CortexToolContext): void {
+  registerAgendaItemTools(server, ctx);
   server.tool(
     'agenda_delete',
     'Delete an agenda item, one occurrence, or this-and-following occurrences.',
     target,
     (args: any) => reply(() => proxy(ctx, 'delete', args)),
   );
+  registerAgendaIcsTools(server, ctx);
 }
