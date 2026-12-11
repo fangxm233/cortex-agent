@@ -253,6 +253,13 @@ describe('memo kind', () => {
     expect(buildPatch(event, { ...changeKind(event, 'memo', settings, clock), title: 'Call back', location: 'Lab' })).toEqual({ kind: 'memo', title: 'Call back' });
   });
 
+  it('patches only its own fields onto a memo that stays a memo, whatever time the form holds', () => {
+    const initial = formFromItem(memo);
+    const edited = { ...initial, title: 'Buy tape x2', notes: 'Wide rolls', startDate: '2026-12-20', startTime: '10:00', timezone: DENVER, location: 'Lab', reminders: [15] };
+    expect(buildPatch(initial, edited)).toEqual({ title: 'Buy tape x2', notes: 'Wide rolls' });
+    expect(buildPatch(initial, { ...initial, startDate: '2026-12-20', timezone: DENVER })).toEqual({});
+  });
+
   it('turns a repeating item into a memo only as a whole series', () => {
     const series = item({ repeat: { freq: 'weekly', interval: 1 } });
     expect(saveScopes(series, ['kind'], 'memo')).toEqual(['all']);
