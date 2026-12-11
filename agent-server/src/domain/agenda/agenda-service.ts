@@ -191,10 +191,12 @@ export type AgendaService = ReturnType<typeof createAgendaService>;
 
 export const agendaRepo = new AgendaRepo({ timeZone: systemTimeZone });
 
-export const agendaService: AgendaService = createAgendaService({
+export const productionAgendaDeps: AgendaServiceDeps = {
   repo: agendaRepo,
   publish: (event) => jobCtx.bus?.publish(event),
   now: () => Date.now(),
   newId: newAgendaId,
   projectExists: (id) => projectStore.exists(id),
-});
+};
+
+export const agendaService: AgendaService = createAgendaService(productionAgendaDeps);

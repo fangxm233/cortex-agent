@@ -206,3 +206,47 @@ export interface AgendaListQuery {
   /** Case-insensitive match on title, location and notes. */
   query?: string;
 }
+
+export type AgendaImportAction = 'create' | 'update' | 'skip';
+
+export interface AgendaImportRequest {
+  /** Exactly one of text and url. */
+  text?: string;
+  /** http(s) or webcal; fetched by the server. */
+  url?: string;
+  /** Files every imported item under this project; null = none; absent = the file's own project hint. */
+  projectId?: string | null;
+  /** Default true: skip items and series that ended before now. */
+  onlyFuture?: boolean;
+  /** Default true: entries without alarms get the default reminders of their kind. */
+  useDefaultReminders?: boolean;
+  /** Default 'update': an entry whose UID matches an existing item replaces it. */
+  onConflict?: 'update' | 'skip';
+  dryRun?: boolean;
+}
+
+export interface AgendaImportResult {
+  dryRun: boolean;
+  total: number;
+  created: number;
+  updated: number;
+  skipped: number;
+  events: number;
+  deadlines: number;
+  repeating: number;
+  /** Server locale, at most 50. */
+  warnings: string[];
+  /** The first 20 entries and what the import does with each. */
+  preview: { title: string; kind: AgendaKind; start: string; timezone: string; repeating: boolean; action: AgendaImportAction }[];
+}
+
+export interface AgendaExportRequest {
+  projectId?: string;
+  ids?: string[];
+}
+
+export interface AgendaExportResult {
+  filename: string;
+  text: string;
+  count: number;
+}
