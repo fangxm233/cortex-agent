@@ -1,10 +1,11 @@
-import { useRef, type CSSProperties } from 'react';
+import { useRef, type CSSProperties, type ReactNode } from 'react';
 import { Button, IconButton, SegmentedControl } from '@/design';
 import { fmt, useVocab, type Vocab } from '@/i18n';
 import type { AgendaConflict, AgendaImportResult } from './agenda-types';
 import { IMPORT_KEEP_PROJECT, IMPORT_NO_PROJECT, importError, type ImportError, type ImportForm, type ImportSource } from './agenda-import-vm';
 import { CheckField, ChoiceField, Field, FieldVariantContext, TextField, type ChoiceOption, type FieldVariant } from './agenda-field-kit';
 import { CloseGlyph, FlagGlyph, RepeatGlyph } from './AgendaGlyphs';
+import { useAgendaImport } from './useAgendaImport';
 
 // ICS import: a file (read here, in the browser) or a link (fetched by the server), the options,
 // then a dry-run preview of what would be created, updated or skipped before anything is written.
@@ -103,30 +104,85 @@ function SourceFields({ form, onChange, onFile }: Pick<AgendaImportPanelProps, '
   );
 }
 
-export function AgendaImportPanel(props: AgendaImportPanelProps): JSX.Element {
+function useImportState(props: AgendaImportPanelProps) {
   const L = useVocab();
-  const { form, preview, pending, variant } = props;
-  const error = importError(form);
-  const showError = error && error !== 'source' ? L[ERROR_KEY[error]] : null;
-  const canImport = !!preview && !error && preview.created + preview.updated > 0;
+  const error = importError(props.form);
+  return {
+    error,
+    message: error && error !== 'source' ? L[ERROR_KEY[error]] : null,
+    canImport: !!props.preview && !error && props.preview.created + props.preview.updated > 0,
+  };
+}
+
+function Body({ props, message, previewButton }: { props: AgendaImportPanelProps; message: string | null; previewButton?: ReactNode }) {
   return (
-    <FieldVariantContext.Provider value={variant}>
-      <div data-agenda-import style={{ display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%' }}>
-        {variant === 'desktop' && <div style={{ display: 'flex', alignItems: 'center', padding: '12px 10px 8px 16px', flex: 'none' }}>
-          <span style={{ fontSize: 14, fontWeight: 620, color: 'var(--proto-ink)' }}>{L.agImportIcs}</span>
-          <IconButton label={L.cmClose} size={26} onClick={props.onClose} style={{ marginLeft: 'auto' }}><CloseGlyph size={12} /></IconButton>
-        </div>}
-        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '4px 16px 16px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <SourceFields form={form} onChange={props.onChange} onFile={props.onFile} />
-          {showError && <div role="alert" style={{ fontSize: 11.5, color: 'var(--proto-danger)' }}>{showError}</div>}
-          <Options form={form} projects={props.projects} onChange={props.onChange} />
-          {preview && <Preview result={preview} />}
-        </div>
-        <div style={{ flex: 'none', display: 'flex', gap: 8, padding: '10px 16px 14px', borderTop: '1px solid var(--proto-line-2)' }}>
-          <Button variant="secondary" data-agenda-import-preview-button disabled={!!error || pending} onClick={props.onPreview} style={{ marginLeft: 'auto' }}>{L.agPreview}</Button>
-          <Button variant="primary" data-agenda-import-confirm disabled={!canImport || pending} onClick={props.onConfirm}>{L.agImportConfirm}</Button>
-        </div>
+    <>
+      <SourceFields form={props.form} onChange={props.onChange} onFile={props.onFile} />
+      {message && <div role="alert" style={{ fontSize: 11.5, color: 'var(--proto-danger)' }}>{message}</div>}
+      <Options form={props.form} projects={props.projects} onChange={props.onChange} />
+      {previewButton}
+      {props.preview && <Preview result={props.preview} />}
+    </>
+  );
+}
+
+function DesktopLayout(props: AgendaImportPanelProps) {
+  const L = useVocab();
+  const { error, message, canImport } = useImportState(props);
+  return (
+    <div data-agenda-import style={{ display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%' }}>
+      <div style={{ display: 'flex', alignItems: 'center', padding: '12px 10px 8px 16px', flex: 'none' }}>
+        <span style={{ fontSize: 14, fontWeight: 620, color: 'var(--proto-ink)' }}>{L.agImportIcs}</span>
+        <IconButton label={L.cmClose} size={26} onClick={props.onClose} style={{ marginLeft: 'auto' }}><CloseGlyph size={12} /></IconButton>
       </div>
+      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '4px 16px 16px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <Body props={props} message={message} />
+      </div>
+      <div style={{ flex: 'none', display: 'flex', gap: 8, padding: '10px 16px 14px', borderTop: '1px solid var(--proto-line-2)' }}>
+        <Button variant="secondary" data-agenda-import-preview-button disabled={!!error || props.pending} onClick={props.onPreview} style={{ marginLeft: 'auto' }}>{L.agPreview}</Button>
+        <Button variant="primary" data-agenda-import-confirm disabled={!canImport || props.pending} onClick={props.onConfirm}>{L.agImportConfirm}</Button>
+      </div>
+    </div>
+  );
+}
+
+/** Phone sheet: Cancel · title · Import on top, like the item editor; Preview sits under the options. */
+function MobileLayout(props: AgendaImportPanelProps) {
+  const L = useVocab();
+  const { error, message, canImport } = useImportState(props);
+  const previewButton = (
+    <Button variant="secondary" data-agenda-import-preview-button disabled={!!error || props.pending} onClick={props.onPreview}>{L.agPreview}</Button>
+  );
+  return (
+    <div data-agenda-import style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <Button variant="ghost" onClick={props.onClose}>{L.cancel}</Button>
+        <span style={{ flex: 1, textAlign: 'center', fontSize: 15, fontWeight: 620, color: 'var(--proto-ink)' }}>{L.agImportIcs}</span>
+        <Button variant="primary" data-agenda-import-confirm disabled={!canImport || props.pending} onClick={props.onConfirm}>{L.agImportConfirm}</Button>
+      </div>
+      <Body props={props} message={message} previewButton={previewButton} />
+    </div>
+  );
+}
+
+export function AgendaImportPanel(props: AgendaImportPanelProps): JSX.Element {
+  return (
+    <FieldVariantContext.Provider value={props.variant}>
+      {props.variant === 'desktop' ? <DesktopLayout {...props} /> : <MobileLayout {...props} />}
     </FieldVariantContext.Provider>
+  );
+}
+
+/** The panel with its own import state; mounting it starts a fresh form. */
+export function AgendaImportSurface({ projects, variant, onError, onClose }: {
+  projects: ChoiceOption<string>[];
+  variant: FieldVariant;
+  onError: (title: string, error: unknown) => void;
+  onClose: () => void;
+}): JSX.Element {
+  const ics = useAgendaImport({ onError, onDone: onClose });
+  return (
+    <AgendaImportPanel form={ics.form} preview={ics.preview} pending={ics.pending} projects={projects} variant={variant}
+      onChange={ics.change} onFile={ics.file} onPreview={ics.runPreview} onConfirm={ics.confirm} onClose={onClose} />
   );
 }

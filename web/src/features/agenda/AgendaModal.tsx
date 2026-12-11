@@ -21,6 +21,8 @@ export interface AgendaModalProps {
   importPanel: ReactNode | null;
   onSaveSettings: (patch: AgendaSettingsPatch) => void;
   onImport?: () => void;
+  /** Closes the import panel (Escape). */
+  onCloseImport?: () => void;
   onExport: () => void;
   onOpenSession: (sessionId: string) => void;
   onClose: () => void;
@@ -56,10 +58,11 @@ export function AgendaModal(props: AgendaModalProps): JSX.Element {
   const { agenda } = props;
   // Escape closes the side panel first, the sheet second.
   const onEscape = (event: KeyboardEvent) => {
-    if (!agenda.editor.state) return;
+    const editor = agenda.editor;
+    const close = editor.state ? (editor.state.prompt ? editor.dismissPrompt : editor.close) : props.importPanel ? props.onCloseImport : undefined;
+    if (!close) return;
     event.preventDefault();
-    if (agenda.editor.state.prompt) agenda.editor.dismissPrompt();
-    else agenda.editor.close();
+    close();
   };
   return (
     <Modal open chrome="bare" title={L.agTitle} onOpenChange={(open) => { if (!open) props.onClose(); }} onEscapeKeyDown={onEscape}

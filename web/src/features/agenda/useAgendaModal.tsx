@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { defineModal } from '@/design/modal-registry';
 import { useVocab } from '@/i18n';
@@ -6,6 +6,7 @@ import { useTRPCClient } from '@/lib/trpc';
 import { useCurrentProject } from '@/features/projects/CurrentProjectProvider';
 import { useSelectedSession } from '@/features/session/state/SelectedSessionProvider';
 import { AgendaModal } from './AgendaModal';
+import { AgendaImportSurface } from './AgendaImportPanel';
 import { useAgendaErrorToast } from './useAgendaErrorToast';
 import { useAgendaController, type AgendaFocus } from './useAgendaController';
 import { useAgendaExport } from './useAgendaIcs';
@@ -48,9 +49,14 @@ function AgendaSurface({ request, onClose }: { request: AgendaModalRequest; onCl
   const agenda = useAgendaController({ initialView: 'month', projectId: projects.current, focus: request.focus, onError });
   const exportIcs = useAgendaExport();
   const openSession = useOpenSession(onClose);
+  const [importing, setImporting] = useState(false);
+  const importPanel = importing
+    ? <AgendaImportSurface projects={projects.editorOptions} variant="desktop" onError={onError} onClose={() => setImporting(false)} />
+    : null;
   return (
-    <AgendaModal agenda={agenda} projectOptions={projects.filterOptions} editorProjects={projects.editorOptions} importPanel={null}
+    <AgendaModal agenda={agenda} projectOptions={projects.filterOptions} editorProjects={projects.editorOptions} importPanel={importPanel}
       onSaveSettings={(patch) => { agenda.mutations.updateSettings(patch).catch((error) => onError(L.agSaveFailed, error)); }}
+      onImport={() => { agenda.editor.close(); setImporting(true); }} onCloseImport={() => setImporting(false)}
       onExport={() => exportIcs(agenda.projectFilter || undefined)} onOpenSession={openSession} onClose={onClose} />
   );
 }

@@ -1,4 +1,4 @@
-import type { AgendaConflict, AgendaImportInput } from './agenda-types';
+import type { AgendaConflict, AgendaImportRequest } from './agenda-types';
 
 // The ICS import panel's form and the `agenda.importIcs` input it maps to. The file is read as
 // text in the browser; a URL is fetched by the server. The target project is one select: keep
@@ -55,7 +55,7 @@ function targetProject(target: string): { projectId?: string | null } {
 }
 
 /** The `agenda.importIcs` input, or null while the form has no usable source. */
-export function importInput(form: ImportForm, dryRun: boolean): AgendaImportInput | null {
+export function importInput(form: ImportForm, dryRun: boolean): AgendaImportRequest | null {
   if (importError(form)) return null;
   const source = form.source === 'url' ? { url: form.url.trim() } : { text: form.fileText };
   return {

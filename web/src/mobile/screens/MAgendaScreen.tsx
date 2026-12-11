@@ -6,13 +6,14 @@ import { mobileHeaderBack } from '@/mobile/mobile-navigation';
 import { AgendaEditorPanel } from '@/features/agenda/AgendaEditorPanel';
 import { AgendaSettingsFields } from '@/features/agenda/AgendaSettingsFields';
 import { FieldVariantContext } from '@/features/agenda/agenda-field-kit';
+import { AgendaImportSurface } from '@/features/agenda/AgendaImportPanel';
 import { useAgendaController, type AgendaController, type AgendaFocus } from '@/features/agenda/useAgendaController';
 import { useAgendaExport } from '@/features/agenda/useAgendaIcs';
 import { useAgendaErrorToast } from '@/features/agenda/useAgendaErrorToast';
 import { useAgendaProjects } from '@/features/agenda/useAgendaProjects';
 import { MAgendaView } from './MAgendaView';
 
-type Sheet = 'settings' | null;
+type Sheet = 'settings' | 'import' | null;
 
 function useFocusParam(): AgendaFocus | null {
   const [params] = useSearchParams();
@@ -66,6 +67,9 @@ function Sheets({ agenda, sheet, setSheet, projects, onError }: {
             onSave={(patch) => { agenda.mutations.updateSettings(patch).catch((error) => onError(L.agSaveFailed, error)); }} />
         </FieldVariantContext.Provider>
       </MBottomSheet>}
+      {sheet === 'import' && <MBottomSheet onClose={() => setSheet(null)} dimDismiss={false}>
+        <AgendaImportSurface projects={projects.editorOptions} variant="mobile" onError={onError} onClose={() => setSheet(null)} />
+      </MBottomSheet>}
     </>
   );
 }
@@ -84,7 +88,8 @@ export function MAgendaScreen() {
   const entries: MenuEntry[] = [
     { id: 'show-done', label: L.agShowDone, checked: agenda.showDone, run: () => agenda.setShowDone(!agenda.showDone) },
     { id: 'settings', label: L.agSettings, run: () => setSheet('settings') },
-    { id: 'export', label: L.agExportIcs, run: () => exportIcs() },
+    { id: 'import', label: L.agImportIcs, run: () => setSheet('import') },
+    { id: 'export', label: L.agExportIcs, run: () => exportIcs(agenda.projectFilter || undefined) },
   ];
   return (
     <MAgendaView agenda={agenda} selectedDay={selectedDay}
