@@ -122,6 +122,9 @@ The window opens on the current month. Its toolbar has the previous and next mon
   them done, which on a repeating deadline marks only that occurrence, and open ones show a
   countdown ("in 3h", "overdue 2d").
 
+An item that spans several days appears on every day it covers in both views; after its first day it
+reads as all day, without a start time.
+
 Times are shown in the device's time zone. When an item's own zone differs, a list row adds its
 original time underneath, for example `12-04 23:59 AoE`.
 

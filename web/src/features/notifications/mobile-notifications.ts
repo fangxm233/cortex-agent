@@ -31,8 +31,7 @@ async function configure(enabled: boolean, locale: string): Promise<NativeNotifi
 
 /** True while the native service posts agenda reminders itself, so the page must not post them too. */
 export function nativeAgendaReminders(): boolean {
-  const status = state.status as (NativeNotificationStatus & { agendaReminders?: boolean }) | null;
-  return status?.agendaReminders === true && status.enabled;
+  return state.status?.agendaReminders === true && state.status.enabled;
 }
 
 /** True while the native service, not this page, posts turn-completion notifications. */
