@@ -5,12 +5,14 @@ import { MDrillHeader, MEmpty, MGroup, MGroupLabel, MScreen, MScrollBody, MC } f
 import type { AgendaOccurrenceInfo } from '@/features/agenda/agenda-types';
 import { continuesOn, dateLabel, monthTitle, sectionLabel, type ListSection } from '@/features/agenda/agenda-vm';
 import { AgendaRow } from '@/features/agenda/AgendaOccurrence';
+import { AgendaTimeline } from '@/features/agenda/AgendaTimeline';
 import { ChevronGlyph } from '@/features/agenda/AgendaGlyphs';
 import type { AgendaController, AgendaView } from '@/features/agenda/useAgendaController';
 import { MAgendaMonth } from './MAgendaMonth';
 
-// The phone agenda: the list by default, or the compact month with the picked day's items under
-// it. The header carries the view switch, the ⋯ menu and New; sheets come in through `overlay`.
+// The phone agenda: the continuous list by default (the month bar stays put above its scroll and
+// names the month at the top), or the compact month with the picked day's items under it. The
+// header carries the view switch, the ⋯ menu and New; sheets come in through `overlay`.
 
 export interface MAgendaViewProps {
   agenda: AgendaController;
@@ -58,6 +60,22 @@ function Sections({ agenda, sections }: { agenda: AgendaController; sections: Li
   ))}</>;
 }
 
+function ListBody({ agenda }: { agenda: AgendaController }) {
+  const copy = useVocabOptional();
+  const renderDay = (day: ListSection) => (
+    <>
+      <MGroupLabel style={{ paddingTop: 12, ...(day.kind === 'today' ? { color: 'var(--proto-accent)' } : null) }}>{sectionLabel(day, copy)}</MGroupLabel>
+      {day.rows.length > 0 && <Rows agenda={agenda} rows={day.rows} date={day.key} />}
+    </>
+  );
+  return (
+    <div style={{ height: '100%', display: 'flex', flexDirection: 'column', paddingTop: 4, boxSizing: 'border-box' }}>
+      <MonthBar agenda={agenda} />
+      <AgendaTimeline agenda={agenda} variant="mobile" renderDay={renderDay} />
+    </div>
+  );
+}
+
 function MonthBody({ agenda, selectedDay, onPickDay }: Pick<MAgendaViewProps, 'agenda' | 'selectedDay' | 'onPickDay'>) {
   const copy = useVocabOptional();
   const dayRows = selectedDay ? agenda.days.get(selectedDay) ?? [] : null;
@@ -95,12 +113,12 @@ export function MAgendaView(props: MAgendaViewProps): JSX.Element {
   return (
     <MScreen label="agenda" header={<Header agenda={agenda} onBack={props.onBack} onMenu={props.onMenu} selectedDay={props.selectedDay} />}
       overlay={<>{props.menu}{props.overlay}</>}>
-      <MScrollBody gap={12} padding="4px 0 0">
-        <MonthBar agenda={agenda} />
-        {agenda.view === 'month'
-          ? <MonthBody agenda={agenda} selectedDay={props.selectedDay} onPickDay={props.onPickDay} />
-          : <Sections agenda={agenda} sections={agenda.sections} />}
-      </MScrollBody>
+      {agenda.view === 'month' ? (
+        <MScrollBody gap={12} padding="4px 0 0">
+          <MonthBar agenda={agenda} />
+          <MonthBody agenda={agenda} selectedDay={props.selectedDay} onPickDay={props.onPickDay} />
+        </MScrollBody>
+      ) : <ListBody agenda={agenda} />}
     </MScreen>
   );
 }

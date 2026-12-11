@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { pickVocab } from '@/i18n';
 import type { AgendaOccurrenceInfo } from './agenda-types';
 import {
-  badgeCount, clockSpan, continuesOn, datedClock, dayChips, doneToggleInput, occurrenceCountdown, gridRange, groupByDay, listRange, listSections,
-  listWindow, monthGrid, monthTitle, occurrenceDays, originalZoneLabel, relativeDay, sectionLabel, shiftMonth, upcoming,
-  upcomingWhen, weekdayHeaders, weekStartFor,
+  badgeCount, clockSpan, continuesOn, datedClock, dayChips, doneToggleInput, growSpan, initialSpan, jumpMonth, listJumpFor,
+  mergeChunks, monthAtScroll, monthRange, occurrenceCountdown, gridRange, groupByDay, listSections, monthGrid, monthTitle,
+  occurrenceDays, originalZoneLabel, overdueBar, relativeDay, sectionLabel, shiftMonth, spanMonths, spanWith, timelineMonths,
+  upcoming, upcomingWhen, weekdayHeaders, weekStartFor,
 } from './agenda-vm';
 
 const en = pickVocab('en');
@@ -53,12 +54,6 @@ describe('month grid', () => {
     const range = gridRange(monthGrid({ year: 2026, month: 12 }, 0, ''), DENVER);
     expect(new Date(range.from).toISOString()).toBe('2026-11-29T07:00:00.000Z');
     expect(new Date(range.to).toISOString()).toBe('2027-01-03T07:00:00.000Z');
-  });
-
-  it('starts the list at today in the current month', () => {
-    const now = at('2026-12-11T20:00:00Z');
-    expect(new Date(listRange({ year: 2026, month: 12 }, DENVER, now).from).toISOString()).toBe('2026-12-11T07:00:00.000Z');
-    expect(new Date(listRange({ year: 2027, month: 1 }, DENVER, now).from).toISOString()).toBe('2027-01-01T07:00:00.000Z');
   });
 });
 
@@ -178,9 +173,7 @@ describe('multi-day items', () => {
 
   it('lists a trip under today when it started before the window', () => {
     const now = at('2026-12-29T20:00:00Z');
-    const window = listWindow({ year: 2026, month: 12 }, DENVER, now);
-    expect(window).toEqual({ first: '2026-12-29', last: '2026-12-31' });
-    const sections = listSections({ occurrences: [trip], overdue: [] }, DENVER, now, window);
+    const sections = listSections({ occurrences: [trip], overdue: [] }, DENVER, now, { first: '2026-12-29', last: '2026-12-31' });
     expect(sections.map((s) => [s.kind, s.date])).toEqual([['today', '2026-12-29'], ['tomorrow', '2026-12-30']]);
   });
 
@@ -218,5 +211,79 @@ describe('milestones', () => {
     const sections = listSections(result, DENVER, now);
     expect(sections.map((s) => [s.kind, s.rows.map((o) => o.itemId)])).toEqual([['overdue', ['due']], ['today', ['ms']]]);
     expect(badgeCount(result, DENVER, now)).toBe(2);
+  });
+});
+
+describe('continuous list', () => {
+  const now = at('2026-12-11T20:00:00Z'); // 13:00 Dec 11 in Denver
+  const due = occ({ itemId: 'due', kind: 'deadline', occurrence: '2026-12-09', start: '2026-12-09T17:00', overdue: true, startAt: at('2026-12-10T00:00:00Z') });
+  const grant = occ({ itemId: 'grant', kind: 'deadline', occurrence: '2026-11-20', overdue: true, startAt: at('2026-11-21T00:00:00Z') });
+  const ethics = occ({ itemId: 'ethics', kind: 'deadline', occurrence: '2026-10-28', allDay: true, start: '2026-10-28', overdue: true, startAt: at('2026-10-28T06:00:00Z') });
+  const next = occ({ itemId: 'next', startAt: at('2026-12-12T17:00:00Z') });
+  const trip = occ({ itemId: 'trip', occurrence: '2026-12-31', allDay: true, start: '2026-12-31', end: '2027-01-01', startAt: at('2026-12-31T07:00:00Z') });
+  const chunk = (occurrences: AgendaOccurrenceInfo[]) => ({ occurrences, items: [], overdue: [due, grant, ethics] });
+
+  it('loads two months back to three ahead, one query per month', () => {
+    const span = initialSpan({ year: 2026, month: 12 });
+    expect(spanMonths(span).map((m) => `${m.year}-${m.month}`)).toEqual(['2026-10', '2026-11', '2026-12', '2027-1', '2027-2', '2027-3']);
+    const range = monthRange({ year: 2026, month: 12 }, DENVER);
+    expect(new Date(range.from).toISOString()).toBe('2026-12-01T07:00:00.000Z');
+    expect(new Date(range.to).toISOString()).toBe('2027-01-01T07:00:00.000Z');
+  });
+
+  it('grows two months at an edge and stretches to reach a far month', () => {
+    const span = initialSpan({ year: 2026, month: 12 });
+    expect(growSpan(span, 'before').first).toEqual({ year: 2026, month: 8 });
+    expect(growSpan(span, 'after').last).toEqual({ year: 2027, month: 5 });
+    expect(spanWith(span, { year: 2025, month: 11 })).toEqual({ first: { year: 2025, month: 11 }, last: span.last });
+    expect(spanWith(span, { year: 2027, month: 7 })).toEqual({ first: span.first, last: { year: 2027, month: 7 } });
+    expect(spanWith(span, { year: 2027, month: 1 })).toBe(span);
+  });
+
+  it('merges month chunks, each occurrence and item once', () => {
+    const item = { id: 'trip' } as never;
+    const merged = mergeChunks([undefined, { ...chunk([next, trip]), items: [item] }, { ...chunk([trip]), items: [item] }]);
+    expect(merged.occurrences.map((o) => o.itemId)).toEqual(['next', 'trip']);
+    expect(merged.items).toHaveLength(1);
+    expect(merged.overdue.map((o) => o.itemId)).toEqual(['due', 'grant', 'ethics']);
+    expect(mergeChunks([undefined, undefined])).toEqual({ occurrences: [], items: [], overdue: [] });
+  });
+
+  it('lays out each month by day: overdue in place, today always, a month spanning trip on both sides', () => {
+    const span = { first: { year: 2026, month: 11 }, last: { year: 2027, month: 2 } };
+    const months = timelineMonths(span, [undefined, chunk([due, next, trip]), chunk([trip]), chunk([])], DENVER, now);
+    const view = months.map((m) => [m.key, m.loaded, m.days.map((d) => [d.kind, d.date, d.rows.map((o) => o.itemId).join()])]);
+    expect(view).toEqual([
+      ['2026-11', false, []],
+      ['2026-12', true, [['date', '2026-12-09', 'due'], ['today', '2026-12-11', ''], ['tomorrow', '2026-12-12', 'next'], ['date', '2026-12-31', 'trip']]],
+      ['2027-01', true, [['date', '2027-01-01', 'trip']]],
+      ['2027-02', true, []],
+    ]);
+  });
+
+  it('names the month at the top of the scroll', () => {
+    const tops = [{ key: '2026-10', top: 12 }, { key: '2026-11', top: 800 }, { key: '2026-12', top: 1500 }];
+    expect(monthAtScroll(tops, 0)).toBe('2026-10');
+    expect(monthAtScroll(tops, 798)).toBe('2026-10');
+    expect(monthAtScroll(tops, 799.5)).toBe('2026-11'); // a pixel of slack for rounding
+    expect(monthAtScroll(tops, 800)).toBe('2026-11');
+    expect(monthAtScroll(tops, 4000)).toBe('2026-12');
+    expect(monthAtScroll([], 0)).toBeNull();
+  });
+
+  it('points the overdue bar at the earliest overdue deadline', () => {
+    const milestone = { ...next, kind: 'milestone' as const, overdue: true, startAt: at('2026-09-01T00:00:00Z') };
+    expect(overdueBar({ overdue: [due, grant, ethics, milestone] }, DENVER)).toEqual({ count: 3, date: '2026-10-28' });
+    expect(overdueBar({ overdue: [] }, DENVER)).toBeNull();
+    expect(overdueBar(undefined, DENVER)).toBeNull();
+  });
+
+  it('jumps to today in the current month, else to the month, and loads the month a jump needs', () => {
+    const today = { year: 2026, month: 12 };
+    expect(listJumpFor(today, today)).toEqual({ kind: 'today' });
+    expect(listJumpFor({ year: 2027, month: 2 }, today)).toEqual({ kind: 'month', month: { year: 2027, month: 2 } });
+    expect(jumpMonth({ kind: 'today' }, today)).toEqual(today);
+    expect(jumpMonth({ kind: 'date', date: '2026-10-28' }, today)).toEqual({ year: 2026, month: 10 });
+    expect(jumpMonth({ kind: 'month', month: { year: 2027, month: 2 } }, today)).toEqual({ year: 2027, month: 2 });
   });
 });

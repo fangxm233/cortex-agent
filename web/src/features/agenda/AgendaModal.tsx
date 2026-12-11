@@ -35,8 +35,7 @@ function Calendar({ agenda }: { agenda: AgendaController }) {
     return <AgendaMonthView grid={agenda.grid} days={agenda.days} weekStart={agenda.weekStart} displayZone={agenda.displayZone}
       selectedKey={agenda.selectedKey} onOpen={agenda.openOccurrence} onNew={agenda.newOn} onToggleDone={agenda.toggleDone} />;
   }
-  return <AgendaListView sections={agenda.sections} displayZone={agenda.displayZone} now={agenda.now} selectedKey={agenda.selectedKey}
-    projectLabel={(id) => (agenda.projectFilter ? undefined : id)} onOpen={agenda.openOccurrence} onToggleDone={agenda.toggleDone} />;
+  return <AgendaListView agenda={agenda} projectLabel={(id) => (agenda.projectFilter ? undefined : id)} />;
 }
 
 function SidePanel({ props }: { props: AgendaModalProps }) {

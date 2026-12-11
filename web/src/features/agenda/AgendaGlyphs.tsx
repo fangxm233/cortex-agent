@@ -39,8 +39,10 @@ export function RepeatGlyph({ size = 10 }: { size?: number }): JSX.Element {
   );
 }
 
-export function ChevronGlyph({ dir, size = 13 }: { dir: 'left' | 'right'; size?: number }): JSX.Element {
-  return <Svg size={size} strokeWidth={1.8}><path d={dir === 'left' ? 'M10 3.5 5.5 8l4.5 4.5' : 'M6 3.5 10.5 8 6 12.5'} /></Svg>;
+const CHEVRON = { left: 'M10 3.5 5.5 8l4.5 4.5', right: 'M6 3.5 10.5 8 6 12.5', up: 'M3.5 10 8 5.5l4.5 4.5' } as const;
+
+export function ChevronGlyph({ dir, size = 13 }: { dir: keyof typeof CHEVRON; size?: number }): JSX.Element {
+  return <Svg size={size} strokeWidth={1.8}><path d={CHEVRON[dir]} /></Svg>;
 }
 
 /** The top bar's toothed cog, on the 24px tool frame: a ring of short strokes reads as a sun here. */

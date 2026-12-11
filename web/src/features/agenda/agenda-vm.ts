@@ -4,7 +4,7 @@ import { formatSpan, type TimeLang } from '@/i18n/time-format';
 import {
   addDays, clockKey, dateKey, parseDateKey, weekdayOf, zonedDateKey, zonedOffsetEqual, zonedParts, zonedToEpoch,
 } from '@/lib/zoned-time';
-import type { AgendaListResult, AgendaOccurrenceInfo, AgendaUpdateInput } from './agenda-types';
+import type { AgendaItemInfo, AgendaListResult, AgendaOccurrenceInfo, AgendaUpdateInput } from './agenda-types';
 
 // Calendar math and display labels for the agenda views. Everything is computed in a display time
 // zone (the device's) from the occurrences' epochs, so the views never depend on the browser's
@@ -90,17 +90,6 @@ export interface DayWindow {
 
 export function gridWindow(grid: GridDay[]): DayWindow {
   return { first: grid[0].date, last: grid[grid.length - 1].date };
-}
-
-/** The list view's window: the cursor month, from today on when the cursor is this month. */
-export function listWindow(cursor: MonthCursor, timeZone: string, now: number): DayWindow {
-  const first = sameMonth(cursor, monthOf(now, timeZone)) ? zonedDateKey(now, timeZone) : monthStart(cursor);
-  return { first, last: monthEnd(cursor) };
-}
-
-export function listRange(cursor: MonthCursor, timeZone: string, now: number): { from: number; to: number } {
-  const window = listWindow(cursor, timeZone, now);
-  return dateRange(window.first, window.last, timeZone);
 }
 
 /** Weekday headers in grid order. */
@@ -213,6 +202,150 @@ export function listSections(result: Pick<AgendaListResult, 'occurrences' | 'ove
     sections.push({ key: date, kind, date, rows });
   }
   return sections;
+}
+
+// ── The continuous list ──────────────────────────────────────────────────────────────────
+// The list runs through past and future months as one scroll. It loads whole months, one query
+// each (the server caps what one query returns), from two months back to three ahead at first,
+// and grows at whichever edge the reader nears.
+
+/** The months the list holds, inclusive. */
+export interface MonthSpan {
+  first: MonthCursor;
+  last: MonthCursor;
+}
+
+export const LIST_MONTHS_BEFORE = 2;
+export const LIST_MONTHS_AFTER = 3;
+export const LIST_GROW_MONTHS = 2;
+
+function monthIndex(cursor: MonthCursor): number {
+  return cursor.year * 12 + cursor.month - 1;
+}
+
+/** `2026-12`: a month's key, as its days begin. */
+export function monthKey(cursor: MonthCursor): string {
+  return monthStart(cursor).slice(0, 7);
+}
+
+/** The month of a `YYYY-MM-DD` or `YYYY-MM` key. */
+export function monthOfKey(key: string): MonthCursor {
+  return { year: Number(key.slice(0, 4)), month: Number(key.slice(5, 7)) };
+}
+
+export function initialSpan(today: MonthCursor): MonthSpan {
+  return { first: shiftMonth(today, -LIST_MONTHS_BEFORE), last: shiftMonth(today, LIST_MONTHS_AFTER) };
+}
+
+export function spanMonths(span: MonthSpan): MonthCursor[] {
+  const count = monthIndex(span.last) - monthIndex(span.first) + 1;
+  return Array.from({ length: count }, (_, i) => shiftMonth(span.first, i));
+}
+
+export function growSpan(span: MonthSpan, edge: 'before' | 'after', count = LIST_GROW_MONTHS): MonthSpan {
+  return edge === 'before' ? { ...span, first: shiftMonth(span.first, -count) } : { ...span, last: shiftMonth(span.last, count) };
+}
+
+/** The span stretched to hold `month`; the same span when it already does. */
+export function spanWith(span: MonthSpan, month: MonthCursor): MonthSpan {
+  if (monthIndex(month) < monthIndex(span.first)) return { ...span, first: month };
+  if (monthIndex(month) > monthIndex(span.last)) return { ...span, last: month };
+  return span;
+}
+
+/** One month's query: its first day 00:00 to the next month's, in the display zone. */
+export function monthRange(month: MonthCursor, timeZone: string): { from: number; to: number } {
+  return dateRange(monthStart(month), monthEnd(month), timeZone);
+}
+
+/** The months' answers as one: each occurrence once (a multi-day one comes back from every month it
+ *  overlaps), each item once, and the overdue list from any month, since it ignores the range. */
+export function mergeChunks(chunks: (AgendaListResult | undefined)[]): AgendaListResult {
+  const occurrences = new Map<string, AgendaOccurrenceInfo>();
+  const items = new Map<string, AgendaItemInfo>();
+  const loaded = chunks.filter((chunk): chunk is AgendaListResult => !!chunk);
+  for (const chunk of loaded) {
+    for (const o of chunk.occurrences) occurrences.set(occurrenceKey(o), o);
+    for (const item of chunk.items) items.set(item.id, item);
+  }
+  return {
+    occurrences: [...occurrences.values()].sort((a, b) => a.startAt - b.startAt),
+    items: [...items.values()],
+    overdue: loaded[0]?.overdue ?? [],
+  };
+}
+
+export interface TimelineMonth {
+  key: string;
+  month: MonthCursor;
+  /** False until the month's query answers. */
+  loaded: boolean;
+  /** The days with items; today is there even without any, as the list's home. */
+  days: ListSection[];
+}
+
+function daySection(date: string, rows: AgendaOccurrenceInfo[], today: string): ListSection {
+  const kind: SectionKind = date === today ? 'today' : date === addDays(today, 1) ? 'tomorrow' : 'date';
+  return { key: date, kind, date, rows };
+}
+
+function monthDays(byDay: Map<string, AgendaOccurrenceInfo[]>, key: string, today: string): ListSection[] {
+  const dates = [...byDay.keys()].filter((date) => date.startsWith(key));
+  if (today.startsWith(key) && !byDay.has(today)) dates.push(today);
+  return dates.sort().map((date) => daySection(date, byDay.get(date) ?? [], today));
+}
+
+/** The list as months of days, `chunks` lined up with `spanMonths(span)`. A past-due deadline sits on
+ *  its own day (the row shows it overdue), so there is no separate overdue group. */
+export function timelineMonths(span: MonthSpan, chunks: (AgendaListResult | undefined)[], timeZone: string,
+  now: number): TimelineMonth[] {
+  const window = { first: monthStart(span.first), last: monthEnd(span.last) };
+  const byDay = groupByDay(mergeChunks(chunks).occurrences, timeZone, window);
+  const today = zonedDateKey(now, timeZone);
+  return spanMonths(span).map((month, i) => {
+    const key = monthKey(month);
+    const loaded = chunks[i] !== undefined;
+    return { key, month, loaded, days: loaded ? monthDays(byDay, key, today) : [] };
+  });
+}
+
+/** The month at the top of the list: the last one whose section starts at or above `scrollTop`.
+ *  `tops`: each month section's offset in the list, in order. */
+export function monthAtScroll(tops: { key: string; top: number }[], scrollTop: number): string | null {
+  let current = tops[0]?.key ?? null;
+  for (const entry of tops) {
+    if (entry.top > scrollTop + 1) break;
+    current = entry.key;
+  }
+  return current;
+}
+
+export interface OverdueBar {
+  count: number;
+  /** The earliest overdue deadline's day: where the bar scrolls to. */
+  date: string;
+}
+
+/** The bar above today that keeps overdue deadlines in sight; null when nothing is overdue. */
+export function overdueBar(result: Pick<AgendaListResult, 'overdue'> | undefined, timeZone: string): OverdueBar | null {
+  const overdue = result ? overdueDeadlines(result) : [];
+  if (!overdue.length) return null;
+  const earliest = overdue.reduce((a, b) => (b.startAt < a.startAt ? b : a));
+  return { count: overdue.length, date: occurrenceDay(earliest, timeZone) };
+}
+
+/** Where the list scrolls to: today's group, a month's start, or a day (the earliest overdue). */
+export type ListJump = { kind: 'today' } | { kind: 'month'; month: MonthCursor } | { kind: 'date'; date: string };
+
+/** Opening the list on `cursor`: today's group in the current month, else the month's start. */
+export function listJumpFor(cursor: MonthCursor, today: MonthCursor): ListJump {
+  return sameMonth(cursor, today) ? { kind: 'today' } : { kind: 'month', month: cursor };
+}
+
+/** The month a jump needs loaded. */
+export function jumpMonth(jump: ListJump, today: MonthCursor): MonthCursor {
+  if (jump.kind === 'today') return today;
+  return jump.kind === 'month' ? jump.month : monthOfKey(jump.date);
 }
 
 /** `Mon, Dec 14` · `12月14日 周一`. */
