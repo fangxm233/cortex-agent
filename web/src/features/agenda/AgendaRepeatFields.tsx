@@ -30,12 +30,13 @@ export interface AgendaRepeatFieldsProps {
 function Weekdays({ repeat, onChange }: Pick<AgendaRepeatFieldsProps, 'repeat' | 'onChange'>) {
   const L = useVocab();
   const names = L.agWeekdaysShort.split(',');
+  const letters = L.agWeekdaysNarrow.split(',');
   const start = weekStartFor(useLang());
   return (
     <div data-agenda-weekdays style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
       {Array.from({ length: 7 }, (_, i) => (start + i) % 7).map((day) => (
         <TogglePill key={day} round on={repeat.weekdays.includes(day)} label={names[day]}
-          onClick={() => onChange(toggleWeekday(repeat, day))}>{names[day].slice(-1)}</TogglePill>
+          onClick={() => onChange(toggleWeekday(repeat, day))}>{letters[day]}</TogglePill>
       ))}
     </div>
   );

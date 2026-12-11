@@ -36,7 +36,7 @@ function Calendar({ agenda }: { agenda: AgendaController }) {
       selectedKey={agenda.selectedKey} onOpen={agenda.openOccurrence} onNew={agenda.newOn} />;
   }
   return <AgendaListView sections={agenda.sections} displayZone={agenda.displayZone} now={agenda.now} selectedKey={agenda.selectedKey}
-    projectLabel={(id) => id} onOpen={agenda.openOccurrence} onToggleDone={agenda.toggleDone} />;
+    projectLabel={(id) => (agenda.projectFilter ? undefined : id)} onOpen={agenda.openOccurrence} onToggleDone={agenda.toggleDone} />;
 }
 
 function SidePanel({ props }: { props: AgendaModalProps }) {
