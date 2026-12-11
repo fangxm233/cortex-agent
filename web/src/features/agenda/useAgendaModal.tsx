@@ -1,12 +1,12 @@
 import { useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { defineModal } from '@/design/modal-registry';
-import { useToast } from '@/design';
 import { useVocab } from '@/i18n';
 import { useTRPCClient } from '@/lib/trpc';
 import { useCurrentProject } from '@/features/projects/CurrentProjectProvider';
 import { useSelectedSession } from '@/features/session/state/SelectedSessionProvider';
 import { AgendaModal } from './AgendaModal';
+import { useAgendaErrorToast } from './useAgendaErrorToast';
 import { useAgendaController, type AgendaFocus } from './useAgendaController';
 import { useAgendaExport } from './useAgendaIcs';
 import { useAgendaProjects } from './useAgendaProjects';
@@ -23,13 +23,6 @@ let nextSeq = 0;
 export function useAgendaModal(): { open: (focus?: AgendaFocus) => void } {
   const { open } = agendaModal.useModalActions();
   return useMemo(() => ({ open: (focus?: AgendaFocus) => open({ seq: ++nextSeq, focus: focus ?? null }) }), [open]);
-}
-
-export function useAgendaErrorToast(): (title: string, error: unknown) => void {
-  const { toast } = useToast();
-  return useCallback((title: string, error: unknown) => {
-    toast({ title, description: error instanceof Error ? error.message : undefined, tone: 'failed' });
-  }, [toast]);
 }
 
 /** Opening a session from an item closes the sheet and shows it in the workbench. */

@@ -33,6 +33,7 @@ describe('resolveMobileBack', () => {
     ['/m/approvals', '/m/project'],
     ['/m/issues', '/m/project'],
     ['/m/notes', '/m/project'],
+    ['/m/agenda', '/m/project'],
     ['/m/machines', '/m/project'],
     ['/m/settings', '/m/project'],
   ])('falls back from deep-linked %s to its canonical parent', (pathname, parent) => {

@@ -75,27 +75,61 @@ function Footer({ editor, pending }: Pick<AgendaEditorPanelProps, 'editor' | 'pe
   );
 }
 
-export function AgendaEditorPanel({ editor, projects, settings, pending, variant, onOpenSession }: AgendaEditorPanelProps): JSX.Element | null {
+function DesktopLayout(props: AgendaEditorPanelProps & { title: string }) {
   const L = useVocab();
-  const state = editor.state;
+  const { editor } = props;
+  const state = editor.state!;
+  return (
+    <div data-agenda-editor={state.target.mode} style={{ display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 10px 8px 16px', flex: 'none' }}>
+        <span style={{ fontSize: 14, fontWeight: 620, color: 'var(--proto-ink)' }}>{props.title}</span>
+        <IconButton label={L.cmClose} size={26} onClick={editor.close} style={{ marginLeft: 'auto' }}><CloseGlyph size={12} /></IconButton>
+      </div>
+      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '4px 16px 16px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <Provenance editor={editor} onOpenSession={props.onOpenSession} />
+        <AgendaEditorFields form={state.form} errors={editor.errors} showRequired={state.showRequired} projects={props.projects}
+          settings={props.settings} onChange={editor.change} />
+      </div>
+      <div style={{ flex: 'none', padding: '10px 16px 14px', borderTop: '1px solid var(--proto-line-2)' }}>
+        <Footer editor={editor} pending={props.pending} />
+      </div>
+    </div>
+  );
+}
+
+// The phone sheet scrolls as a whole, so the actions sit in its title row (Cancel · title · Save)
+// rather than in a footer under a long form; Delete closes the form.
+function MobileLayout(props: AgendaEditorPanelProps & { title: string }) {
+  const L = useVocab();
+  const { editor, pending } = props;
+  const state = editor.state!;
+  const editing = state.target.mode === 'edit';
+  const prompt = state.prompt;
+  return (
+    <div data-agenda-editor={state.target.mode} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <Button variant="ghost" onClick={editor.close}>{L.cancel}</Button>
+        <span style={{ flex: 1, textAlign: 'center', fontSize: 15, fontWeight: 620, color: 'var(--proto-ink)' }}>{props.title}</span>
+        <Button variant="primary" data-agenda-save disabled={pending} onClick={() => void editor.save()}>{editing ? L.agSave : L.agCreate}</Button>
+      </div>
+      {prompt && <AgendaScopePrompt prompt={prompt} onCancel={editor.dismissPrompt}
+        onPick={(scope) => void (prompt.action === 'save' ? editor.save(scope) : editor.remove(scope))} />}
+      <Provenance editor={editor} onOpenSession={props.onOpenSession} />
+      <AgendaEditorFields form={state.form} errors={editor.errors} showRequired={state.showRequired} projects={props.projects}
+        settings={props.settings} onChange={editor.change} />
+      {editing && !prompt && <Button variant="danger-outline" data-agenda-delete disabled={pending} onClick={() => void editor.remove()}>{L.agDelete}</Button>}
+    </div>
+  );
+}
+
+export function AgendaEditorPanel(props: AgendaEditorPanelProps): JSX.Element | null {
+  const L = useVocab();
+  const state = props.editor.state;
   if (!state) return null;
   const title = state.target.mode === 'edit' ? L.agEditItem : L.agNewItem;
   return (
-    <FieldVariantContext.Provider value={variant}>
-      <div data-agenda-editor={state.target.mode} style={{ display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%' }}>
-        {variant === 'desktop' && <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 10px 8px 16px', flex: 'none' }}>
-          <span style={{ fontSize: 14, fontWeight: 620, color: 'var(--proto-ink)' }}>{title}</span>
-          <IconButton label={L.cmClose} size={26} onClick={editor.close} style={{ marginLeft: 'auto' }}><CloseGlyph size={12} /></IconButton>
-        </div>}
-        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: variant === 'desktop' ? '4px 16px 16px' : '4px 16px 16px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <Provenance editor={editor} onOpenSession={onOpenSession} />
-          <AgendaEditorFields form={state.form} errors={editor.errors} showRequired={state.showRequired} projects={projects}
-            settings={settings} onChange={editor.change} />
-        </div>
-        <div style={{ flex: 'none', padding: '10px 16px 14px', borderTop: '1px solid var(--proto-line-2)' }}>
-          <Footer editor={editor} pending={pending} />
-        </div>
-      </div>
+    <FieldVariantContext.Provider value={props.variant}>
+      {props.variant === 'desktop' ? <DesktopLayout {...props} title={title} /> : <MobileLayout {...props} title={title} />}
     </FieldVariantContext.Provider>
   );
 }

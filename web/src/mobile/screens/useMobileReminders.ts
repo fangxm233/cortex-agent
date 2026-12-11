@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '@/design';
-import { useVocab } from '@/i18n';
+import { useVocabOptional } from '@/i18n';
 import { reminderToast, useAgendaReminderFeed } from '@/features/notifications/useAgendaReminderFeed';
 import type { NotificationItem } from '@/features/notifications/notification-vm';
 import { agendaItemPath } from './m-notification-routing';
@@ -10,7 +10,7 @@ import { agendaItemPath } from './m-notification-routing';
 export function useMobileReminders(externalDelivery?: (item: NotificationItem) => Promise<boolean>): void {
   const navigate = useNavigate();
   const { toast } = useToast();
-  const L = useVocab();
+  const L = useVocabOptional();
   const publish = useCallback((item: NotificationItem) => {
     const view = () => navigate(item.agenda ? agendaItemPath(item.agenda.itemId, item.agenda.occurrence) : '/m/agenda');
     toast(reminderToast(item, view, L));
