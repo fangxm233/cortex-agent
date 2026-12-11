@@ -140,7 +140,7 @@ to the lead in reports.
 ### cortex-ext
 
 Exposes Cortex management tools: cost queries, execution records, context
-resolution, waitpoints, and monitors. Every top-level session whose MCP composition is
+resolution, waitpoints, monitors, and the agenda. Every top-level session whose MCP composition is
 not `none` loads it, on Claude and PI alike. Claude subagents load it too; PI
 subagents do not.
 
@@ -154,6 +154,12 @@ subagents do not.
 | `wait_cancel` | `id` | Cancel a waitpoint so it can no longer fire |
 | `monitor_start` | `command`, `label`, `device?`, `timeout_minutes?`, `max_wakes?` | Run a command in the background; its stdout lines wake this session in batches. Returns the monitor id |
 | `monitor_stop` | `id` | Stop a monitor this session started |
+| `agenda_list` | `from?`, `to?` (a date or date-time in the agenda's default zone; default now and `from` + `days`), `days?` (default 14, at most 366), `project?`, `kind?` (`event`, `deadline`), `include_done?`, `query?` | List agenda occurrences in a range, each repeat expanded, plus open overdue deadlines. Every entry carries its time in the item's zone and in UTC and how far it is from now |
+| `agenda_add` | `kind` (`event`, `deadline`), `title`, `start`, `end?`, `all_day?`, `timezone?`, `location?`, `project?`, `notes?`, `reminders?` (e.g. `["1d", "2h", "15m", "0m"]`), `repeat?` (`freq`, `interval?`, `weekdays?`, `until?`, `count?`), `wake_me?` | Add an event or deadline. `start` and `end` are wall times in `timezone`; the zone and reminders default to the agenda's defaults and the project to the session's own. `wake_me` wakes this session when a reminder fires |
+| `agenda_update` | `id` (item id, or `<id>@<YYYY-MM-DD>` for one occurrence), `occurrence?`, `scope?` (`this`, `following`, `all`), any `agenda_add` field, `repeat?` (`null` removes the rule), `status?` (`open`, `done`), `wake_me?` (`false` stops waking) | Change an item, one occurrence, or this and the following occurrences. Only the given fields change; `""` clears `end`, `location`, `notes` or `project` |
+| `agenda_delete` | `id`, `occurrence?`, `scope?` | Delete an item, one occurrence, or this and the following occurrences |
+| `agenda_import` | `source` (absolute path on the server host, or an `http(s)` / `webcal` URL), `project?`, `only_future?` (default true), `on_conflict?` (`update`, `skip`; default `update`), `dry_run?` | Import an `.ics` calendar. `dry_run` reports what would be created, updated and skipped without importing |
+| `agenda_export` | `path` (absolute path on the server host), `project?`, `ids?` | Write agenda items to an `.ics` file that Google Calendar, Apple Calendar, Outlook and Thunderbird can import |
 
 `wait_create` is how a session waits for something outside Cortex — a training
 run, a build, an eval — without polling it. The external program reports back
@@ -164,6 +170,12 @@ dropped in a spool directory, and the session is woken with the result. See
 `monitor_start` is how a session watches output instead of polling it: each
 batch of new lines the command prints wakes the session. Claude subagents do
 not get the monitor tools. See [monitors.md](./monitors.md).
+
+The `agenda_*` tools read and change the same agenda the user sees in the
+Agenda window: events, deadlines and their reminders. An item an agent adds is
+marked as created by that session, and with `wake_me` its reminders also wake
+the session. Claude subagents can list and export the agenda but not change
+it. See [agenda.md](./agenda.md).
 
 Schedules are not MCP tools: agents manage them with the `cortex schedule` CLI
 through the `schedule` skill, resolving the project with `cortex_context` and
@@ -394,8 +406,8 @@ runs. They communicate through two paths:
    machine tools use `/webhook/remote-command`, whose handler in
    `agent-server/src/orchestration/routing/webhook.ts` forwards the request to
    `client-manager.sendCommand()` and on over WebSocket to the device. The
-   subagent, team, board, waitpoint, Web delivery (`ui-file`, `ui-view`,
-   `ui-decision`) and interaction (`/hook/ask-user-question`,
+   subagent, team, board, waitpoint, agenda (`/webhook/agenda`), Web delivery
+   (`ui-file`, `ui-view`, `ui-decision`) and interaction (`/hook/ask-user-question`,
    `/hook/exit-plan-mode`) tools each have their own route.
 
 2. **Store reads** — `cost_query` reads cost records (`data/costs.jsonl`)

@@ -205,6 +205,8 @@ Android 首页是当前项目的会话列表，分为**需要你**（有提问�
 
 后台服务同样负责 turn 完成提醒。当一个 direct session 的运行在服务器上进入完成终态，且该会话不再运行、不在等待回答、也没有后台任务占用时，通知显示会话标签（未设置时显示会话 ID 前 8 位）和一句提示，邀请你打开查看，不获取任何 transcript 文本。被取消、失败以及仍在等待的运行保持静默，团队 worker 的运行同样如此，正在屏幕上查看的会话也不会弹出提醒。首次连接某台服务器只记录已有运行而不提醒，因此启用功能不会重放旧对话。后台服务负责这类提醒期间，页面不再重复发送；关闭本设备开关，或使用早于该能力的应用壳与缓存页面时，仍由页面实时消息流生成（`Completions.kt`；`Reconciler.kt`；`web/src/mobile/screens/MNotificationMount.tsx`）。
 
+后台服务还负责发出[日程](./agenda.md#where-reminders-go)提醒，使用单独的高优先级通知渠道 **Cortex 日程提醒**。重新连接后，它会补发错过的、最近 10 分钟内触发的提醒；点击提醒会打开日程页面并定位到该条目（`NotificationPresenter.kt`；`Reconciler.kt`）。
+
 Cortex 下载的文件会交给 Android `DownloadManager`，写入公共 Downloads collection，并显示系统完成通知。
 
 ## 文件与下载 {#files-and-downloads}
