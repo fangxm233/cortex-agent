@@ -37,6 +37,8 @@ export interface MProjectViewProps {
   issues: MProjectIssues;
   notesVm: MNotesVm;
   notesBusy: boolean;
+  /** The agenda card: the next few items; opens the agenda. */
+  agendaCard?: ReactNode;
   switchRows: MProjectSwitchRow[];
   rateLimitStatus: RateLimitView | null;
   onOpenRateLimit: () => void;
@@ -249,6 +251,7 @@ function PrimaryProjectSection({ props }: { props: MProjectViewProps }) {
       {pendingApprovals > 0 && <ApprovalBar pending={pendingApprovals} globalPending={globalPendingApprovals} copy={copy} onClick={props.onApprovals} />}
       <MGroup style={{ marginTop: 14 }}>
         {issues.count > 0 && <IssuesRow issues={issues} copy={copy} onClick={props.onIssues} />}
+        {props.agendaCard}
         <MNotesProjectCard vm={props.notesVm} busy={props.notesBusy} onOpen={props.onNotes} onAdd={props.onAddNote} />
         <LinkRow label={copy.projectMemory} onClick={props.onMemory} />
       </MGroup>

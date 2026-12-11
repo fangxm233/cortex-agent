@@ -17,7 +17,7 @@ export function occurrenceColor(o: AgendaOccurrenceInfo): string {
 
 const DONE_TEXT: CSSProperties = { textDecoration: 'line-through' };
 
-function KindMark({ o }: { o: AgendaOccurrenceInfo }) {
+export function KindMark({ o }: { o: AgendaOccurrenceInfo }): JSX.Element {
   if (o.kind === 'deadline') return <span style={{ color: occurrenceColor(o), display: 'inline-flex' }}><FlagGlyph size={10} /></span>;
   const dot = o.status === 'done' ? 'var(--proto-line-3)' : 'var(--proto-accent)';
   return <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: 3, background: dot, flex: 'none', margin: '0 2px' }} />;

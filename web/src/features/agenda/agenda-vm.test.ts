@@ -3,7 +3,7 @@ import { pickVocab } from '@/i18n';
 import type { AgendaOccurrenceInfo } from './agenda-types';
 import {
   badgeCount, clockSpan, dayChips, deadlineCountdown, gridRange, groupByDay, listRange, listSections, monthGrid,
-  monthTitle, originalZoneLabel, sectionLabel, shiftMonth, upcoming, weekdayHeaders, weekStartFor,
+  monthTitle, originalZoneLabel, relativeDay, sectionLabel, shiftMonth, upcoming, weekdayHeaders, weekStartFor,
 } from './agenda-vm';
 
 const en = pickVocab('en');
@@ -124,5 +124,17 @@ describe('labels', () => {
     expect(deadlineCountdown(due, now, en, 'en')).toBe('in 4h');
     expect(deadlineCountdown({ ...due, startAt: at('2026-12-09T20:00:00Z') }, now, zh, 'zh')).toBe('逾期 2天');
     expect(deadlineCountdown({ ...due, status: 'done' }, now, en, 'en')).toBe('');
+  });
+});
+
+describe('relativeDay', () => {
+  it('names today and tomorrow in the display zone and dates the rest', () => {
+    const now = at('2026-12-11T20:00:00Z'); // 13:00 Dec 11 in Denver
+    expect(relativeDay(occ({ startAt: at('2026-12-12T05:00:00Z') }), DENVER, now, en)).toBe('Today');
+    expect(relativeDay(occ({ startAt: at('2026-12-12T08:00:00Z') }), DENVER, now, zh)).toBe('明天');
+    expect(relativeDay(occ({ startAt: at('2026-12-14T17:00:00Z') }), DENVER, now, en)).toBe('Mon, Dec 14');
+    // An all-day item keeps its own date even where its start instant falls on another day.
+    const allDay = occ({ allDay: true, start: '2026-12-12', startAt: at('2026-12-12T00:00:00Z') });
+    expect(relativeDay(allDay, DENVER, now, en)).toBe('Tomorrow');
   });
 });

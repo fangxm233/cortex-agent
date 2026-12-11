@@ -185,6 +185,14 @@ export function sectionLabel(section: ListSection, L: Vocab): string {
   return words[section.kind]();
 }
 
+/** `Today` · `Tomorrow` · `Mon, Dec 14` for the occurrence's day in the display zone. */
+export function relativeDay(o: AgendaOccurrenceInfo, timeZone: string, now: number, L: Vocab): string {
+  const date = occurrenceDay(o, timeZone);
+  const today = zonedDateKey(now, timeZone);
+  if (date === today) return L.timeToday;
+  return date === addDays(today, 1) ? L.agTomorrow : dateLabel(date, L);
+}
+
 /** Start clock in the display zone; all-day items read as such. */
 export function startClock(o: AgendaOccurrenceInfo, timeZone: string, L: Vocab): string {
   return o.allDay ? L.agAllDay : clockKey(zonedParts(o.startAt, timeZone));
