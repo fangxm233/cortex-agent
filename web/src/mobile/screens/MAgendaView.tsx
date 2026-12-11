@@ -36,10 +36,10 @@ function MonthBar({ agenda }: { agenda: AgendaController }) {
   );
 }
 
-function Rows({ agenda, rows }: { agenda: AgendaController; rows: AgendaOccurrenceInfo[] }) {
+function Rows({ agenda, rows, withDate = false }: { agenda: AgendaController; rows: AgendaOccurrenceInfo[]; withDate?: boolean }) {
   return (
     <MGroup>
-      {rows.map((o) => <AgendaRow key={`${o.itemId}@${o.occurrence}`} o={o} touch displayZone={agenda.displayZone} now={agenda.now}
+      {rows.map((o) => <AgendaRow key={`${o.itemId}@${o.occurrence}`} o={o} touch withDate={withDate} displayZone={agenda.displayZone} now={agenda.now}
         projectLabel={o.projectId} onOpen={agenda.openOccurrence} onToggleDone={agenda.toggleDone} />)}
     </MGroup>
   );
@@ -51,7 +51,7 @@ function Sections({ agenda, sections }: { agenda: AgendaController; sections: Li
   return <>{sections.map((section) => (
     <section key={section.key} data-agenda-section={section.key}>
       <MGroupLabel style={section.kind === 'overdue' ? { color: 'var(--proto-danger)' } : undefined}>{sectionLabel(section, copy)}</MGroupLabel>
-      <Rows agenda={agenda} rows={section.rows} />
+      <Rows agenda={agenda} rows={section.rows} withDate={section.kind === 'overdue'} />
     </section>
   ))}</>;
 }

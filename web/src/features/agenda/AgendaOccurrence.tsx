@@ -2,7 +2,7 @@ import type { CSSProperties } from 'react';
 import { MENU_FOCUS } from '@/design/MenuChrome';
 import { useLang, useVocab } from '@/i18n';
 import type { AgendaOccurrenceInfo } from './agenda-types';
-import { clockSpan, deadlineCountdown, originalZoneLabel, startClock } from './agenda-vm';
+import { clockSpan, datedClock, deadlineCountdown, originalZoneLabel, startClock } from './agenda-vm';
 import { CheckGlyph, FlagGlyph, PinGlyph, RepeatGlyph } from './AgendaGlyphs';
 
 // One occurrence as a month-cell chip and as a list row. A deadline carries the accent and a flag
@@ -81,22 +81,24 @@ export interface AgendaRowProps {
   projectLabel?: string;
   /** Phone density: taller rows, larger title, 44px done box. */
   touch?: boolean;
+  /** Show the day with the clock: the row sits outside its day's group (overdue). */
+  withDate?: boolean;
   onOpen: (o: AgendaOccurrenceInfo) => void;
   onToggleDone: (o: AgendaOccurrenceInfo) => void;
 }
 
-function RowClock({ o, displayZone, touch }: { o: AgendaOccurrenceInfo; displayZone: string; touch: boolean }) {
+function RowClock({ o, displayZone, touch, withDate }: { o: AgendaOccurrenceInfo; displayZone: string; touch: boolean; withDate: boolean }) {
   const L = useVocab();
   const original = originalZoneLabel(o, displayZone, L);
   return (
     <span style={{ width: touch ? 84 : 92, flex: 'none', fontSize: 12, color: 'var(--proto-muted)', fontVariantNumeric: 'tabular-nums', lineHeight: 1.35 }}>
-      {clockSpan(o, displayZone, L)}
+      {withDate ? datedClock(o, displayZone, L) : clockSpan(o, displayZone, L)}
       {original && <span data-agenda-original-tz style={{ display: 'block', fontSize: 10.5, color: 'var(--proto-faint)' }}>{original}</span>}
     </span>
   );
 }
 
-export function AgendaRow({ o, displayZone, now, selected, projectLabel, touch = false, onOpen, onToggleDone }: AgendaRowProps): JSX.Element {
+export function AgendaRow({ o, displayZone, now, selected, projectLabel, touch = false, withDate = false, onOpen, onToggleDone }: AgendaRowProps): JSX.Element {
   const L = useVocab();
   const lang = useLang();
   const countdown = deadlineCountdown(o, now, L, lang);
@@ -109,7 +111,7 @@ export function AgendaRow({ o, displayZone, now, selected, projectLabel, touch =
         borderRadius: touch ? 0 : 8, cursor: 'pointer',
         background: selected ? 'var(--proto-line-2)' : undefined,
       }}>
-      <RowClock o={o} displayZone={displayZone} touch={touch} />
+      <RowClock o={o} displayZone={displayZone} touch={touch} withDate={withDate} />
       <KindMark o={o} />
       <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
         <span style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0, fontSize: touch ? 14.5 : 13, color: occurrenceColor(o) === 'var(--proto-faint)' ? 'var(--proto-muted)' : 'var(--proto-ink)' }}>

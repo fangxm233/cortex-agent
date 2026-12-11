@@ -9,6 +9,9 @@ import {
 import { AgendaReminderFields } from './AgendaReminderFields';
 import { AgendaRepeatFields } from './AgendaRepeatFields';
 
+/** Fits a 12-hour clock (`10:00 AM`) as well as a 24-hour one, with the picker icon. */
+const TIME_WIDTH = 122;
+
 // The editor's fields, shared by the desktop side panel and the mobile sheet (the variant context
 // picks the density). Pure: the form comes in, a new form goes out.
 
@@ -59,7 +62,7 @@ function StartRow({ form, onChange, error }: Pick<AgendaEditorFieldsProps, 'form
       <div style={PAIR}>
         <DateField aria-label={label} value={form.startDate} invalid={!!error} cellStyle={{ ...cell, flex: 1 }}
           onValueChange={(date) => onChange(changeStart(form, date, form.startTime))} />
-        {!form.allDay && <TimeField aria-label={label} value={form.startTime} invalid={!!error} cellStyle={{ ...cell, width: 104, flex: 'none' }}
+        {!form.allDay && <TimeField aria-label={label} value={form.startTime} invalid={!!error} cellStyle={{ ...cell, width: TIME_WIDTH, flex: 'none' }}
           onValueChange={(time) => onChange(changeStart(form, form.startDate, time))} />}
       </div>
     </Field>
@@ -77,7 +80,7 @@ function EndRow({ form, onChange, error }: Pick<AgendaEditorFieldsProps, 'form' 
       <div style={PAIR}>
         <DateField aria-label={L.agEnd} value={form.endDate} invalid={!!error} cellStyle={{ ...cell, flex: 1 }}
           onValueChange={(endDate) => onChange({ ...form, endDate })} />
-        {!form.allDay && <TimeField aria-label={L.agEnd} value={form.endTime} invalid={!!error} cellStyle={{ ...cell, width: 104, flex: 'none' }}
+        {!form.allDay && <TimeField aria-label={L.agEnd} value={form.endTime} invalid={!!error} cellStyle={{ ...cell, width: TIME_WIDTH, flex: 'none' }}
           onValueChange={(endTime) => onChange({ ...form, endTime })} />}
       </div>
       <button type="button" onClick={() => onChange({ ...form, hasEnd: false })} style={{ ...LINK, marginTop: 4 }}>{L.agRemoveEnd}</button>

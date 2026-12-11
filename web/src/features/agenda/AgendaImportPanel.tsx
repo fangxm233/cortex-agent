@@ -61,11 +61,15 @@ function Options({ form, projects, onChange }: Pick<AgendaImportPanelProps, 'for
   );
 }
 
+const PREVIEW_CAP = 20;
+
 const ROW: CSSProperties = { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, minWidth: 0, padding: '3px 0' };
 
 function Preview({ result }: { result: AgendaImportResult }) {
   const L = useVocab();
-  const rest = result.total - result.preview.length;
+  // The server lists at most PREVIEW_CAP rows and leaves out entries it filters away (past ones), so
+  // only a full preview has more behind it.
+  const rest = result.preview.length >= PREVIEW_CAP ? result.total - result.preview.length : 0;
   return (
     <div data-agenda-import-preview style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       <div style={{ fontSize: 12.5, color: 'var(--proto-ink)' }}>{fmt(L.agImportSummary, { total: result.total, events: result.events, deadlines: result.deadlines, repeating: result.repeating })}</div>

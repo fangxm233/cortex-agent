@@ -36,7 +36,7 @@ export function AgendaListView({ sections, displayZone, now, selectedKey, projec
           <SectionHead section={section} />
           {section.rows.map((o) => (
             <AgendaRow key={occurrenceKey(o)} o={o} displayZone={displayZone} now={now} selected={selectedKey === occurrenceKey(o)}
-              projectLabel={projectLabel(o.projectId)} onOpen={onOpen} onToggleDone={onToggleDone} />
+              withDate={section.kind === 'overdue'} projectLabel={projectLabel(o.projectId)} onOpen={onOpen} onToggleDone={onToggleDone} />
           ))}
         </section>
       ))}

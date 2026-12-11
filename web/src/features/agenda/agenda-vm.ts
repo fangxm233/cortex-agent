@@ -198,6 +198,11 @@ export function startClock(o: AgendaOccurrenceInfo, timeZone: string, L: Vocab):
   return o.allDay ? L.agAllDay : clockKey(zonedParts(o.startAt, timeZone));
 }
 
+/** `12-09 17:00`: the start clock with its day, for rows listed away from their day (overdue). */
+export function datedClock(o: AgendaOccurrenceInfo, timeZone: string, L: Vocab): string {
+  return `${occurrenceDay(o, timeZone).slice(5)} ${startClock(o, timeZone, L)}`;
+}
+
 /** `14:00–15:30` for a timed event with an end, else the start clock. */
 export function clockSpan(o: AgendaOccurrenceInfo, timeZone: string, L: Vocab): string {
   if (o.allDay || o.endAt == null || o.kind === 'deadline') return startClock(o, timeZone, L);

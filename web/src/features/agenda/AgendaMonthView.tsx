@@ -32,7 +32,7 @@ function MoreButton({ day, list, displayZone, onOpen, more }: {
     </button>
   );
   return (
-    <Popover trigger={trigger} open={open} onOpenChange={setOpen} align="start">
+    <Popover trigger={trigger} open={open} onOpenChange={setOpen} align="start" layer="modal">
       <div data-agenda-day-popover={day.date} style={{ width: 220, display: 'flex', flexDirection: 'column', gap: 2 }}>
         <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--proto-ink)', padding: '0 4px 4px' }}>{dateLabel(day.date, L)}</div>
         {list.map((o) => <AgendaChip key={`${o.itemId}@${o.occurrence}`} o={o} displayZone={displayZone}

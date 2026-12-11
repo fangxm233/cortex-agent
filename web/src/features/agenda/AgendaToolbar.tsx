@@ -35,7 +35,7 @@ function SettingsMenu({ agenda, onSaveSettings, onImport, onExport }: Omit<Agend
   const [open, setOpen] = useState(false);
   const run = (fn: () => void) => () => { setOpen(false); fn(); };
   return (
-    <Popover open={open} onOpenChange={setOpen} align="end"
+    <Popover open={open} onOpenChange={setOpen} align="end" layer="modal"
       trigger={<IconButton label={L.agSettings} size={28} active={open} data-agenda-settings-trigger><GearGlyph /></IconButton>}>
       <div style={{ width: 300, display: 'flex', flexDirection: 'column', gap: 10, padding: 4 }}>
         <div style={{ fontSize: 13, fontWeight: 620, color: 'var(--proto-ink)' }}>{L.agSettings}</div>

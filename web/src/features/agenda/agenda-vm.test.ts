@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { pickVocab } from '@/i18n';
 import type { AgendaOccurrenceInfo } from './agenda-types';
 import {
-  badgeCount, clockSpan, dayChips, deadlineCountdown, gridRange, groupByDay, listRange, listSections, monthGrid,
+  badgeCount, clockSpan, datedClock, dayChips, deadlineCountdown, gridRange, groupByDay, listRange, listSections, monthGrid,
   monthTitle, originalZoneLabel, relativeDay, sectionLabel, shiftMonth, upcoming, weekdayHeaders, weekStartFor,
 } from './agenda-vm';
 
@@ -124,6 +124,11 @@ describe('labels', () => {
     expect(deadlineCountdown(due, now, en, 'en')).toBe('in 4h');
     expect(deadlineCountdown({ ...due, startAt: at('2026-12-09T20:00:00Z') }, now, zh, 'zh')).toBe('逾期 2天');
     expect(deadlineCountdown({ ...due, status: 'done' }, now, en, 'en')).toBe('');
+  });
+
+  it('dates the clock for rows listed away from their day', () => {
+    expect(datedClock(occ({ kind: 'deadline', startAt: at('2026-12-10T00:00:00Z') }), DENVER, en)).toBe('12-09 17:00');
+    expect(datedClock(occ({ allDay: true, start: '2026-12-08', startAt: at('2026-12-08T07:00:00Z') }), DENVER, zh)).toBe('12-08 全天');
   });
 });
 
