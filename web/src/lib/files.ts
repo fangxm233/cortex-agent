@@ -67,17 +67,17 @@ function throwNativeFailure(result: NativeInvokeResult<unknown>): void {
   if (!result.ok && result.reason === 'failed') throw result.error;
 }
 
-async function nativeDownload(relPath: string, name: string): Promise<DownloadResult | null> {
+async function nativeDownload(url: string, name: string): Promise<DownloadResult | null> {
   if (isMobileShell()) {
     const result = await safeInvoke('plugin:cortex-download|download', {
-      url: fileDownloadUrl(relPath, 'attachment'),
+      url,
       fileName: name,
       token: authHeaders()['x-cortex-token'],
     });
     throwNativeFailure(result);
     return result.ok ? {} : null;
   }
-  const res = await fetch(fileDownloadUrl(relPath, 'attachment'), { headers: authHeaders() });
+  const res = await fetch(url, { headers: authHeaders() });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const bytes = Array.from(new Uint8Array(await res.arrayBuffer()));
   const result = await safeInvoke('save_download', { name, bytes });
@@ -96,13 +96,18 @@ function browserDownload(objUrl: string, name: string): void {
 }
 
 export async function downloadFile(relPath: string, fileName?: string): Promise<DownloadResult> {
-  const name = fileName ?? relPath.split('/').pop() ?? 'download';
+  return downloadUrl(fileDownloadUrl(relPath, 'attachment'), fileName ?? relPath.split('/').pop() ?? 'download');
+}
+
+/** Save what an authenticated GET `url` on this server returns, under `name`. */
+export async function downloadUrl(url: string, name: string): Promise<DownloadResult> {
   if (isNativeShell() && hasNativeCapability('invoke')) {
-    const downloaded = await nativeDownload(relPath, name);
+    const downloaded = await nativeDownload(url, name);
     if (downloaded) return downloaded;
   }
-  const objUrl = await fetchFileObjectUrl(relPath, 'attachment');
-  browserDownload(objUrl, name);
+  const res = await fetch(url, { headers: authHeaders() });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`); // shown under the localized "download failed" toast title
+  browserDownload(URL.createObjectURL(await res.blob()), name);
   return {};
 }
 
