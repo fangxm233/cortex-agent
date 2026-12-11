@@ -19,6 +19,7 @@ import { handleSubagentWebhook } from '../subagent-webhook.js';
 import { handleTeamWebhook } from '../team-webhook.js';
 import { handleBoardWebhook } from '../board-webhook.js';
 import { handleMonitorWebhook } from '../monitor-webhook.js';
+import { handleAgendaWebhook } from '../agenda-webhook.js';
 import { handleBrowserWebhook } from '../browser-webhook.js';
 import { handleBenchmarkSessionWebhook } from '../benchmark-session-webhook.js';
 import { sendAgentFiles } from '../agent-file-send.js';
@@ -399,6 +400,8 @@ const POST_ROUTES: Record<string, RequestHandler> = {
   '/webhook/signal': handleSignal,
   '/webhook/waitpoint': replyRoute(handleWaitpointOp),
   '/webhook/monitor': replyRoute((data) => handleMonitorWebhook(data)),
+  // agenda_list / agenda_add / agenda_update / agenda_delete.
+  '/webhook/agenda': replyRoute((data) => handleAgendaWebhook(data)),
   '/hook/ask-user-question': jsonRoute(handleAskUserQuestion),
   '/hook/exit-plan-mode': jsonRoute(handleExitPlanMode),
 };

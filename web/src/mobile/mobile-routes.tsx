@@ -12,6 +12,7 @@ import { MPlanReadScreen } from './screens/MPlanReadScreen';
 import { MApprovalsScreen } from './screens/MApprovalsScreen';
 import { MIssuesScreen } from './screens/MIssuesScreen';
 import { MNotesScreen } from './screens/MNotesScreen';
+import { MAgendaScreen } from './screens/MAgendaScreen';
 import { MMemoryScreen } from './screens/MMemoryScreen';
 import { MMemoryFileScreen } from './screens/MMemoryFileScreen';
 import { MMachinesScreen } from './screens/MMachinesScreen';
@@ -38,6 +39,7 @@ const MOBILE_ROUTE_ELEMENTS: Readonly<Record<MobileRouteId, ReactNode>> = {
   approvals: <MApprovalsScreen />,
   issues: <MIssuesScreen />,
   notes: <MNotesScreen />,
+  agenda: <MAgendaScreen />,
   memory: <MMemoryScreen />,
   memoryFile: <MMemoryFileScreen />,
   machines: <MMachinesScreen />,

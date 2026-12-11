@@ -27,6 +27,8 @@ export interface NotificationItem {
   sessionId: string;
   /** The project the session belongs to; null when unknown (honest, not fabricated). */
   projectId: string | null;
+  /** An agenda reminder's item and occurrence: a click opens that item instead of a session. */
+  agenda?: { itemId: string; occurrence: string };
 }
 
 /** Max characters shown in the mono preview line before ellipsis (single-line bubble). */

@@ -64,6 +64,16 @@ import {
   executionsCancelInput,
   waitpointsCancelInput,
   monitorsStopInput,
+  agendaListInput,
+  agendaGetInput,
+  agendaSettingsInput,
+  agendaRecentRemindersInput,
+  agendaAddInput,
+  agendaUpdateInput,
+  agendaRemoveInput,
+  agendaUpdateSettingsInput,
+  agendaExportIcsInput,
+  agendaImportIcsInput,
   scheduleActionInput,
   scheduleAddInput,
   scheduleUpdateInput,
@@ -305,6 +315,21 @@ function monitorsRouter(service: UiService) {
   });
 }
 
+function agendaRouter(service: UiService) {
+  return router({
+    list: makeQuery(service, 'agenda.list', agendaListInput),
+    get: makeQuery(service, 'agenda.get', agendaGetInput),
+    settings: makeQuery(service, 'agenda.settings', agendaSettingsInput),
+    recentReminders: makeQuery(service, 'agenda.recentReminders', agendaRecentRemindersInput),
+    exportIcs: makeQuery(service, 'agenda.exportIcs', agendaExportIcsInput),
+    add: makeMutation(service, 'agenda.add', agendaAddInput),
+    update: makeMutation(service, 'agenda.update', agendaUpdateInput),
+    remove: makeMutation(service, 'agenda.remove', agendaRemoveInput),
+    updateSettings: makeMutation(service, 'agenda.updateSettings', agendaUpdateSettingsInput),
+    importIcs: makeMutation(service, 'agenda.importIcs', agendaImportIcsInput),
+  });
+}
+
 function executionsRouter(service: UiService) {
   return router({
     list: makeQuery(service, 'executions.list', executionsListInput),
@@ -541,6 +566,7 @@ export function createAppRouter(service: UiService) {
     executions: executionsRouter(service),
     waitpoints: waitpointsRouter(service),
     monitors: monitorsRouter(service),
+    agenda: agendaRouter(service),
     memory: memoryRouter(service),
     approvals: approvalsRouter(service),
     issues: issuesRouter(service),

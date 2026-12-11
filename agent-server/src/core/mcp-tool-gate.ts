@@ -12,6 +12,7 @@ export const MCP_TOOLS_BY_SERVER: Readonly<Record<string, readonly string[]>> = 
     'cost_query', 'query_executions', 'cortex_context',
     'wait_create', 'wait_check', 'wait_cancel',
     'monitor_start', 'monitor_stop',
+    'agenda_list', 'agenda_add', 'agenda_update', 'agenda_delete', 'agenda_import', 'agenda_export',
   ],
   'cortex-interaction-bridge': [
     'cortex_plan_enter', 'cortex_plan_exit',

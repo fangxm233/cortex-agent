@@ -64,9 +64,18 @@ internal class Reconciler(
     }
 
     private fun changed(data: String) {
-        val event = JSONObject(data).getString("type")
+        val json = JSONObject(data)
+        val event = json.getString("type")
+        if (event == CortexTransport.REMINDER_EVENT) { reminder(json.optJSONObject("payload")); return }
         if (event !in CortexTransport.EVENTS && event != "ui-subscribe.dropped") return
         apply { revision.incrementAndGet(); refreshSoon() }
+    }
+
+    // A live reminder is shown as is; only the snapshot path applies the catch-up window, so a
+    // device clock that disagrees with the server cannot drop a fresh reminder.
+    private fun reminder(payload: JSONObject?) {
+        val reminder = payload?.let { runCatching { Protocol.reminder(it) }.getOrNull() } ?: return
+        apply { presenter.reminder(reminder, System.currentTimeMillis()) }
     }
 
     private fun connectionChanged(value: Boolean) {
@@ -85,6 +94,34 @@ internal class Reconciler(
         val executions = executions()
         refreshSessions(version)?.let { refreshCompletions(version, executions, it) }
         refreshApprovals()
+        refreshReminders()
+    }
+
+    // The stream misses whatever fired while it was down; the server keeps the last 100. The
+    // first run only sets the watermark, so enabling notifications never replays old reminders.
+    // A server without the agenda fails this query, which is ignored like a missed snapshot.
+    private fun refreshReminders() {
+        var since = 0L
+        apply {
+            if (state.ledger.reminderSince == 0L) {
+                state.ledger.reminderSince = System.currentTimeMillis()
+                state.save()
+                return@apply
+            }
+            since = state.ledger.reminderSince
+        }
+        if (since == 0L) return
+        val rows = runCatching {
+            Protocol.reminders(transport.query("agenda.recentReminders", JSONObject().put("since", since)).toString())
+        }.getOrNull() ?: return
+        apply {
+            val now = System.currentTimeMillis()
+            // Shown ids are remembered first, so a post that throws leaves the watermark behind
+            // and the next pass resumes with the rest.
+            Reminders.missed(rows, state.ledger.reminders, now).forEach { presenter.reminder(it, now) }
+            state.ledger.reminderSince = Reminders.watermark(state.ledger.reminderSince, rows)
+            state.save()
+        }
     }
 
     private fun refreshSessions(version: Long): List<Session>? {

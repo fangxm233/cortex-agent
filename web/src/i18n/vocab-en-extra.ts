@@ -226,6 +226,7 @@ export const enExtra = {
   chatSystemOriginScheduled: 'Scheduled task',
   chatSystemOriginBackgroundTask: 'Background task finished',
   chatSystemOriginMonitor: 'Monitor',
+  chatSystemOriginReminder: 'Agenda reminder',
   chatSystemOriginGeneric: 'System message',
   wbTeamExpand: 'Show workers',
   wbTeamCollapse: 'Hide workers',

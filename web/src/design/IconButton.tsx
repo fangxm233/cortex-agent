@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes } from 'react';
+import { forwardRef, type ButtonHTMLAttributes } from 'react';
 import { MENU_FOCUS } from './MenuChrome';
 
 // The borderless square icon control shared by the top bar, the rail and the chat header. Hover is
@@ -28,12 +28,14 @@ export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>
   active?: boolean;
 }
 
-export function IconButton({
+/** Forwards its ref so it can be a Radix trigger (`asChild`), which anchors menus and popovers to it. */
+export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton({
   label, size = 30, tone = 'neutral', active = false, title, className, style, type = 'button', ...rest
-}: IconButtonProps): JSX.Element {
+}, ref) {
   const toneClass = TONE_CLASS[tone][active ? 'active' : 'rest'];
   return (
     <button
+      ref={ref}
       type={type}
       aria-label={label}
       title={title ?? label}
@@ -42,4 +44,4 @@ export function IconButton({
       {...rest}
     />
   );
-}
+});

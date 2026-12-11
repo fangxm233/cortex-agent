@@ -2,7 +2,7 @@ import { useCallback } from 'react';
 import { useToastOptional } from '@/design';
 import type { ToastAction } from '@/design';
 import { useVocabOptional, type Vocab } from '@/i18n';
-import { downloadFile, openPath, revealPath } from '@/lib/files';
+import { downloadFile, downloadUrl, openPath, revealPath, type DownloadResult } from '@/lib/files';
 import { isMobileShell } from '@/lib/desktop-config';
 import { nativeErrorText } from '@/lib/native-error';
 
@@ -20,24 +20,26 @@ export function downloadErrorText(error: unknown, L: Vocab): string {
   });
 }
 
-export function useDownloadFile(): (relPath: string, name?: string) => void {
+type RunDownload = () => Promise<DownloadResult>;
+
+/** Runs one download with the shared feedback: the OS notification on Android, a toast elsewhere. */
+function useDownloadRunner(): (run: RunDownload, name: string) => void {
   // Optional so a consumer rendered bare in an isolated test (no ToastProvider / LangProvider) still
   // works — it just downloads without a toast. In the real app both providers are always in scope.
   const toastCtx = useToastOptional();
   const L = useVocabOptional();
 
   return useCallback(
-    (relPath: string, name?: string) => {
+    (run: RunDownload, name: string) => {
       void (async () => {
         if (isMobileShell()) {
           // Android's OS notification is the feedback; swallow errors so one failed file in a batch
           // does not reject the whole forEach.
-          await downloadFile(relPath, name).catch(() => undefined);
+          await run().catch(() => undefined);
           return;
         }
-        const fallbackName = name ?? relPath.split('/').pop() ?? relPath;
         try {
-          const { savedPath } = await downloadFile(relPath, name);
+          const { savedPath } = await run();
           // Desktop native shell returns the absolute on-disk path → offer Open file / Open folder
           // actions (they invoke the `open_path` / `reveal_path` Tauri commands). The browser has no
           // observable location, so it just shows the file name with no actions.
@@ -51,7 +53,7 @@ export function useDownloadFile(): (relPath: string, name?: string) => void {
             title: L.wbFileDownloadDone,
             description: savedPath
               ? L.wbFileSavedTo.replace('{path}', savedPath)
-              : fallbackName,
+              : name,
             tone: 'done',
             // Give the user time to reach the action buttons (the stack pauses the timer on hover).
             duration: actions ? 10_000 : undefined,
@@ -68,4 +70,17 @@ export function useDownloadFile(): (relPath: string, name?: string) => void {
     },
     [toastCtx, L],
   );
+}
+
+export function useDownloadFile(): (relPath: string, name?: string) => void {
+  const runDownload = useDownloadRunner();
+  return useCallback((relPath: string, name?: string) => {
+    runDownload(() => downloadFile(relPath, name), name ?? relPath.split('/').pop() ?? relPath);
+  }, [runDownload]);
+}
+
+/** Download an authenticated GET on this server (an export route) under `name`. */
+export function useDownloadUrl(): (url: string, name: string) => void {
+  const runDownload = useDownloadRunner();
+  return useCallback((url: string, name: string) => runDownload(() => downloadUrl(url, name), name), [runDownload]);
 }

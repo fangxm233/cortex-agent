@@ -205,6 +205,8 @@ Pending questions and plan approvals raise separate notifications. Session notif
 
 The background service also announces finished turns. Once a direct session's run reaches a completed state on the server and that session is no longer running, waiting for an answer, or holding a background task, the notification shows the session label (or a short session ID) and a short line inviting you to open it; no transcript text is fetched. Cancelled, failed, and still-waiting runs stay silent, as do team workers' runs, and the session currently on screen raises nothing. The first connection to a server records the runs it finds without announcing them, so turning the feature on never replays old conversations. While the background service owns these notifications the page stops posting its own; with the device switch off, or on an app shell or cached page that predates them, the page's live feed keeps generating them (`Completions.kt`; `Reconciler.kt`; `web/src/mobile/screens/MNotificationMount.tsx`).
 
+The background service also posts [agenda](./agenda.md#where-reminders-go) reminders, on their own high-priority **Cortex agenda reminders** channel. After a reconnect it posts the ones it missed that fired within the last 10 minutes, and tapping one opens the Agenda screen on the item (`NotificationPresenter.kt`; `Reconciler.kt`).
+
 Files downloaded by Cortex are handed to Android's `DownloadManager`, which writes them to the public Downloads collection and shows the system completion notification.
 
 ## Files and downloads

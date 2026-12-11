@@ -11,6 +11,7 @@ const ROUTES = [
   { id: 'approvals', path: '/m/approvals', parent: 'project' },
   { id: 'issues', path: '/m/issues', parent: 'project' },
   { id: 'notes', path: '/m/notes', parent: 'project' },
+  { id: 'agenda', path: '/m/agenda', parent: 'project' },
   { id: 'memory', path: '/m/memory', parent: 'project' },
   { id: 'memoryFile', path: '/m/memory/file', parent: 'memory' },
   { id: 'machines', path: '/m/machines', parent: 'project' },

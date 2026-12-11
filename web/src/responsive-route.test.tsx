@@ -57,6 +57,7 @@ describe('responsive routes', () => {
     expect(layoutDestination('/m/memory/file', false)).toBe('/memory');
     expect(layoutDestination('/m/project', false)).toBe('/overview');
     expect(layoutDestination('/m/settings/appearance', false)).toBe('/workbench');
+    expect(layoutDestination('/m/agenda', false)).toBe('/workbench');
   });
 
   it.each([

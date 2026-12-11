@@ -6,6 +6,9 @@ import { useVocab } from '@/i18n';
 import { projectInitials } from '@/features/session/list/session-groups';
 import { useCurrentProject } from '@/features/projects/CurrentProjectProvider';
 import { MProjectView, type MProjectViewProps } from './MProjectView';
+import { MAgendaProjectCard } from './MAgendaProjectCard';
+import { useAgendaUpcoming } from '@/features/agenda/useAgendaUpcoming';
+import { agendaItemPath } from './m-notification-routing';
 import type { UsageNavState } from './MUsageScreen';
 import { pendingApprovalCounts } from './m-project-vm';
 import { useProjectSwitchRows } from './useMProjectSwitch';
@@ -75,6 +78,7 @@ export function MProjectScreen() {
     globalByProject: queries.globalCost?.byProject, approvalsByProject: approvalCounts.byProject,
   });
   const { rate, rateOpen, setRateOpen } = useRateLimitSheet();
+  const upcoming = useAgendaUpcoming(3);
   const project = useNewProjectSheet(navigate, setCurrentProject);
   const issues = useMemo(() => ({ count: queries.issues.length, previews: queries.issues.slice(0, 2).map((issue) => issue.title) }), [queries.issues]);
   // Switching closes the panel onto the new project's sessions.
@@ -86,6 +90,8 @@ export function MProjectScreen() {
   const viewProps: MProjectViewProps = {
     current, pendingApprovals: scopedApprovals + approvalCounts.global, globalPendingApprovals: approvalCounts.global, issues,
     notesVm, notesBusy, switchRows, rateLimitStatus: rate,
+    agendaCard: <MAgendaProjectCard upcoming={upcoming} onOpen={() => navigate('/m/agenda')}
+      onOpenItem={(o) => navigate(agendaItemPath(o.itemId, o.occurrence))} />,
     onOpenRateLimit: () => setRateOpen(true), onIssues: () => navigate('/m/issues'), onNotes: () => navigate('/m/notes'), onAddNote: addNote,
     onApprovals: () => navigate('/m/approvals'), onMemory: () => navigate('/m/memory'),
     onUsage: () => navigate('/m/settings/usage', { state: { from: 'project' } satisfies UsageNavState }), onSettings: () => navigate('/m/settings'), onSwitch, onNewProject: project.show,

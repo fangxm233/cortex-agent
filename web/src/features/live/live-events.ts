@@ -88,6 +88,10 @@ export const BOARD_LIVE_EVENTS = ['board.updated', 'session.board', 'board.style
 /** Sessions or a whole project were deleted (possibly on another device): refetch the lists. */
 export const CATALOG_LIVE_EVENTS = ['session.deleted', 'project.deleted'] as const;
 
+/** Agenda: `agenda.changed` is a content-free hint (refetch agenda queries); `agenda.reminder`
+ *  carries the reminder that fired, for the toast / OS notification. */
+export const AGENDA_LIVE_EVENTS = ['agenda.changed', 'agenda.reminder'] as const;
+
 /**
  * The FIXED union the shared stream subscribes to. Fixed rather than reference-counted over the
  * mounted listeners: the union is small and known, and a dynamic one would tear down and re-open the
@@ -102,6 +106,7 @@ export const LIVE_EVENT_TYPES: readonly string[] = [
   ...RATE_LIMIT_LIVE_EVENTS,
   ...BOARD_LIVE_EVENTS,
   ...CATALOG_LIVE_EVENTS,
+  ...AGENDA_LIVE_EVENTS,
 ];
 
 /**

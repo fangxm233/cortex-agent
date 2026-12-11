@@ -21,6 +21,7 @@ import type { SessionRetentionPaths } from '@domain/sessions/session-retention.j
 import { getProjectDir } from '@domain/sessions/session-transcript.js';
 import { activeSessionUseIds } from '@domain/sessions/session-use.js';
 import { cancelWaitpointsForSessions } from '@domain/waitpoints/service.js';
+import { agendaService } from '@domain/agenda/agenda-service.js';
 import { stopMonitorsForSessions } from './monitor-service.js';
 import { interactionRecords } from './interactions/interaction-records.js';
 import { forgetTeamSessions } from './team-state.js';
@@ -81,6 +82,7 @@ async function forgetProject(projectId: string): Promise<void> {
   await boardRepo.removeByProject(projectId);
   await projectDirRepo.removeProject(projectId);
   await clearProjectBudget(projectId);
+  await agendaService.clearProject(projectId);
 }
 
 export interface SessionDeletionWiring {

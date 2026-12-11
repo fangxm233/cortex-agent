@@ -1,10 +1,10 @@
 import { readDesktopConfig } from '@/lib/desktop-config';
 import { isNativeCommandMissing, listenNativeEvent, safeInvoke,
-  type DesktopNotificationAction } from '@/lib/native-bridge';
+  type DesktopNotificationAction, type DesktopNotificationTarget } from '@/lib/native-bridge';
 import { notificationConnectionGuard } from './notification-connection';
 import { sendOsNotification, type OsNotificationSpec } from './os-notify';
 
-type Target = { sessionId?: string; projectId?: string };
+type Target = DesktopNotificationTarget;
 type ActionHandler = (action: DesktopNotificationAction, current: () => boolean) => Promise<boolean>;
 
 /** `action` is the notification's open-action label in the UI language (Linux/macOS show it). */

@@ -5,6 +5,7 @@ import { ScheduleModalHost } from '@/features/schedule/useScheduleModal';
 import { SettingsModalHost } from '@/features/settings/useSettings';
 import { NewProjectModalHost } from '@/features/projects/useNewProjectModal';
 import { DaemonStatusModalHost } from '@/features/daemon/useDaemonStatusModal';
+import { AgendaModalHost } from '@/features/agenda/useAgendaModal';
 import { AboutModalHost } from './AboutModal';
 
 // The one mount point for the desktop shell's always-available overlays. Each host reads its own
@@ -26,6 +27,7 @@ export function ShellModalHost(): JSX.Element {
       <ExecutionDrawerHost />
       <NewProjectModalHost />
       <DaemonStatusModalHost />
+      <AgendaModalHost />
       <AboutModalHost />
     </>
   );

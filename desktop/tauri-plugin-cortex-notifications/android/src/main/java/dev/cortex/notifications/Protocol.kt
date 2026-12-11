@@ -32,15 +32,17 @@ internal data class Action(
     val scope: String, val kind: String, val sessionId: String? = null,
     val projectId: String? = null, val approvalId: String? = null,
     val actionId: String = UUID.randomUUID().toString(),
+    val itemId: String? = null, val occurrence: String? = null,
 ) {
     fun json(): JSONObject = JSONObject().put("actionId", actionId).put("scope", scope)
         .put("kind", kind).put("sessionId", sessionId).put("projectId", projectId)
-        .put("approvalId", approvalId)
+        .put("approvalId", approvalId).put("itemId", itemId).put("occurrence", occurrence)
 
     companion object {
         fun parse(json: JSONObject): Action = Action(
             json.getString("scope"), json.getString("kind"), json.optional("sessionId"),
             json.optional("projectId"), json.optional("approvalId"), json.getString("actionId"),
+            json.optional("itemId"), json.optional("occurrence"),
         )
     }
 }
@@ -56,6 +58,16 @@ internal data class Alert(
     val key: String, val owner: String, val kind: String,
     val sessionId: String? = null, val projectId: String? = null, val approvalId: String? = null,
 )
+
+/** An `AgendaReminderFired` payload; `start` is the wall clock in `timezone`, a bare date when all-day. */
+internal data class Reminder(
+    val id: String, val itemId: String, val occurrence: String, val kind: String, val title: String,
+    val start: String, val timezone: String, val anchorAt: Long, val firedAt: Long,
+    val location: String? = null, val projectId: String? = null,
+) {
+    val allDay: Boolean get() = !start.contains('T')
+    val deadline: Boolean get() = kind == "deadline"
+}
 
 internal object Protocol {
     fun queryData(body: String): Any = JSONObject(body).getJSONObject("result").get("data")
@@ -100,6 +112,17 @@ internal object Protocol {
         require(it.getString("status") == "pending")
         Alert(digest("approval:$id"), "approvals", "approval", approvalId = id)
     }.distinctBy { it.key }
+
+    fun reminder(json: JSONObject): Reminder = Reminder(
+        requiredId(json, "id"), requiredId(json, "itemId"), requiredId(json, "occurrence"),
+        json.getString("kind"), json.getString("title"), requiredId(json, "start"),
+        json.getString("timezone"), json.getLong("anchorAt"), json.getLong("firedAt"),
+        json.optional("location"), json.optional("projectId"),
+    )
+
+    // One malformed row must not hide the others.
+    fun reminders(body: String): List<Reminder> =
+        objects(JSONArray(body)).mapNotNull { runCatching { reminder(it) }.getOrNull() }
 
     private fun boolean(json: JSONObject, key: String): Boolean {
         val value = json.get(key)

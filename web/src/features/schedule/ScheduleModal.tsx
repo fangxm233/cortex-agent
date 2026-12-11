@@ -1,5 +1,5 @@
 import { useEffect, type CSSProperties } from 'react';
-import { Button, IconButton, Select } from '@/design';
+import { Button, IconButton, SegmentedControl, Select } from '@/design';
 import { fmt, useLang, useVocab } from '@/i18n';
 import { modelKey } from '@/lib/model-selection';
 import {
@@ -75,35 +75,6 @@ function bareSelectStyle(): CSSProperties {
     cursor: 'pointer',
     ...FIELD_TEXT,
     color: 'var(--proto-ink)',
-  };
-}
-
-// The type picker is the sheet's one segmented control: a recessed track holding a raised active
-// option. The active option is lifted, not tinted — the accent is reserved for focus and state.
-const SEG_TRACK: CSSProperties = {
-  display: 'flex',
-  gap: 2,
-  padding: 3,
-  borderRadius: 'var(--r-control)',
-  background: 'var(--proto-line-2)',
-};
-
-function segOptionStyle(selected: boolean, editable: boolean): CSSProperties {
-  return {
-    flex: 1,
-    // 30 inside the track's 3px padding: the control is as tall as the 36px fields beside it.
-    height: 30,
-    padding: '0 10px',
-    border: 0,
-    borderRadius: 'calc(var(--r-control) - 3px)',
-    textAlign: 'center',
-    whiteSpace: 'nowrap',
-    fontSize: 13,
-    fontWeight: selected ? 550 : 400,
-    color: selected ? 'var(--proto-ink)' : 'var(--proto-muted)',
-    background: selected ? 'var(--segment-active-bg)' : 'transparent',
-    boxShadow: selected ? 'var(--segment-active-shadow)' : 'none',
-    cursor: editable ? 'pointer' : 'default',
   };
 }
 
@@ -244,25 +215,9 @@ export function ScheduleModal(props: ScheduleModalProps) {
           <div style={{ display: 'grid', gridTemplateColumns: topGridCols, gap: 12, alignItems: 'start' }}>
             <div style={{ minWidth: 0 }}>
               <div style={LABEL}>{L.scType}</div>
-              <div role="group" aria-label={L.scType} style={SEG_TRACK}>
-                {SCHED_TYPES.map((t: SchedType) => {
-                  const selected = form.type === t;
-                  return (
-                    <button
-                      type="button"
-                      className={focusClass}
-                      disabled={!editableFields.type}
-                      key={t}
-                      data-sched-type-opt={t}
-                      aria-pressed={selected}
-                      onClick={editableFields.type ? () => onChange({ type: t }) : undefined}
-                      style={segOptionStyle(selected, editableFields.type)}
-                    >
-                      {TYPE_LABELS[t]}
-                    </button>
-                  );
-                })}
-              </div>
+              <SegmentedControl ariaLabel={L.scType} fill value={form.type} disabled={!editableFields.type}
+                optionDataAttr="data-sched-type-opt" onChange={(type) => onChange({ type })}
+                options={SCHED_TYPES.map((t: SchedType) => ({ value: t, label: TYPE_LABELS[t] }))} />
             </div>
 
             {/* DAY (weekly only) */}

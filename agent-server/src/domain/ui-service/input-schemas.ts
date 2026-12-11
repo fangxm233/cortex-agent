@@ -38,6 +38,14 @@ import {
   issuesListInput,
   notesListInput,
 } from './query-input-schemas.js';
+import {
+  agendaListInput, agendaGetInput, agendaSettingsInput, agendaRecentRemindersInput, agendaExportIcsInput,
+  agendaAddInput, agendaUpdateInput, agendaRemoveInput, agendaUpdateSettingsInput, agendaImportIcsInput,
+} from './agenda-input-schemas.js';
+export {
+  agendaListInput, agendaGetInput, agendaSettingsInput, agendaRecentRemindersInput, agendaExportIcsInput,
+  agendaAddInput, agendaUpdateInput, agendaRemoveInput, agendaUpdateSettingsInput, agendaImportIcsInput,
+} from './agenda-input-schemas.js';
 export {
   sessionsListInput,
   sessionsWindowInput,
@@ -971,6 +979,11 @@ export const queryInputSchemas = {
   'executions.list': executionsListInput,
   'waitpoints.list': waitpointsListInput,
   'monitors.list': monitorsListInput,
+  'agenda.list': agendaListInput,
+  'agenda.get': agendaGetInput,
+  'agenda.settings': agendaSettingsInput,
+  'agenda.recentReminders': agendaRecentRemindersInput,
+  'agenda.exportIcs': agendaExportIcsInput,
   'executions.get': executionsGetInput,
   'memory.tree': memoryTreeInput,
   'memory.file': memoryFileInput,
@@ -1037,6 +1050,11 @@ export const mutateInputSchemas = {
   'executions.cancel': executionsCancelInput,
   'waitpoints.cancel': waitpointsCancelInput,
   'monitors.stop': monitorsStopInput,
+  'agenda.add': agendaAddInput,
+  'agenda.update': agendaUpdateInput,
+  'agenda.remove': agendaRemoveInput,
+  'agenda.updateSettings': agendaUpdateSettingsInput,
+  'agenda.importIcs': agendaImportIcsInput,
   'schedules.pause': scheduleActionInput,
   'schedules.resume': scheduleActionInput,
   'schedules.remove': scheduleActionInput,

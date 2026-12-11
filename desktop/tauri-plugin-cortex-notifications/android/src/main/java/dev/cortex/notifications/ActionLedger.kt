@@ -17,6 +17,9 @@ internal class ActionLedger(saved: String = "{}") {
     val completions = linkedSetOf<String>()
     var completionBaseline = false
         private set
+    val reminders = linkedSetOf<String>()
+    // Server firedAt of the newest reminder already reconciled; 0 until the first snapshot.
+    var reminderSince = 0L
 
     init {
         val json = JSONObject(saved)
@@ -34,6 +37,9 @@ internal class ActionLedger(saved: String = "{}") {
         val decided = json.optJSONArray("completions") ?: JSONArray()
         (0 until decided.length()).forEach { completions.add(decided.getString(it)) }
         completionBaseline = json.optBoolean("completionBaseline", false)
+        val shown = json.optJSONArray("reminders") ?: JSONArray()
+        (0 until shown.length()).forEach { reminders.add(shown.getString(it)) }
+        reminderSince = json.optLong("reminderSince", 0L)
     }
 
     // Deciding a whole snapshot is what establishes the history baseline: without it a
@@ -42,6 +48,13 @@ internal class ActionLedger(saved: String = "{}") {
         completionBaseline = true
         ids.forEach { completions.remove(it); completions.add(it) }
         while (completions.size > Completions.MEMORY) completions.remove(completions.first())
+    }
+
+    /** False when this reminder id was already shown (live and snapshot paths overlap). */
+    fun rememberReminder(id: String): Boolean {
+        if (!reminders.add(id)) return false
+        while (reminders.size > Reminders.MEMORY) reminders.remove(reminders.first())
+        return true
     }
 
     fun capture(routeId: String, scope: String): Action? {
@@ -62,7 +75,9 @@ internal class ActionLedger(saved: String = "{}") {
             JSONObject().put("key", key).put("owner", value.owner).put("routeId", value.routeId)
         }))
         .put("completions", JSONArray(completions.toList()))
-        .put("completionBaseline", completionBaseline).toString()
+        .put("completionBaseline", completionBaseline)
+        .put("reminders", JSONArray(reminders.toList()))
+        .put("reminderSince", reminderSince).toString()
 
     fun clear() {
         issued.clear()
@@ -70,6 +85,8 @@ internal class ActionLedger(saved: String = "{}") {
         seen.clear()
         completions.clear()
         completionBaseline = false
+        reminders.clear()
+        reminderSince = 0L
     }
 }
 

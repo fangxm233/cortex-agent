@@ -12,7 +12,7 @@ type AdmissionContext = Partial<Pick<RunRequest['context'],
   'quotaPurpose' | 'trigger' | 'executionKind' | 'isUserInitiated'>>;
 
 const AUTOMATIC_TRIGGERS = new Set([
-  'scheduled', 'monitor', 'external-signal', 'team-lead', 'worker-result', 'worker-question',
+  'scheduled', 'monitor', 'reminder', 'external-signal', 'team-lead', 'worker-result', 'worker-question',
   'agent-result', 'resume', 'deferred',
 ]);
 

@@ -89,9 +89,15 @@ class NotificationsPlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun post(invoke: Invoke) = command(invoke, "Unable to post notification") {
         val args = invoke.parseArgs(PostArgs::class.java)
+        val data = args.data.orEmpty()
+        fun field(key: String) = data[key]?.takeIf { it.isNotBlank() }
         presenter.channels()
-        presenter.post(args.title, args.body, args.data?.get("sessionId")?.takeIf { it.isNotBlank() },
-            args.data?.get("projectId")?.takeIf { it.isNotBlank() })
+        val itemId = field("itemId")
+        if (data["kind"] == "agenda" && itemId != null) {
+            presenter.postReminder(args.title, args.body, itemId, data["occurrence"].orEmpty(), field("projectId"))
+        } else {
+            presenter.post(args.title, args.body, field("sessionId"), field("projectId"))
+        }
         JSONObject()
     }
 
@@ -140,6 +146,8 @@ class NotificationsPlugin(private val activity: Activity) : Plugin(activity) {
         .put("running", state.running).put("permissionGranted", presenter.permissionGranted())
         .put("scope", state.connection.scope)
         .put("completionNotifications", state.completionNotifications)
+        // This shell posts agenda reminders from its background service, so the page does not.
+        .put("agendaReminders", true)
 
     private fun capture(intent: Intent?) {
         if (intent == null) return

@@ -9,12 +9,13 @@ import { mobileNotificationStatus, setNativeVisibleSession } from '@/lib/native-
 import { useCurrentProject } from '@/features/projects/CurrentProjectProvider';
 import { useNotificationFeed } from '@/features/notifications/useNotificationFeed';
 import {
-  nativeCompletionNotifications, useMobileNotificationLifecycle,
+  nativeAgendaReminders, nativeCompletionNotifications, useMobileNotificationLifecycle,
 } from '@/features/notifications/mobile-notifications';
 import { notificationToast } from '@/features/notifications/publish-notification';
 import type { NotificationItem } from '@/features/notifications/notification-vm';
 import { sendOsNotification, osNotificationSpec, onOsNotificationAction } from '@/features/notifications/os-notify';
 import { notificationTargetId, resolveNotificationRoute, sessionPathId } from './m-notification-routing';
+import { useMobileReminders } from './useMobileReminders';
 import { MNotificationBanners } from './MNotificationToaster';
 
 function useNotificationActions(): void {
@@ -49,6 +50,16 @@ function externalDelivery(item: NotificationItem): Promise<boolean> {
   const data: Record<string, string> = item.sessionId
     ? { kind: 'session', sessionId: item.sessionId, projectId: item.projectId ?? '' }
     : { kind: 'sessions' };
+  return sendOsNotification(osNotificationSpec(item), data);
+}
+
+// A reminder in view is a banner. Out of view the native service posts it when it handles reminders;
+// otherwise the page posts it to the same reminders channel, with the tap data native would use.
+function reminderDelivery(item: NotificationItem): Promise<boolean> {
+  if (!item.agenda || document.visibilityState === 'visible') return Promise.resolve(false);
+  if (nativeAgendaReminders()) return Promise.resolve(true);
+  const data: Record<string, string> = { kind: 'agenda', itemId: item.agenda.itemId, occurrence: item.agenda.occurrence };
+  if (item.projectId) data.projectId = item.projectId;
   return sendOsNotification(osNotificationSpec(item), data);
 }
 
@@ -95,6 +106,7 @@ function MNativeNotificationMount() {
     toast(notificationToast(item, () => openSession(item.sessionId, item.projectId)));
   }, [openSession, toast]);
   useNotificationFeed({ isSessionOpen, publish, externalDelivery });
+  useMobileReminders(reminderDelivery);
   return <MNotificationBanners />;
 }
 

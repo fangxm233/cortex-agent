@@ -31,6 +31,7 @@ export type DeliveryOrigin =
   | 'deferred'          // automatic reports a quota pause held, delivered together as one batch
   | 'external-signal'   // a waitpoint fired — an external process reported it finished
   | 'monitor'           // a monitor's command printed lines, or the monitor ended
+  | 'reminder'          // an agenda reminder for an item that wakes this session
   | 'team-lead'         // a team lead handing work to one of its workers
   | 'worker-result'     // a worker reporting the end of a turn to its lead
   | 'worker-question'   // a worker's pending question or plan, forwarded to its lead
@@ -60,6 +61,7 @@ const ORIGINS: Record<DeliveryOrigin, OriginSpec> = {
   'external-signal':  { senderId: WEB_UI_SENDER,             prefix: 'cb',     rawSource: 'external-signal', systemOrigin: 'external-signal' },
   // Injectable like `agent-result`: an event for a busy session folds into its live turn.
   'monitor':          { senderId: WEB_UI_SENDER,             prefix: 'web',    rawSource: 'web-ui', systemOrigin: 'monitor' },
+  'reminder':         { senderId: WEB_UI_SENDER,             prefix: 'web',    rawSource: 'web-ui', systemOrigin: 'reminder' },
   'team-lead':        { senderId: WEB_UI_SENDER,             prefix: 'web',    rawSource: 'web-ui', systemOrigin: 'team-lead' },
   'worker-result':    { senderId: WEB_UI_SENDER,             prefix: 'web',    rawSource: 'web-ui', systemOrigin: 'worker-result' },
   'worker-question':  { senderId: WEB_UI_SENDER,             prefix: 'web',    rawSource: 'web-ui', systemOrigin: 'worker-question' },
