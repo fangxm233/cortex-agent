@@ -89,12 +89,17 @@ function prefersReducedMotion(): boolean {
 // Each layer carries the mesh ground itself rather than letting the shell's show through: during a
 // slide the outgoing and incoming layers overlap, so a transparent layer would read as two screens
 // printed on top of each other. `--app-backdrop` bottoms out in a solid colour, so it occludes.
+//
+// The current layer gets `z-index: 1` so it paints over the others whatever its place in the DOM
+// (see routeLayers for why the DOM order follows age, not role).
 const layerStyle: CSSProperties = {
   position: 'absolute',
   inset: 0,
   background: MC.backdrop,
   zIndex: 0,
 };
+
+const currentStyle: CSSProperties = { ...layerStyle, zIndex: 1 };
 
 const retainedStyle: CSSProperties = {
   ...layerStyle,
@@ -132,7 +137,7 @@ function useAnimatedFrames(pathname: string, navType: NavType, state: unknown, o
   return { current, retainedHome, previous, dir, onSettled: () => setPrevious(null) };
 }
 
-interface RouteLayerProps {
+export interface RouteLayerProps {
   frame: Frame;
   role: 'retained' | 'previous' | 'current';
   className?: string;
@@ -146,7 +151,7 @@ function RouteLayer({ frame, role, className, hidden, onAnimationEnd }: RouteLay
       data-route-layer={role}
       data-route-key={frame.key}
       className={className}
-      style={hidden ? retainedStyle : layerStyle}
+      style={hidden ? retainedStyle : role === 'current' ? currentStyle : layerStyle}
       aria-hidden={role === 'current' ? undefined : true}
       onAnimationEnd={onAnimationEnd}
     >
@@ -157,30 +162,57 @@ function RouteLayer({ frame, role, className, hidden, onAnimationEnd }: RouteLay
 
 const layerKey = (frame: Frame): string => frame.id ?? frame.key;
 
-export function AnimatedOutletLayers({ current, retainedHome, previous, dir, onSettled }: {
+/** Creation order of a frame: ids count up as frames are made. */
+function frameAge(frame: Frame): number {
+  return frame.id === undefined ? Number.NaN : Number(frame.id);
+}
+
+/** Oldest first; frames without a numeric id keep the order they came in. */
+function byAge(a: RouteLayerProps, b: RouteLayerProps): number {
+  const diff = frameAge(a.frame) - frameAge(b.frame);
+  return Number.isNaN(diff) ? 0 : diff;
+}
+
+/**
+ * The layers to draw, oldest first. Their DOM order must not change while they live: React moves a
+ * keyed child it finds out of order, and a moved DOM node loses the scroll offsets inside it. Ordered
+ * by role (retained, previous, current), going back to the retained home made it jump from first to
+ * last, so the session list came back scrolled to the top. Ordered by age, a returning home stays
+ * first and the screen it covered drops in after it; z-index keeps the current layer on top.
+ */
+export function routeLayers({ current, retainedHome, previous, dir, onSettled }: {
+  current: Frame;
+  retainedHome: Frame | null;
+  previous: Frame | null;
+  dir: SlideDir;
+  onSettled: () => void;
+}): RouteLayerProps[] {
+  const classes = slideAnimClasses(dir);
+  const showRetained = retainedHome
+    && retainedHome.key !== previous?.key
+    && retainedHome.key !== current.key;
+  const layers: RouteLayerProps[] = [];
+  if (showRetained) layers.push({ frame: retainedHome, role: 'retained', hidden: true });
+  if (previous) layers.push({ frame: previous, role: 'previous', className: classes.outgoing });
+  layers.push({
+    frame: current,
+    role: 'current',
+    className: previous ? classes.incoming : undefined,
+    onAnimationEnd: previous ? onSettled : undefined,
+  });
+  return layers.sort(byAge);
+}
+
+export function AnimatedOutletLayers(props: {
   current: Frame;
   retainedHome: Frame | null;
   previous: Frame | null;
   dir: SlideDir;
   onSettled: () => void;
 }) {
-  const classes = slideAnimClasses(dir);
-  const showRetained = retainedHome
-    && retainedHome.key !== previous?.key
-    && retainedHome.key !== current.key;
   return (
     <div style={{ position: 'relative', height: '100%', overflow: 'hidden' }}>
-      {showRetained && <RouteLayer key={layerKey(retainedHome)} frame={retainedHome} role="retained" hidden />}
-      {previous && (
-        <RouteLayer key={layerKey(previous)} frame={previous} role="previous" className={classes.outgoing} />
-      )}
-      <RouteLayer
-        key={layerKey(current)}
-        frame={current}
-        role="current"
-        className={previous ? classes.incoming : undefined}
-        onAnimationEnd={previous ? onSettled : undefined}
-      />
+      {routeLayers(props).map((layer) => <RouteLayer key={layerKey(layer.frame)} {...layer} />)}
     </div>
   );
 }
