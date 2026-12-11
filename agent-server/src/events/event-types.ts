@@ -9,6 +9,7 @@ import type {
 import type { SubagentSpawnRef } from '@core/subagent-spawn.js';
 import type { TeamActionRef, TeamWorkerRef } from '@core/team-action.js';
 import type { BoardActionRef } from '@core/board-action.js';
+import type { AgendaReminderFired } from '@core/types/agenda.js';
 
 export type AuthErrorKind = 'login_required' | 'oauth_expired' | 'invalid_api_key' | 'unauthorized' | 'invalid_grant';
 
@@ -103,6 +104,12 @@ export type CortexEvent =
   // `board.style-updated`: the user override stylesheet changed — clients refetch boards.style.
   | { type: 'board.updated';          ts: string; boardId: string; projectId: string }
   | { type: 'board.style-updated';    ts: string }
+
+  // Agenda. `agenda.changed`: an item or the settings changed — a content-free hint, clients refetch
+  // agenda.*; `projectId` is set when one project's items alone changed. `agenda.reminder`: a
+  // reminder fired (also kept in the agenda's recent list for clients that were offline).
+  | { type: 'agenda.changed';         ts: string; projectId?: string }
+  | ({ type: 'agenda.reminder';       ts: string } & AgendaReminderFired)
 
   // System
   | { type: 'system.notice';          ts: string; level: 'info' | 'warning' | 'error'; text: string; title?: string }

@@ -13,6 +13,7 @@ import { noticesZh } from './slices/notices.js';
 import { uimsgZh } from './slices/uimsg.js';
 import { tuiZh } from './slices/tui.js';
 import { uiextraZh } from './slices/uiextra.js';
+import { agendaZh } from './slices/agenda.js';
 
 /** Simplified-Chinese translations, aggregated from per-cluster slices. Must provide every
  *  MessageKey (compiler-enforced via Record<MessageKey,string>) and add none. ${param}
@@ -30,4 +31,5 @@ export const zh: Record<MessageKey, string> = {
   ...uimsgZh,
   ...tuiZh,
   ...uiextraZh,
+  ...agendaZh,
 };
