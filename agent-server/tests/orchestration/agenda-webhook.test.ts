@@ -1,11 +1,20 @@
 import { describe, expect, test } from 'vitest';
 import type { AgendaFile } from '../../src/core/types/agenda.js';
-import { createAgendaService } from '../../src/domain/agenda/agenda-service.js';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { createAgendaService, type AgendaServiceDeps } from '../../src/domain/agenda/agenda-service.js';
+import { createAgendaIcs } from '../../src/domain/agenda/agenda-ics.js';
 import { coerceWall, parseOffset } from '../../src/domain/agenda/agenda-tool-args.js';
 import { handleAgendaWebhook, type AgendaWebhookDeps } from '../../src/orchestration/agenda-webhook.js';
 
 const DENVER = 'America/Denver';
 const NOW = Date.parse('2026-12-11T17:00:00Z');
+const CALENDAR = [
+  'BEGIN:VCALENDAR', 'VERSION:2.0',
+  'BEGIN:VEVENT', 'UID:seminar-1', 'SUMMARY:Seminar', 'DTSTART;TZID=America/Denver:20261216T150000', 'END:VEVENT',
+  'END:VCALENDAR',
+].join('\r\n');
 
 function harness() {
   let data: AgendaFile = {
@@ -14,7 +23,7 @@ function harness() {
   };
   let ids = 0;
   const projects = new Set(['nimbus', 'general']);
-  const service = createAgendaService({
+  const serviceDeps: AgendaServiceDeps = {
     repo: {
       read: async () => data,
       mutate: async (fn) => {
@@ -27,11 +36,19 @@ function harness() {
     now: () => NOW,
     newId: () => `ag_${String(++ids).padStart(8, '0')}`,
     projectExists: (id) => projects.has(id),
-  });
-  const deps: AgendaWebhookDeps = { service, now: () => NOW, projectExists: (id) => projects.has(id) };
+  };
+  const fetched: string[] = [];
+  const deps: AgendaWebhookDeps = {
+    service: createAgendaService(serviceDeps), ics: createAgendaIcs(serviceDeps),
+    fetch: async (url) => {
+      fetched.push(url);
+      return { ok: true, status: 200, headers: { get: () => null }, text: async () => CALENDAR };
+    },
+    now: () => NOW, projectExists: (id) => projects.has(id),
+  };
   const call = (action: string, args: Record<string, unknown>) =>
     handleAgendaWebhook({ action, sessionId: 'sess-1', channel: 'web:sess-1', callerProject: 'nimbus', ...args }, deps);
-  return { call, data: () => data };
+  return { call, data: () => data, fetched };
 }
 
 describe('tool argument parsing', () => {
@@ -104,5 +121,27 @@ describe('/webhook/agenda', () => {
     expect(await h.call('add', { kind: 'event', title: 'x', start: 'tomorrow' })).toEqual({ success: false, error: expect.stringContaining('Invalid start') });
     expect(await h.call('update', { id: 'ag_nothere1', title: 'x' })).toEqual({ success: false, error: 'Agenda item not found: ag_nothere1' });
     expect(await h.call('explode', {})).toEqual({ success: false, error: 'unknown action: explode' });
+  });
+
+  test('import from a file and from a URL; export to a file', async () => {
+    const h = harness();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agenda-webhook-'));
+    try {
+      const source = path.join(dir, 'in.ics');
+      fs.writeFileSync(source, CALENDAR);
+      const dry = await h.call('import', { source, dry_run: true });
+      expect(dry.data).toMatchObject({ dryRun: true, created: 1 });
+      expect(h.data().items).toHaveLength(0);
+      expect((await h.call('import', { source, project: 'nimbus' })).data).toMatchObject({ created: 1 });
+      expect(h.data().items[0]).toMatchObject({ title: 'Seminar', projectId: 'nimbus', icsUid: 'seminar-1' });
+      expect((await h.call('import', { source: 'webcal://cal.example.org/feed.ics', on_conflict: 'skip' })).data).toMatchObject({ skipped: 1 });
+      expect(h.fetched).toEqual(['https://cal.example.org/feed.ics']);
+      const out = path.join(dir, 'nested', 'out.ics');
+      expect((await h.call('export', { path: out, project: 'nimbus' })).data).toEqual({ path: out, items: 1 });
+      expect(fs.readFileSync(out, 'utf8')).toContain('UID:seminar-1');
+      expect(await h.call('export', { path: 'relative.ics' })).toEqual({ success: false, error: expect.stringContaining('absolute path') });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

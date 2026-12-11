@@ -5,7 +5,7 @@
 // its `| null` erased. The nullable inputs are therefore typed by the declared contract types, which
 // the emitted declarations reference by name, nulls intact.
 import { z } from 'zod';
-import type { AgendaItemInput, AgendaSettingsPatch, AgendaUpdateInput } from '@core/types/agenda.js';
+import type { AgendaImportRequest, AgendaItemInput, AgendaSettingsPatch, AgendaUpdateInput } from '@core/types/agenda.js';
 
 const kind = z.enum(['event', 'deadline']);
 const scope = z.enum(['this', 'following', 'all']);
@@ -75,4 +75,19 @@ export const agendaUpdateSettingsInput: z.ZodType<AgendaSettingsPatch, AgendaSet
     deadline: z.array(z.number().int()),
   }).partial().optional(),
   imReminders: z.boolean().optional(),
+});
+
+export const agendaExportIcsInput = z.object({
+  projectId: z.string().optional(),
+  ids: z.array(z.string()).optional(),
+});
+
+export const agendaImportIcsInput: z.ZodType<AgendaImportRequest, AgendaImportRequest> = z.object({
+  text: z.string().optional(),
+  url: z.string().optional(),
+  projectId: z.string().nullable().optional(),
+  onlyFuture: z.boolean().optional(),
+  useDefaultReminders: z.boolean().optional(),
+  onConflict: z.enum(['update', 'skip']).optional(),
+  dryRun: z.boolean().optional(),
 });

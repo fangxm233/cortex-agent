@@ -1,7 +1,12 @@
 // `/webhook/agenda`: the daemon side of the agenda_* MCP tools. Arguments arrive in the tools'
 // snake_case and loose time formats; replies are compact JSON an agent reads directly.
 
+import * as fs from 'node:fs/promises';
+import * as path from 'node:path';
 import type { AgendaItemInput, AgendaPatch, AgendaRepeat } from '@core/types/agenda.js';
+import { agendaIcs, importFromRequest, type AgendaIcs } from '@domain/agenda/agenda-ics.js';
+import type { FetchLike } from '@domain/agenda/ics-fetch.js';
+import { MAX_ICS_BYTES } from '@domain/agenda/ics-import.js';
 import { projectStore } from '@domain/projects/project-store.js';
 import { agendaService, type AgendaService } from '@domain/agenda/agenda-service.js';
 import { coerceWall, parseOffset, parseWeekday, rangeBound, splitOccurrenceId } from '@domain/agenda/agenda-tool-args.js';
@@ -16,12 +21,16 @@ export interface AgendaWebhookReply {
 
 export interface AgendaWebhookDeps {
   service: AgendaService;
+  ics: AgendaIcs;
+  /** Reaches calendar URLs; the global fetch when absent. */
+  fetch?: FetchLike;
   now: () => number;
   projectExists: (id: string) => boolean;
 }
 
 const productionDeps: AgendaWebhookDeps = {
   service: agendaService,
+  ics: agendaIcs,
   now: () => Date.now(),
   projectExists: (id) => projectStore.exists(id),
 };
@@ -125,8 +134,45 @@ async function deleteOp(a: Args, deps: AgendaWebhookDeps): Promise<unknown> {
   return { deleted: id, ...(occurrence ? { occurrence, scope: a.scope ?? 'this' } : {}) };
 }
 
+const URL_RE = /^(https?|webcals?):\/\//i;
+
+/** A server-side absolute path; relative paths would resolve against the daemon's cwd. */
+function absolutePath(value: unknown, what: string): string {
+  const p = str(value);
+  if (!p || !path.isAbsolute(p)) throw new Error(`${what} must be an absolute path on the server host`);
+  return p;
+}
+
+async function readCalendarFile(file: string): Promise<string> {
+  const { size } = await fs.stat(file);
+  if (size > MAX_ICS_BYTES) throw invalid('agenda.ics.err.tooLarge');
+  return fs.readFile(file, 'utf8');
+}
+
+async function importOp(a: Args, deps: AgendaWebhookDeps): Promise<unknown> {
+  const source = str(a.source);
+  const fromUrl = URL_RE.test(source);
+  const text = fromUrl ? undefined : await readCalendarFile(absolutePath(source, 'source'));
+  return importFromRequest(deps.ics, {
+    ...(fromUrl ? { url: source } : { text }),
+    ...(str(a.project) ? { projectId: str(a.project) } : {}),
+    onlyFuture: a.only_future !== false,
+    onConflict: a.on_conflict === 'skip' ? 'skip' : 'update',
+    dryRun: a.dry_run === true,
+  }, deps.fetch);
+}
+
+async function exportOp(a: Args, deps: AgendaWebhookDeps): Promise<unknown> {
+  const file = absolutePath(a.path, 'path');
+  const ids = Array.isArray(a.ids) ? a.ids.map((id: unknown) => splitOccurrenceId(String(id)).id) : undefined;
+  const out = await deps.ics.exportIcs(definedOnly({ projectId: str(a.project) || undefined, ids }));
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, out.text, 'utf8');
+  return { path: file, items: out.count };
+}
+
 const OPS: Record<string, (a: Args, deps: AgendaWebhookDeps) => Promise<unknown>> = {
-  list: listOp, add: addOp, update: updateOp, delete: deleteOp,
+  list: listOp, add: addOp, update: updateOp, delete: deleteOp, import: importOp, export: exportOp,
 };
 
 export async function handleAgendaWebhook(data: Args, deps: AgendaWebhookDeps = productionDeps): Promise<AgendaWebhookReply> {

@@ -2,8 +2,9 @@ import type { AgendaItemInfo } from '@core/types/agenda.js';
 import { agendaService } from '@domain/agenda/agenda-service.js';
 import { AgendaError } from '@domain/agenda/agenda-validate.js';
 import { toItemInfo } from '@domain/agenda/agenda-view.js';
+import { agendaIcs } from '@domain/agenda/agenda-ics.js';
 import { t } from '@core/i18n.js';
-import type { AgendaListResult, AgendaReminderFired, AgendaSettings, QueryParams, UiServiceDeps } from '../types.js';
+import type { AgendaExportResult, AgendaListResult, AgendaReminderFired, AgendaSettings, QueryParams, UiServiceDeps } from '../types.js';
 
 export function agendaOf(deps: UiServiceDeps) {
   return deps.agenda ?? agendaService;
@@ -37,4 +38,12 @@ export function handleAgendaRecentReminders(
   deps: UiServiceDeps, params: QueryParams<'agenda.recentReminders'>,
 ): Promise<AgendaReminderFired[]> {
   return agendaOf(deps).recentReminders(params.since);
+}
+
+export function agendaIcsOf(deps: UiServiceDeps) {
+  return deps.agendaIcs ?? { ics: agendaIcs };
+}
+
+export function handleAgendaExportIcs(deps: UiServiceDeps, params: QueryParams<'agenda.exportIcs'>): Promise<AgendaExportResult> {
+  return agendaIcsOf(deps).ics.exportIcs(params);
 }

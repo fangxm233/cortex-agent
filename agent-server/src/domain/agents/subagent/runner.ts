@@ -32,7 +32,9 @@ const log = createLogger('subagent-runner');
 const CHILD_MCP_BUNDLES = ['cortex-core', 'cortex-ext'];
 /** A monitor wakes a session; a one-shot child has none to wake. A child may read the agenda but
  *  not change it. */
-const CHILD_EXCLUDED_TOOLS = new Set(['monitor_start', 'monitor_stop', 'agenda_add', 'agenda_update', 'agenda_delete']);
+const CHILD_EXCLUDED_TOOLS = new Set([
+  'monitor_start', 'monitor_stop', 'agenda_add', 'agenda_update', 'agenda_delete', 'agenda_import',
+]);
 
 /** The delegating turn's materialized engine context. */
 export interface SubagentParentContext {

@@ -87,11 +87,13 @@ import type { AgendaService } from '@domain/agenda/agenda-service.js';
 export type {
   AgendaKind, AgendaStatus, AgendaFreq, AgendaScope, AgendaRepeat, AgendaOverride, AgendaCreatedBy,
   AgendaSettings, AgendaSettingsPatch, AgendaReminderFired, AgendaItemInput, AgendaPatch, AgendaItemInfo,
-  AgendaOccurrenceInfo, AgendaListResult, AgendaUpdateInput,
+  AgendaOccurrenceInfo, AgendaListResult, AgendaUpdateInput, AgendaImportAction, AgendaImportRequest,
+  AgendaImportResult, AgendaExportRequest, AgendaExportResult,
 } from '@core/types/agenda.js';
 import type {
-  AgendaItemInfo, AgendaListResult, AgendaReminderFired, AgendaSettings,
+  AgendaExportResult, AgendaImportResult, AgendaItemInfo, AgendaListResult, AgendaReminderFired, AgendaSettings,
 } from '@core/types/agenda.js';
+import type { AgendaIcs } from '@domain/agenda/agenda-ics.js';
 import type { SessionTotals } from '@store/session-totals.js';
 export type { SessionTotals } from '@store/session-totals.js';
 import type { ScheduleTask } from '@store/schedule-repo.js';
@@ -1901,6 +1903,7 @@ export interface QueryReturnMap {
   'agenda.get': AgendaItemInfo;
   'agenda.settings': AgendaSettings;
   'agenda.recentReminders': AgendaReminderFired[];
+  'agenda.exportIcs': AgendaExportResult;
   'executions.get': ExecutionDetailInfo;
   'memory.tree': MemoryTree;
   'memory.file': MemoryFile;
@@ -1976,6 +1979,7 @@ export interface MutateReturnMap {
   'agenda.update': AgendaItemInfo;
   'agenda.remove': { removed: true };
   'agenda.updateSettings': AgendaSettings;
+  'agenda.importIcs': AgendaImportResult;
   'schedules.pause': void;
   'schedules.resume': void;
   'schedules.remove': void;
@@ -2263,6 +2267,8 @@ export interface UiServiceDeps {
   };
   /** Agenda seam (`agenda.*` ops). Optional: handlers fall back to the agenda singleton. */
   agenda?: AgendaService;
+  /** ICS import/export seam; falls back to the singleton. `fetch` reaches calendar URLs. */
+  agendaIcs?: { ics: AgendaIcs; fetch?: import('@domain/agenda/ics-fetch.js').FetchLike };
   /** Board registry seam (boards.* ops). Optional — handlers fall back to the boardRepo
    *  singleton when absent; tests inject it for determinism. */
   boardStore?: {
