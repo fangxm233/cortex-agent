@@ -75,13 +75,14 @@ export function withFile(form: ImportForm, fileName: string, fileText: string): 
   return { ...form, source: 'file', fileName, fileText };
 }
 
-type SummaryCounts = Pick<AgendaImportResult, 'total' | 'events' | 'deadlines' | 'milestones' | 'repeating'>;
+type SummaryCounts = Pick<AgendaImportResult, 'total' | 'events' | 'deadlines' | 'milestones' | 'memos' | 'repeating'>;
 
 /** `5 items · 2 events · 1 deadlines · 0 milestones · 1 repeating`; the milestone count is left out
  *  only when the server predates milestones and does not report it. */
 export function importSummary(result: SummaryCounts, L: Vocab): string {
   const parts = [fmt(L.agImportTotal, { n: result.total }), fmt(L.agImportEvents, { n: result.events }), fmt(L.agImportDeadlines, { n: result.deadlines })];
   if (result.milestones != null) parts.push(fmt(L.agImportMilestones, { n: result.milestones }));
+  if (result.memos != null) parts.push(fmt(L.agImportMemos, { n: result.memos }));
   parts.push(fmt(L.agImportRepeating, { n: result.repeating }));
   return parts.join(' · ');
 }

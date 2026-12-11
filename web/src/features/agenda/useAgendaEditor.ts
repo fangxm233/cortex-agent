@@ -106,7 +106,7 @@ function useSave({ ref, opts, patch, finish, fail, L }: EditorContext) {
       const changed = changedFields(current.initial, current.form);
       if (!changed.length) { finish(null); return; }
       const occ = repeatingOccurrence(current.target);
-      if (occ && !scope) { patch({ prompt: { action: 'save', scopes: saveScopes(current.target.item, changed) } }); return; }
+      if (occ && !scope) { patch({ prompt: { action: 'save', scopes: saveScopes(current.target.item, changed, current.form.kind) } }); return; }
       finish(await mutations.update(updateCall(current, scope)));
     } catch (error) { fail(error, L.agSaveFailed); }
   }, [L, fail, finish, opts, patch, ref]);

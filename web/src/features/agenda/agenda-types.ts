@@ -3,7 +3,7 @@
 import type { AgendaImportRequest } from '@cortex-agent/ui-contract';
 
 export type {
-  AgendaKind, AgendaStatus, AgendaFreq, AgendaScope, AgendaRepeat, AgendaOverride, AgendaCreatedBy,
+  AgendaKind, AgendaTimedKind, AgendaMemosQuery, AgendaStatus, AgendaFreq, AgendaScope, AgendaRepeat, AgendaOverride, AgendaCreatedBy,
   AgendaSettings, AgendaSettingsPatch, AgendaReminderFired, AgendaItemInput, AgendaPatch, AgendaUpdateInput,
   AgendaItemInfo, AgendaOccurrenceInfo, AgendaListResult,
   AgendaImportRequest, AgendaImportResult, AgendaImportAction, AgendaExportRequest, AgendaExportResult,

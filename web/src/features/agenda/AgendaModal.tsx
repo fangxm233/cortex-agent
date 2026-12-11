@@ -5,6 +5,7 @@ import type { AgendaSettingsPatch } from './agenda-types';
 import type { ChoiceOption } from './agenda-field-kit';
 import { AgendaEditorPanel } from './AgendaEditorPanel';
 import { AgendaListView } from './AgendaListView';
+import { AgendaMemoView } from './AgendaMemoView';
 import { AgendaMonthView } from './AgendaMonthView';
 import { AgendaToolbar } from './AgendaToolbar';
 import type { AgendaController } from './useAgendaController';
@@ -31,6 +32,7 @@ export interface AgendaModalProps {
 function Calendar({ agenda }: { agenda: AgendaController }) {
   const L = useVocab();
   if (agenda.loadFailed && !agenda.data) return <EmptyState title={L.agLoadFailed} className="h-full" />;
+  if (agenda.view === 'memos') return <AgendaMemoView agenda={agenda} />;
   if (agenda.view === 'month') {
     return <AgendaMonthView grid={agenda.grid} days={agenda.days} weekStart={agenda.weekStart} displayZone={agenda.displayZone}
       selectedKey={agenda.selectedKey} onOpen={agenda.openOccurrence} onNew={agenda.newOn} onToggleDone={agenda.toggleDone} />;

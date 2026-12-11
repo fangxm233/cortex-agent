@@ -2,7 +2,7 @@ import { useRef, type CSSProperties, type ReactNode } from 'react';
 import { Button, IconButton, SegmentedControl } from '@/design';
 import { fmt, useVocab, type Vocab } from '@/i18n';
 import type { AgendaConflict, AgendaImportResult, AgendaKind } from './agenda-types';
-import { MilestoneDiamond } from './AgendaOccurrence';
+import { MemoMark, MilestoneDiamond } from './AgendaOccurrence';
 import { IMPORT_KEEP_PROJECT, IMPORT_NO_PROJECT, importError, importSummary, type ImportError, type ImportForm, type ImportSource } from './agenda-import-vm';
 import { CheckField, ChoiceField, Field, FieldVariantContext, TextField, type ChoiceOption, type FieldVariant } from './agenda-field-kit';
 import { CloseGlyph, FlagGlyph, RepeatGlyph } from './AgendaGlyphs';
@@ -66,15 +66,20 @@ const PREVIEW_CAP = 20;
 
 const ROW: CSSProperties = { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, minWidth: 0, padding: '3px 0' };
 
-const KIND_LABEL: Record<AgendaKind, keyof Vocab> = { event: 'agKindEvent', deadline: 'agKindDeadline', milestone: 'agKindMilestone' };
+const KIND_LABEL: Record<AgendaKind, keyof Vocab> = { event: 'agKindEvent', deadline: 'agKindDeadline', milestone: 'agKindMilestone', memo: 'agKindMemo' };
 
-/** The entry's kind as the agenda marks it (dot, flag, ◆), named for hover and screen readers. */
+const KIND_MARK: Record<AgendaKind, () => JSX.Element> = {
+  event: () => <span style={{ width: 6, height: 6, borderRadius: 3, background: 'currentColor' }} />,
+  deadline: () => <FlagGlyph size={10} />,
+  milestone: () => <MilestoneDiamond />,
+  memo: () => <MemoMark />,
+};
+
+/** The entry's kind as the agenda marks it (dot, flag, ◆, a memo's box), named for hover and screen readers. */
 function ImportKind({ kind }: { kind: AgendaKind }) {
   const L = useVocab();
   const label = L[KIND_LABEL[kind]];
-  const mark = kind === 'deadline' ? <FlagGlyph size={10} />
-    : kind === 'milestone' ? <MilestoneDiamond />
-      : <span style={{ width: 6, height: 6, borderRadius: 3, background: 'currentColor' }} />;
+  const mark = KIND_MARK[kind]();
   return (
     <span role="img" aria-label={label} title={label} data-agenda-import-kind={kind}
       style={{ width: 12, flex: 'none', display: 'grid', placeItems: 'center', color: 'var(--proto-accent)' }}>{mark}</span>
@@ -97,7 +102,7 @@ function Preview({ result }: { result: AgendaImportResult }) {
             <ImportKind kind={row.kind} />
             <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--proto-ink-2)' }}>{row.title}</span>
             {row.repeating && <span style={{ color: 'var(--proto-faint)' }}><RepeatGlyph /></span>}
-            <span style={{ flex: 'none', color: 'var(--proto-muted)', fontVariantNumeric: 'tabular-nums' }}>{row.start.replace('T', ' ')}</span>
+            <span style={{ flex: 'none', color: 'var(--proto-muted)', fontVariantNumeric: 'tabular-nums' }}>{row.start?.replace('T', ' ') ?? ''}</span>
           </div>
         ))}
         {rest > 0 && <div style={{ ...ROW, color: 'var(--proto-muted)' }}>{fmt(L.agImportMore, { n: rest })}</div>}

@@ -204,3 +204,62 @@ describe('milestone kind', () => {
     expect(editorDoneSubject(item({ kind: 'milestone' }))).toBeNull();
   });
 });
+
+describe('memo kind', () => {
+  const clock = { now: NOW, timeZone: DENVER };
+  const memo = item({ kind: 'memo', title: 'Buy tape', start: undefined, end: undefined, timezone: undefined, allDay: undefined, reminders: [] });
+
+  it('starts a memo with no time and checks only its title and notes', () => {
+    const f = newAgendaForm({ timeZone: DENVER, now: NOW, settings, projectId: 'atlas' }, { kind: 'memo' });
+    expect(f).toMatchObject({ kind: 'memo', startDate: '', startTime: '', hasEnd: false, reminders: [], projectId: 'atlas' });
+    expect(formErrors(f)).toEqual(['title']);
+    expect(formErrors({ ...f, title: 'Buy tape' })).toEqual([]);
+    expect(addInput({ ...f, title: ' Buy tape ', notes: '2 rolls' })).toEqual({ kind: 'memo', title: 'Buy tape', projectId: 'atlas', notes: '2 rolls' });
+  });
+
+  it('opens a saved memo with blank times', () => {
+    expect(formFromItem(memo)).toMatchObject({ kind: 'memo', title: 'Buy tape', startDate: '', startTime: '', timezone: '', reminders: [] });
+  });
+
+  it('gives a memo turning timed a sensible time', () => {
+    const f = formFromItem(memo);
+    expect(changeKind(f, 'deadline', settings, clock)).toMatchObject({
+      startDate: '2026-12-11', startTime: '23:59', allDay: false, hasEnd: false, timezone: DENVER, reminders: [120, 1440],
+    });
+    expect(changeKind(f, 'event', settings, clock)).toMatchObject({
+      startDate: '2026-12-11', startTime: '14:00', hasEnd: true, endDate: '2026-12-11', endTime: '15:00', reminders: [15],
+    });
+    expect(changeKind(f, 'milestone', settings, clock)).toMatchObject({ allDay: true, startDate: '2026-12-11', reminders: [0, 1440] });
+  });
+
+  it('rolls those times over to tomorrow late in the day', () => {
+    const late = { now: Date.parse('2026-12-12T06:59:30Z'), timeZone: DENVER }; // 23:59:30 in Denver
+    expect(changeKind(formFromItem(memo), 'deadline', settings, late)).toMatchObject({ startDate: '2026-12-12', startTime: '23:59' });
+    expect(changeKind(formFromItem(memo), 'event', settings, late)).toMatchObject({
+      startDate: '2026-12-12', startTime: '00:00', endDate: '2026-12-12', endTime: '01:00',
+    });
+  });
+
+  it('keeps the times of an item switched to memo and back', () => {
+    const timed = form({ kind: 'deadline', startDate: '2026-12-20', startTime: '08:30' });
+    expect(changeKind(changeKind(timed, 'memo', settings, clock), 'deadline', settings, clock)).toMatchObject({ startDate: '2026-12-20', startTime: '08:30' });
+  });
+
+  it('patches every time field onto a memo turning timed, and only the kind onto an item turning memo', () => {
+    const toDeadline = buildPatch(formFromItem(memo), changeKind(formFromItem(memo), 'deadline', settings, clock));
+    expect(toDeadline).toEqual({ kind: 'deadline', title: 'Buy tape', allDay: false, start: '2026-12-11T23:59', timezone: DENVER, reminders: [120, 1440] });
+    const event = formFromItem(item());
+    expect(buildPatch(event, changeKind(event, 'memo', settings, clock))).toEqual({ kind: 'memo' });
+    expect(buildPatch(event, { ...changeKind(event, 'memo', settings, clock), title: 'Call back', location: 'Lab' })).toEqual({ kind: 'memo', title: 'Call back' });
+  });
+
+  it('turns a repeating item into a memo only as a whole series', () => {
+    const series = item({ repeat: { freq: 'weekly', interval: 1 } });
+    expect(saveScopes(series, ['kind'], 'memo')).toEqual(['all']);
+    expect(saveScopes(series, ['kind'], 'deadline')).toEqual(['following', 'all']);
+  });
+
+  it('marks a memo done from the editor', () => {
+    expect(editorDoneSubject(memo)).toEqual({ itemId: 'ag_1', occurrence: '', repeating: false, status: 'open' });
+  });
+});

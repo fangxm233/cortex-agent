@@ -1,15 +1,16 @@
 import { fmt } from '@/i18n/fmt';
 import type { Vocab } from '@/i18n';
-import { addDays, isTimeZone, parseClock, parseDateKey, weekdayOf, zonedParts } from '@/lib/zoned-time';
+import { addDays, dateKey, deviceTimeZone, isTimeZone, parseClock, parseDateKey, weekdayOf, zonedParts } from '@/lib/zoned-time';
 import type {
   AgendaFreq, AgendaItemInfo, AgendaItemInput, AgendaKind, AgendaOccurrenceInfo, AgendaRepeat,
-  AgendaScope, AgendaSettings, AgendaUpdateInput,
+  AgendaScope, AgendaSettings, AgendaTimedKind, AgendaUpdateInput,
 } from './agenda-types';
 import type { DoneSubject } from './agenda-vm';
 
 // The editor's form model: what the panel edits, how it validates, and how it becomes an
 // `agenda.add` input or an `agenda.update` patch. Wall clock stays split into date and time fields
-// (the native inputs' formats) and is joined back into the contract's 'YYYY-MM-DDTHH:mm'.
+// (the native inputs' formats) and is joined back into the contract's 'YYYY-MM-DDTHH:mm'. A memo
+// has no time at all: its form leaves the time fields blank until it turns into a timed kind.
 
 export type RepeatPreset = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'custom';
 export type RepeatEnd = 'never' | 'until' | 'count';
@@ -52,12 +53,14 @@ export interface FormDefaults {
   projectId?: string;
 }
 
-export const FALLBACK_REMINDERS: Record<AgendaKind, number[]> = { event: [15], deadline: [1440, 120], milestone: [0] };
+/** Reminder defaults per timed kind, for a server that has no row for one yet; a memo has none. */
+export const FALLBACK_REMINDERS: Record<AgendaTimedKind, number[]> = { event: [15], deadline: [1440, 120], milestone: [0] };
 export const MAX_TITLE = 200;
 export const MAX_NOTES_BYTES = 8 * 1024;
 export const MAX_REPEAT = 999;
 
 function defaultReminders(kind: AgendaKind, settings?: AgendaSettings): number[] {
+  if (kind === 'memo') return [];
   return [...(settings?.defaultReminders[kind] ?? FALLBACK_REMINDERS[kind])].sort((a, b) => a - b);
 }
 
@@ -92,17 +95,21 @@ function defaultStart(defaults: FormDefaults, date: string | undefined): { date:
   return { date: today, time: `${pad(Math.min(now.hour + 1, 23))}:00` };
 }
 
+/** A memo's form: no time fields until it becomes a timed kind (`changeKind` fills them then). */
+const UNTIMED = { allDay: false, startDate: '', startTime: '', hasEnd: false, endDate: '', endTime: '', timezone: '' } as const;
+
 /** A blank form: today's next full hour (or 09:00 on a picked day), one hour long, device zone. */
 export function newAgendaForm(defaults: FormDefaults, opts: { date?: string; kind?: AgendaKind } = {}): AgendaForm {
   const kind = opts.kind ?? 'event';
   const start = defaultStart(defaults, opts.date);
   const end = fromWallMinutes(Math.min(wallMinutes(start.date, start.time) + 60, wallMinutes(start.date, '23:59')));
-  return {
+  const form: AgendaForm = {
     kind, title: '', allDay: false, startDate: start.date, startTime: start.time,
     hasEnd: kind === 'event', endDate: end.date, endTime: end.time, timezone: defaults.timeZone,
     location: '', projectId: defaults.projectId ?? '', notes: '', reminders: defaultReminders(kind, defaults.settings),
     repeat: defaultRepeatForm(start.date),
   };
+  return kind === 'memo' ? { ...form, ...UNTIMED } : form;
 }
 
 function splitWall(wall: string | undefined, fallbackTime: string): { date: string; time: string } {
@@ -131,26 +138,66 @@ export function formFromItem(item: AgendaItemInfo, occ?: AgendaOccurrenceInfo): 
   const override = occ ? item.overrides?.[occ.occurrence] : undefined;
   const start = splitWall(occ?.start ?? item.start, '09:00');
   const end = splitWall(occ ? occ.end : item.end, start.time);
-  return {
-    kind: item.kind, title: occ?.title ?? item.title, allDay: item.allDay,
+  const form: AgendaForm = {
+    kind: item.kind, title: occ?.title ?? item.title, allDay: item.allDay ?? false,
     startDate: start.date, startTime: start.time,
     hasEnd: item.kind === 'event' && !!(occ ? occ.end : item.end),
     endDate: end.date || start.date, endTime: end.time,
-    timezone: item.timezone, location: (occ ? occ.location : item.location) ?? '',
+    timezone: item.timezone ?? '', location: (occ ? occ.location : item.location) ?? '',
     projectId: item.projectId ?? '', notes: override?.notes ?? item.notes ?? '',
-    reminders: [...item.reminders].sort((a, b) => a - b), repeat: repeatFormFrom(item.repeat, item.start.slice(0, 10)),
+    reminders: [...(item.reminders ?? [])].sort((a, b) => a - b), repeat: repeatFormFrom(item.repeat, start.date),
   };
+  return item.kind === 'memo' ? { ...form, ...UNTIMED } : form;
 }
 
 function sameList(a: number[], b: number[]): boolean {
   return a.length === b.length && a.every((v, i) => v === b[i]);
 }
 
-/** Switch kind; reminders still at the old kind's defaults follow to the new kind's. */
-export function changeKind(form: AgendaForm, kind: AgendaKind, settings?: AgendaSettings): AgendaForm {
-  const keepReminders = !sameList(form.reminders, defaultReminders(form.kind, settings));
+/** The moment a memo's new time is picked from: now, in the editor's zone. */
+export interface KindClock {
+  now: number;
+  timeZone: string;
+}
+
+type TimeFields = Pick<AgendaForm, 'allDay' | 'startDate' | 'startTime' | 'hasEnd' | 'endDate' | 'endTime'>;
+
+/** Event: the next full hour, an hour long. */
+function eventTimes(today: string, minuteOfDay: number): TimeFields {
+  const start = fromWallMinutes(wallMinutes(today, '00:00') + (Math.floor(minuteOfDay / 60) + 1) * 60);
+  const end = fromWallMinutes(wallMinutes(start.date, start.time) + 60);
+  return { allDay: false, startDate: start.date, startTime: start.time, hasEnd: true, endDate: end.date, endTime: end.time };
+}
+
+const LAST_MINUTE = 23 * 60 + 59;
+
+/** The time a memo takes on as each timed kind: a deadline due tonight at 23:59 (tomorrow once that
+ *  has passed), an event at the next full hour, a milestone today, all day. */
+const MEMO_TIMES: Record<AgendaTimedKind, (today: string, minuteOfDay: number) => TimeFields> = {
+  deadline: (today, minute) => ({
+    allDay: false, startDate: minute >= LAST_MINUTE ? addDays(today, 1) : today, startTime: '23:59', hasEnd: false, endDate: '', endTime: '',
+  }),
+  event: eventTimes,
+  milestone: (today) => ({ allDay: true, startDate: today, startTime: '09:00', hasEnd: false, endDate: today, endTime: '10:00' }),
+};
+
+function memoTimes(kind: AgendaTimedKind, form: AgendaForm, clock: KindClock): Partial<AgendaForm> {
+  const now = zonedParts(clock.now, clock.timeZone);
+  const times = MEMO_TIMES[kind](dateKey(now), now.hour * 60 + now.minute);
+  return { ...times, timezone: form.timezone || clock.timeZone, repeat: defaultRepeatForm(times.startDate) };
+}
+
+function currentClock(): KindClock {
+  return { now: Date.now(), timeZone: deviceTimeZone() };
+}
+
+/** Switch kind; reminders still at the old kind's defaults follow to the new kind's. A memo turning
+ *  timed without a time yet gets one (`MEMO_TIMES`); any other switch keeps the times as they are. */
+export function changeKind(form: AgendaForm, kind: AgendaKind, settings?: AgendaSettings, clock: KindClock = currentClock()): AgendaForm {
+  const keepReminders = form.kind !== 'memo' && !sameList(form.reminders, defaultReminders(form.kind, settings));
+  const timing = kind !== 'memo' && !form.startDate ? memoTimes(kind, form, clock) : {};
   return {
-    ...form, kind, hasEnd: kind === 'event' && form.hasEnd,
+    ...form, kind, hasEnd: kind === 'event' && form.hasEnd, ...timing,
     reminders: keepReminders ? form.reminders : defaultReminders(kind, settings),
   };
 }
@@ -208,13 +255,18 @@ function repeatErrors(form: AgendaForm): FormError[] {
 }
 
 export function formErrors(form: AgendaForm): FormError[] {
-  const checks: [FormError, boolean][] = [
+  const text: [FormError, boolean][] = [
     ['title', form.title.trim().length > 0 && form.title.trim().length <= MAX_TITLE],
+    ['notes', new TextEncoder().encode(form.notes).length <= MAX_NOTES_BYTES],
+  ];
+  if (form.kind === 'memo') return text.filter(([, ok]) => !ok).map(([error]) => error);
+  const checks: [FormError, boolean][] = [
+    text[0],
     ['start', startValid(form)],
     ['end', endValid(form)],
     ['timezone', isTimeZone(form.timezone)],
     ['reminders', form.reminders.length <= MAX_REMINDERS && form.reminders.every((m) => m >= 0 && m <= MAX_REMINDER_MINUTES)],
-    ['notes', new TextEncoder().encode(form.notes).length <= MAX_NOTES_BYTES],
+    text[1],
   ];
   return [...checks.filter(([, ok]) => !ok).map(([error]) => error), ...repeatErrors(form)];
 }
@@ -242,8 +294,17 @@ export function wallEnd(form: AgendaForm): string | undefined {
   return form.allDay ? form.endDate : `${form.endDate}T${form.endTime}`;
 }
 
+/** A memo's input: its text and project, nothing about time. */
+function memoInput(form: AgendaForm): AgendaItemInput {
+  const input: AgendaItemInput = { kind: 'memo', title: form.title.trim() };
+  if (form.projectId) input.projectId = form.projectId;
+  if (form.notes.trim()) input.notes = form.notes;
+  return input;
+}
+
 /** The `agenda.add` input; empty optional text is left out. */
 export function addInput(form: AgendaForm): AgendaItemInput {
+  if (form.kind === 'memo') return memoInput(form);
   const input: AgendaItemInput = {
     kind: form.kind, title: form.title.trim(), allDay: form.allDay, start: wallStart(form),
     timezone: form.timezone, reminders: [...form.reminders],
@@ -270,20 +331,25 @@ function fieldValues(form: AgendaForm): Record<PatchField, unknown> {
   };
 }
 
-/** The contract fields whose value differs between two forms. */
+/** What a memo keeps: the server drops the rest when an item becomes one. */
+const MEMO_FIELDS: PatchField[] = ['kind', 'title', 'projectId', 'notes'];
+
+/** The contract fields whose value differs between two forms (a memo's own fields only, for a memo). */
 export function changedFields(initial: AgendaForm, form: AgendaForm): PatchField[] {
   const before = fieldValues(initial);
   const after = fieldValues(form);
-  return (Object.keys(after) as PatchField[]).filter((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]));
+  const keys = form.kind === 'memo' ? MEMO_FIELDS : Object.keys(after) as PatchField[];
+  return keys.filter((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]));
 }
 
 /**
  * The `agenda.update` patch: changed fields only. An emptied text field is sent as '' (which
- * clears it), and a removed repeat rule as null.
+ * clears it), and a removed repeat rule as null. A memo turning timed sends all its time fields, so
+ * the server fills in none of its own.
  */
 export function buildPatch(initial: AgendaForm, form: AgendaForm): EditorPatch {
   const values = fieldValues(form);
-  const patch: Record<string, unknown> = {};
+  const patch: Record<string, unknown> = initial.kind === 'memo' && form.kind !== 'memo' ? { ...addInput(form) } : {};
   for (const key of changedFields(initial, form)) patch[key] = values[key];
   return patch as EditorPatch;
 }
@@ -291,9 +357,11 @@ export function buildPatch(initial: AgendaForm, form: AgendaForm): EditorPatch {
 /** Fields a single occurrence can carry on its own (the server's override shape). */
 const OCCURRENCE_FIELDS: ReadonlySet<PatchField> = new Set(['start', 'end', 'title', 'location', 'notes']);
 
-/** Scopes offered when saving changes to one occurrence of a repeating item. */
-export function saveScopes(item: Pick<AgendaItemInfo, 'repeat'>, changed: PatchField[]): AgendaScope[] {
+/** Scopes offered when saving changes to one occurrence of a repeating item; a series becomes a
+ *  memo only as a whole. */
+export function saveScopes(item: Pick<AgendaItemInfo, 'repeat'>, changed: PatchField[], kind?: AgendaKind): AgendaScope[] {
   if (!item.repeat) return [];
+  if (kind === 'memo') return ['all'];
   return changed.every((field) => OCCURRENCE_FIELDS.has(field)) ? ['this', 'following', 'all'] : ['following', 'all'];
 }
 
@@ -312,11 +380,11 @@ export function seriesPatch(patch: EditorPatch, item: Pick<AgendaItemInfo, 'star
   const [occDate] = occ.start.split('T');
   const [newDate, newTime] = patch.start.split('T');
   const delta = Math.round((wallMinutes(newDate, '00:00') - wallMinutes(occDate, '00:00')) / 1440);
-  const next: EditorPatch = { ...patch, start: shiftWall(item.start, delta, newTime) };
+  const next: EditorPatch = { ...patch, start: shiftWall(item.start ?? occ.start, delta, newTime) };
   if (patch.end) {
     const [endDate, endTime] = patch.end.split('T');
     const endDelta = Math.round((wallMinutes(endDate, '00:00') - wallMinutes(occDate, '00:00')) / 1440);
-    next.end = shiftWall(item.start, endDelta, endTime);
+    next.end = shiftWall(item.start ?? occ.start, endDelta, endTime);
   }
   return next;
 }
@@ -388,12 +456,13 @@ export function repeatSummary(repeat: AgendaRepeat | null | undefined, startDate
   return parts.join(' · ');
 }
 
-/** The deadline the editor's done button flips, or null: not a saved deadline, or a repeating one
+/** The deadline or memo the editor's done button flips, or null: neither, or a repeating deadline
  *  opened without a particular occurrence. */
 export function editorDoneSubject(item: AgendaItemInfo, occurrence?: AgendaOccurrenceInfo): DoneSubject | null {
+  if (item.kind === 'memo') return { itemId: item.id, occurrence: '', repeating: false, status: item.status };
   if (item.kind !== 'deadline') return null;
   if (occurrence) return { itemId: occurrence.itemId, occurrence: occurrence.occurrence, repeating: occurrence.repeating, status: occurrence.status };
   if (item.repeat) return null;
-  return { itemId: item.id, occurrence: item.start.slice(0, 10), repeating: false, status: item.status };
+  return { itemId: item.id, occurrence: (item.start ?? '').slice(0, 10), repeating: false, status: item.status };
 }
 

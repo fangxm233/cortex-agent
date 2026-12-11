@@ -8,8 +8,8 @@ import { AgendaSettingsFields } from './AgendaSettingsFields';
 import { ChevronGlyph, CloseGlyph, GearGlyph } from './AgendaGlyphs';
 import type { AgendaController, AgendaView } from './useAgendaController';
 
-// The modal's header: month navigation and title on the left; view, project filter, done toggle,
-// settings menu, New and close on the right.
+// The modal's header: month navigation and title on the left (just the title in the Memos tab,
+// which has no months); view, project filter, done toggle, settings menu, New and close on the right.
 
 export interface AgendaToolbarProps {
   agenda: AgendaController;
@@ -51,16 +51,17 @@ function SettingsMenu({ agenda, onSaveSettings, onImport, onExport }: Omit<Agend
   );
 }
 
+const TITLE = { marginLeft: 8, fontSize: 16, fontWeight: 620, color: 'var(--proto-ink)', whiteSpace: 'nowrap' } as const;
+
 function MonthNav({ agenda }: { agenda: AgendaController }) {
   const L = useVocab();
+  if (agenda.view === 'memos') return <span data-agenda-title style={TITLE}>{L.agViewMemos}</span>;
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
       <IconButton label={L.agPrevMonth} size={28} onClick={() => agenda.shift(-1)}><ChevronGlyph dir="left" /></IconButton>
       <IconButton label={L.agNextMonth} size={28} onClick={() => agenda.shift(1)}><ChevronGlyph dir="right" /></IconButton>
       <Button size="sm" onClick={agenda.goToday}>{L.agGoToday}</Button>
-      <span data-agenda-title style={{ marginLeft: 8, fontSize: 16, fontWeight: 620, color: 'var(--proto-ink)', whiteSpace: 'nowrap' }}>
-        {monthTitle(agenda.cursor, L)}
-      </span>
+      <span data-agenda-title style={TITLE}>{monthTitle(agenda.cursor, L)}</span>
     </div>
   );
 }
@@ -73,7 +74,7 @@ export function AgendaToolbar(props: AgendaToolbarProps): JSX.Element {
       <MonthNav agenda={agenda} />
       <div style={{ flex: 1 }} />
       <SegmentedControl<AgendaView> size="sm" ariaLabel={L.agTitle} value={agenda.view} onChange={agenda.setView} optionDataAttr="data-agenda-view"
-        options={[{ value: 'month', label: L.agViewMonth }, { value: 'list', label: L.agViewList }]} />
+        options={[{ value: 'month', label: L.agViewMonth }, { value: 'list', label: L.agViewList }, { value: 'memos', label: L.agViewMemos }]} />
       <FieldVariantContext.Provider value="desktop">
         <ChoiceField label={L.agProject} field="project-filter" value={agenda.projectFilter} options={props.projectOptions}
           onChange={agenda.setProjectFilter} style={{ width: 150, height: 28 }} />

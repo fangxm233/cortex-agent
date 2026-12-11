@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react';
 import { DateField, FieldCell, SegmentedControl, TimeField, TimezoneSelect } from '@/design';
 import { useVocab, type Vocab } from '@/i18n';
-import type { AgendaKind, AgendaSettings } from './agenda-types';
+import type { AgendaKind, AgendaSettings, AgendaTimedKind } from './agenda-types';
 import { changeKind, changeStart, type AgendaForm, type FormError } from './agenda-form-vm';
 import {
   CheckField, ChoiceField, Field, TextField, useCellStyle, useFieldVariant, useInputStyle, type ChoiceOption,
@@ -13,7 +13,8 @@ import { AgendaRepeatFields } from './AgendaRepeatFields';
 const TIME_WIDTH = 122;
 
 // The editor's fields, shared by the desktop side panel and the mobile sheet (the variant context
-// picks the density). Pure: the form comes in, a new form goes out.
+// picks the density). Pure: the form comes in, a new form goes out. A memo shows only its title,
+// project and notes; switching it to a timed kind brings the time fields back, already filled in.
 
 export interface AgendaEditorFieldsProps {
   form: AgendaForm;
@@ -45,8 +46,11 @@ function KindRow({ form, settings, onChange }: Pick<AgendaEditorFieldsProps, 'fo
     <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
       <SegmentedControl<AgendaKind> ariaLabel={L.agKind} value={form.kind} optionDataAttr="data-agenda-kind" style={{ flex: 1 }} fill
         size={mobile ? 'md' : 'sm'} onChange={(kind) => onChange(changeKind(form, kind, settings))}
-        options={[{ value: 'event', label: L.agKindEvent }, { value: 'deadline', label: L.agKindDeadline }, { value: 'milestone', label: L.agKindMilestone }]} />
-      <CheckField field="all-day" label={L.agAllDay} checked={form.allDay} onChange={(allDay) => onChange({ ...form, allDay })} />
+        options={[
+          { value: 'event', label: L.agKindEvent }, { value: 'deadline', label: L.agKindDeadline },
+          { value: 'milestone', label: L.agKindMilestone }, { value: 'memo', label: L.agKindMemo },
+        ]} />
+      {form.kind !== 'memo' && <CheckField field="all-day" label={L.agAllDay} checked={form.allDay} onChange={(allDay) => onChange({ ...form, allDay })} />}
     </div>
   );
 }
@@ -54,12 +58,12 @@ function KindRow({ form, settings, onChange }: Pick<AgendaEditorFieldsProps, 'fo
 const PAIR: CSSProperties = { display: 'flex', gap: 6 };
 
 /** An event starts, a deadline is due, a milestone simply happens. */
-const START_LABEL: Record<AgendaKind, keyof Vocab> = { event: 'agStart', deadline: 'agDue', milestone: 'agWhen' };
+const START_LABEL: Record<AgendaTimedKind, keyof Vocab> = { event: 'agStart', deadline: 'agDue', milestone: 'agWhen' };
 
-function StartRow({ form, onChange, error }: Pick<AgendaEditorFieldsProps, 'form' | 'onChange'> & { error: string | null }) {
+function StartRow({ form, kind, onChange, error }: Pick<AgendaEditorFieldsProps, 'form' | 'onChange'> & { kind: AgendaTimedKind; error: string | null }) {
   const L = useVocab();
   const cell = useCellStyle();
-  const label = L[START_LABEL[form.kind]];
+  const label = L[START_LABEL[kind]];
   return (
     <Field label={label} field="start" error={error}>
       <div style={PAIR}>
@@ -109,18 +113,17 @@ function NotesField({ form, onChange, error }: Pick<AgendaEditorFieldsProps, 'fo
   );
 }
 
-export function AgendaEditorFields({ form, errors, showRequired, projects, settings, onChange }: AgendaEditorFieldsProps): JSX.Element {
+type ErrorText = (field: FormError) => string | null;
+
+/** Everything about when: a timed kind's start (and an event's end), zone, repeat, reminders, place. */
+function TimedFields({ form, kind, errors, errorText, settings, onChange }: Pick<AgendaEditorFieldsProps, 'form' | 'errors' | 'settings' | 'onChange'> & {
+  kind: AgendaTimedKind; errorText: ErrorText;
+}) {
   const L = useVocab();
-  const errorText = useErrorText(errors, showRequired);
   return (
-    <div data-agenda-editor-fields style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <KindRow form={form} settings={settings} onChange={onChange} />
-      <Field label={L.agFieldTitle} field="title" error={errorText('title')}>
-        <TextField field="title" label={L.agFieldTitle} placeholder={L.agTitlePh} value={form.title} invalid={!!errorText('title')}
-          onChange={(title) => onChange({ ...form, title })} />
-      </Field>
-      <StartRow form={form} onChange={onChange} error={errorText('start')} />
-      {form.kind === 'event' && <EndRow form={form} onChange={onChange} error={errorText('end')} />}
+    <>
+      <StartRow form={form} kind={kind} onChange={onChange} error={errorText('start')} />
+      {kind === 'event' && <EndRow form={form} onChange={onChange} error={errorText('end')} />}
       <Field label={L.agTimezone} field="timezone" error={errorText('timezone')}>
         <TimezoneSelect value={form.timezone} defaultTimeZone={settings?.defaultTimezone} cellStyle={useCellStyle()}
           onValueChange={(timezone) => onChange({ ...form, timezone })} />
@@ -133,6 +136,21 @@ export function AgendaEditorFields({ form, errors, showRequired, projects, setti
         <TextField field="location" label={L.agLocation} placeholder={L.agLocationPh} value={form.location}
           onChange={(location) => onChange({ ...form, location })} />
       </Field>
+    </>
+  );
+}
+
+export function AgendaEditorFields({ form, errors, showRequired, projects, settings, onChange }: AgendaEditorFieldsProps): JSX.Element {
+  const L = useVocab();
+  const errorText = useErrorText(errors, showRequired);
+  return (
+    <div data-agenda-editor-fields style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <KindRow form={form} settings={settings} onChange={onChange} />
+      <Field label={L.agFieldTitle} field="title" error={errorText('title')}>
+        <TextField field="title" label={L.agFieldTitle} placeholder={L.agTitlePh} value={form.title} invalid={!!errorText('title')}
+          onChange={(title) => onChange({ ...form, title })} />
+      </Field>
+      {form.kind !== 'memo' && <TimedFields form={form} kind={form.kind} errors={errors} errorText={errorText} settings={settings} onChange={onChange} />}
       <Field label={L.agProject} field="project">
         <ChoiceField label={L.agProject} field="project" value={form.projectId} options={projects}
           onChange={(projectId) => onChange({ ...form, projectId })} />

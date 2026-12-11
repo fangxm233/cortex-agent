@@ -1,6 +1,6 @@
 import { TimezoneSelect } from '@/design';
 import { useVocab } from '@/i18n';
-import type { AgendaKind, AgendaSettings, AgendaSettingsPatch } from './agenda-types';
+import type { AgendaSettings, AgendaSettingsPatch, AgendaTimedKind } from './agenda-types';
 import { FALLBACK_REMINDERS, REMINDER_PRESETS, reminderLabel, toggleReminder } from './agenda-form-vm';
 import { CheckField, Field, TogglePill, useCellStyle } from './agenda-field-kit';
 
@@ -8,7 +8,7 @@ import { CheckField, Field, TogglePill, useCellStyle } from './agenda-field-kit'
 // whether reminders also go to the IM admin chat. Every change saves at once.
 
 function ReminderDefaults({ kind, label, settings, onSave }: {
-  kind: AgendaKind; label: string; settings: AgendaSettings; onSave: (patch: AgendaSettingsPatch) => void;
+  kind: AgendaTimedKind; label: string; settings: AgendaSettings; onSave: (patch: AgendaSettingsPatch) => void;
 }) {
   const L = useVocab();
   // A server older than the kind has no row for it yet: show the fallback the editor uses too.

@@ -26,6 +26,11 @@ export function MilestoneDiamond({ size = 6, color = MILESTONE_COLOR }: { size?:
   return <span aria-hidden="true" style={{ width: size, height: size, flex: 'none', margin: '0 2px', background: color, transform: 'rotate(45deg)', borderRadius: 1 }} />;
 }
 
+/** A memo's mark where a kind is named (the import preview): a small open box, as for a to-do. */
+export function MemoMark({ size = 8 }: { size?: number }): JSX.Element {
+  return <span aria-hidden="true" style={{ width: size, height: size, flex: 'none', boxSizing: 'border-box', border: '1.5px solid currentColor', borderRadius: 2 }} />;
+}
+
 export function KindMark({ o }: { o: AgendaOccurrenceInfo }): JSX.Element {
   if (o.kind === 'deadline') return <span style={{ color: occurrenceColor(o), display: 'inline-flex' }}><FlagGlyph size={10} /></span>;
   if (o.kind === 'milestone') return <MilestoneDiamond />;
@@ -86,13 +91,17 @@ export function AgendaChip({ o, displayZone, continued = false, onOpen, onToggle
   );
 }
 
-/** The deadline's done box. `touch` keeps the 15px mark but grows the hit box to 44px. */
-export function DoneBox({ done, onToggle, label, touch = false }: { done: boolean; onToggle: () => void; label: string; touch?: boolean }): JSX.Element {
+/** The done box of a deadline or a memo. `touch` keeps the 15px mark but grows the hit box to 44px,
+ *  reaching past the row padding on the side (`edge`) it sits. */
+export function DoneBox({ done, onToggle, label, touch = false, edge = 'end' }: {
+  done: boolean; onToggle: () => void; label: string; touch?: boolean; edge?: 'start' | 'end';
+}): JSX.Element {
+  const touchMargin = edge === 'end' ? '-14px -14px -14px 0' : '-14px 0 -14px -14px';
   return (
     <button type="button" role="checkbox" aria-checked={done} aria-label={label} title={label} className={MENU_FOCUS}
       onClick={(event) => { event.stopPropagation(); onToggle(); }}
       style={{
-        width: touch ? 44 : 15, height: touch ? 44 : 15, margin: touch ? '-14px -14px -14px 0' : 0, flex: 'none',
+        width: touch ? 44 : 15, height: touch ? 44 : 15, margin: touch ? touchMargin : 0, flex: 'none',
         display: 'grid', placeItems: 'center', padding: 0, border: 0, background: 'transparent', cursor: 'pointer',
       }}>
       <span style={{

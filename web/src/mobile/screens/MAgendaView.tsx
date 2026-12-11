@@ -4,6 +4,7 @@ import { SegmentedControl, PlusGlyph } from '@/design';
 import { MDrillHeader, MEmpty, MGroup, MGroupLabel, MScreen, MScrollBody, MC } from '@/mobile/ui/kit';
 import type { AgendaOccurrenceInfo } from '@/features/agenda/agenda-types';
 import { continuesOn, dateLabel, monthTitle, sectionLabel, type ListSection } from '@/features/agenda/agenda-vm';
+import { AgendaMemoView } from '@/features/agenda/AgendaMemoView';
 import { AgendaRow } from '@/features/agenda/AgendaOccurrence';
 import { AgendaTimeline } from '@/features/agenda/AgendaTimeline';
 import { ChevronGlyph } from '@/features/agenda/AgendaGlyphs';
@@ -11,8 +12,8 @@ import type { AgendaController, AgendaView } from '@/features/agenda/useAgendaCo
 import { MAgendaMonth } from './MAgendaMonth';
 
 // The phone agenda: the continuous list by default (the month bar stays put above its scroll and
-// names the month at the top), or the compact month with the picked day's items under it. The
-// header carries the view switch, the ⋯ menu and New; sheets come in through `overlay`.
+// names the month at the top), the compact month with the picked day's items under it, or the
+// memos. The header carries the view switch, the ⋯ menu and New; sheets come in through `overlay`.
 
 export interface MAgendaViewProps {
   agenda: AgendaController;
@@ -60,6 +61,8 @@ function Sections({ agenda, sections }: { agenda: AgendaController; sections: Li
   ))}</>;
 }
 
+const FILL = { height: '100%', display: 'flex', flexDirection: 'column', boxSizing: 'border-box' } as const;
+
 function ListBody({ agenda }: { agenda: AgendaController }) {
   const copy = useVocabOptional();
   const renderDay = (day: ListSection) => (
@@ -69,7 +72,7 @@ function ListBody({ agenda }: { agenda: AgendaController }) {
     </>
   );
   return (
-    <div style={{ height: '100%', display: 'flex', flexDirection: 'column', paddingTop: 4, boxSizing: 'border-box' }}>
+    <div style={{ ...FILL, paddingTop: 4 }}>
       <MonthBar agenda={agenda} />
       <AgendaTimeline agenda={agenda} variant="mobile" renderDay={renderDay} />
     </div>
@@ -98,7 +101,7 @@ function Header({ agenda, onBack, onMenu, selectedDay }: Pick<MAgendaViewProps, 
     <MDrillHeader onBack={onBack} trailing={
       <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
         <SegmentedControl<AgendaView> size="sm" ariaLabel={copy.agTitle} value={agenda.view} onChange={agenda.setView} optionDataAttr="data-agenda-view"
-          options={[{ value: 'list', label: copy.agViewList }, { value: 'month', label: copy.agViewMonth }]} />
+          options={[{ value: 'list', label: copy.agViewList }, { value: 'month', label: copy.agViewMonth }, { value: 'memos', label: copy.agViewMemos }]} />
         <button type="button" aria-label={copy.more} data-agenda-menu-trigger onClick={onMenu} style={{ ...KEY, color: MC.muted, fontSize: 18 }}>⋯</button>
         <button type="button" aria-label={copy.agNew} data-agenda-new onClick={() => agenda.newOn(agenda.view === 'month' ? selectedDay ?? undefined : undefined)} style={KEY}><PlusGlyph size={16} /></button>
       </div>
@@ -108,17 +111,24 @@ function Header({ agenda, onBack, onMenu, selectedDay }: Pick<MAgendaViewProps, 
   );
 }
 
+function Body(props: MAgendaViewProps) {
+  const { agenda } = props;
+  if (agenda.view === 'memos') return <div style={FILL}><AgendaMemoView agenda={agenda} touch /></div>;
+  if (agenda.view === 'list') return <ListBody agenda={agenda} />;
+  return (
+    <MScrollBody gap={12} padding="4px 0 0">
+      <MonthBar agenda={agenda} />
+      <MonthBody agenda={agenda} selectedDay={props.selectedDay} onPickDay={props.onPickDay} />
+    </MScrollBody>
+  );
+}
+
 export function MAgendaView(props: MAgendaViewProps): JSX.Element {
   const { agenda } = props;
   return (
     <MScreen label="agenda" header={<Header agenda={agenda} onBack={props.onBack} onMenu={props.onMenu} selectedDay={props.selectedDay} />}
       overlay={<>{props.menu}{props.overlay}</>}>
-      {agenda.view === 'month' ? (
-        <MScrollBody gap={12} padding="4px 0 0">
-          <MonthBar agenda={agenda} />
-          <MonthBody agenda={agenda} selectedDay={props.selectedDay} onPickDay={props.onPickDay} />
-        </MScrollBody>
-      ) : <ListBody agenda={agenda} />}
+      <Body {...props} />
     </MScreen>
   );
 }
