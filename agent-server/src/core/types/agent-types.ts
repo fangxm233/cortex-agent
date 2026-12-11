@@ -39,6 +39,8 @@ export type SystemTurnOrigin =
   | 'external-signal'
   /** A monitor's command printed lines, or the monitor ended. */
   | 'monitor'
+  /** An agenda reminder fired for an item set to wake this session. */
+  | 'reminder'
   /** A team lead handed work to one of its workers. */
   | 'team-lead'
   /** A worker reported the end of a turn to its lead. */

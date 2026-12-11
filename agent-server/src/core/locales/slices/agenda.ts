@@ -66,7 +66,7 @@ export const agendaZh: Record<keyof typeof agendaEn, string> = {
   'agenda.unit.hour.other': '${n} 小时',
   'agenda.unit.day.one': '1 天',
   'agenda.unit.day.other': '${n} 天',
-  'agenda.unit.join': '${a}${b}',
+  'agenda.unit.join': '${a} ${b}',
   'agenda.reminder.event.future': '[日程提醒]「${title}」${left}后开始（${when}）。',
   'agenda.reminder.event.now': '[日程提醒]「${title}」现在开始（${when}）。',
   'agenda.reminder.deadline.future': '[日程提醒]「${title}」${left}后截止（${when}）。',

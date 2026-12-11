@@ -24,6 +24,7 @@ import { buildAuthRequiredLoginAction } from '@orch/routing/commands/login-notic
 import { usageResetNoticeActions } from '@orch/routing/commands/usage-reset.js';
 import { recoverWaitpoints, startWaitpointSweep } from '../orchestration/waitpoint-sweep.js';
 import { startMonitorLoop, stopMonitorsForSessions } from '../orchestration/monitor-service.js';
+import { startAgendaReminders } from '../orchestration/agenda-reminder-delivery.js';
 import { startCacheKeepWarm } from '../orchestration/cache-keep-warm.js';
 import { startClaudeWindowWarmup } from '../orchestration/claude-window-warmup.js';
 import { projectStore } from '@domain/projects/index.js';
@@ -688,6 +689,9 @@ let quotaRecoveryReady = false;
   // Monitors: commands running detached since before this boot are read again from where the
   // previous process stopped.
   startMonitorLoop();
+  // Agenda reminders: one minute-capped timer re-planned against the wall clock; reminders missed
+  // by more than ten minutes while the server was down are skipped, not replayed.
+  startAgendaReminders(bus);
   startTelemetryService();
   startBuiltinJobs();
 
