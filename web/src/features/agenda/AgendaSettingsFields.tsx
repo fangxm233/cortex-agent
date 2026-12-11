@@ -1,7 +1,7 @@
 import { TimezoneSelect } from '@/design';
 import { useVocab } from '@/i18n';
 import type { AgendaKind, AgendaSettings, AgendaSettingsPatch } from './agenda-types';
-import { REMINDER_PRESETS, reminderLabel, toggleReminder } from './agenda-form-vm';
+import { FALLBACK_REMINDERS, REMINDER_PRESETS, reminderLabel, toggleReminder } from './agenda-form-vm';
 import { CheckField, Field, TogglePill, useCellStyle } from './agenda-field-kit';
 
 // Agenda settings: default reminders per kind, the zone agents get when they name none, and
@@ -11,7 +11,8 @@ function ReminderDefaults({ kind, label, settings, onSave }: {
   kind: AgendaKind; label: string; settings: AgendaSettings; onSave: (patch: AgendaSettingsPatch) => void;
 }) {
   const L = useVocab();
-  const current = settings.defaultReminders[kind];
+  // A server older than the kind has no row for it yet: show the fallback the editor uses too.
+  const current = settings.defaultReminders[kind] ?? FALLBACK_REMINDERS[kind];
   const extra = current.filter((m) => !REMINDER_PRESETS.includes(m));
   return (
     <div data-agenda-default-reminders={kind} style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
@@ -38,6 +39,7 @@ export function AgendaSettingsFields({ settings, onSave }: {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <ReminderDefaults kind="event" label={L.agEventsLabel} settings={settings} onSave={onSave} />
           <ReminderDefaults kind="deadline" label={L.agDeadlinesLabel} settings={settings} onSave={onSave} />
+          <ReminderDefaults kind="milestone" label={L.agMilestonesLabel} settings={settings} onSave={onSave} />
         </div>
       </Field>
       <Field label={L.agAgentTimezone}>

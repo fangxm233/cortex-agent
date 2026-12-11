@@ -33,6 +33,17 @@ describe('reminder message', () => {
   });
 });
 
+describe('milestone reminder', () => {
+  const results = fired({ kind: 'milestone', title: 'RSS results', minutesBefore: 3 * 1440 });
+
+  it('words a milestone neutrally: in so long, now, or today', () => {
+    expect(reminderMessage(results, 'America/Denver', en, 'en').body).toBe('In 3d · 10:00');
+    expect(reminderMessage(results, 'America/Denver', zh, 'zh').body).toBe('还有 3天 · 10:00');
+    expect(reminderMessage({ ...results, minutesBefore: 0 }, 'America/Denver', en, 'en').body).toBe('Now · 10:00');
+    expect(reminderMessage({ ...results, start: '2026-12-14', minutesBefore: 0 }, 'America/Denver', zh, 'zh').body).toBe('今天 · 12月14日 周一');
+  });
+});
+
 describe('reminder guards', () => {
   it('rejects malformed payloads', () => {
     expect(parseReminder(fired())).toMatchObject({ itemId: 'ag_1' });

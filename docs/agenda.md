@@ -11,11 +11,13 @@ through the server, so all of them see the same items.
 
 ## Items
 
-An item is either an **event** or a **deadline**:
+An item is an **event**, a **deadline** or a **milestone**:
 
 - An **event** has a start and, optionally, an end: a meeting, a talk, a flight.
 - A **deadline** has a due time and can be checked off. A deadline that is still open after its due
   time is **overdue**. An all-day deadline becomes overdue only once its day has ended.
+- A **milestone** is a single point in time, such as the day results come out: it has no end and
+  nothing to check off, so it is never overdue. The agenda marks it with a green ◆ and counts down to it.
 
 Each item's time is a wall-clock time together with an IANA time zone, for example 14:00 in
 `America/Denver`. The item keeps that clock time in its own zone, so a deadline set to 23:59 AoE
@@ -62,8 +64,9 @@ the time, and the longest is 60 days. Reminders count back from an event's start
 time. An all-day item's reminders count back from 09:00 on its date, in the item's time zone, so
 "1 day before" an all-day deadline on 20 December arrives at 09:00 on 19 December.
 
-New items get the default reminders for their kind, which start as **15 minutes before** for events
-and **1 day and 2 hours before** for deadlines. Both defaults can be changed in the agenda settings.
+New items get the default reminders for their kind, which start as **15 minutes before** for events,
+**1 day and 2 hours before** for deadlines and **At time** for milestones. Each kind's defaults can be
+changed in the agenda settings.
 
 The server keeps one timer aimed at the next due reminder and checks again at least once a minute.
 Reminders therefore survive server restarts and the machine sleeping:
@@ -139,7 +142,7 @@ for a repeating item, the scope question takes its place. A deadline's editor al
 (or **Mark not done**) next to **Delete**; it applies at once and, on a repeating deadline, only to
 the opened occurrence.
 
-The settings button opens the agenda settings: the default reminders for events and for deadlines,
+The settings button opens the agenda settings: the default reminders for events, deadlines and milestones,
 the default time zone agents use, **Also remind me on Feishu / Slack**, **Import ICS** and
 **Export ICS**.
 
@@ -169,10 +172,10 @@ filter shows all projects (from Android, the whole agenda). The download comes f
 Agents write a file on the server host with `agenda_export`.
 
 Each item becomes an event with its time zone named by IANA id, its repeat rule, its deleted and
-changed occurrences, and one alarm per reminder. A deadline becomes an event with no duration. An
+changed occurrences, and one alarm per reminder. A deadline or a milestone becomes an event with no duration. An
 item in a fixed-offset zone such as AoE that does not repeat is written in UTC. The export also
 records the kind, the done state, the original zone and the project in Cortex's own properties, and
-the project as the event's category. Importing a Cortex export back therefore restores deadlines,
+the project as the event's category. Importing a Cortex export back therefore restores deadlines, milestones,
 done states, zones and projects, and updates the same items instead of adding copies. Which session
 an item wakes is not exported.
 
@@ -220,7 +223,7 @@ Agents use six tools in the `cortex-ext` bundle; their parameters are listed in
 | Tool | Purpose |
 |---|---|
 | `agenda_list` | Occurrences in a range (the next 14 days by default) plus open overdue deadlines, each with its time in the item's zone, in UTC, and how far from now |
-| `agenda_add` | Add an event or deadline |
+| `agenda_add` | Add an event, deadline or milestone |
 | `agenda_update` | Change an item, one occurrence, or this and the following occurrences |
 | `agenda_delete` | Delete an item, one occurrence, or this and the following occurrences |
 | `agenda_import` | Import an `.ics` file or URL |

@@ -45,7 +45,7 @@ function KindRow({ form, settings, onChange }: Pick<AgendaEditorFieldsProps, 'fo
     <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
       <SegmentedControl<AgendaKind> ariaLabel={L.agKind} value={form.kind} optionDataAttr="data-agenda-kind" style={{ flex: 1 }} fill
         size={mobile ? 'md' : 'sm'} onChange={(kind) => onChange(changeKind(form, kind, settings))}
-        options={[{ value: 'event', label: L.agKindEvent }, { value: 'deadline', label: L.agKindDeadline }]} />
+        options={[{ value: 'event', label: L.agKindEvent }, { value: 'deadline', label: L.agKindDeadline }, { value: 'milestone', label: L.agKindMilestone }]} />
       <CheckField field="all-day" label={L.agAllDay} checked={form.allDay} onChange={(allDay) => onChange({ ...form, allDay })} />
     </div>
   );
@@ -53,10 +53,13 @@ function KindRow({ form, settings, onChange }: Pick<AgendaEditorFieldsProps, 'fo
 
 const PAIR: CSSProperties = { display: 'flex', gap: 6 };
 
+/** An event starts, a deadline is due, a milestone simply happens. */
+const START_LABEL: Record<AgendaKind, keyof Vocab> = { event: 'agStart', deadline: 'agDue', milestone: 'agWhen' };
+
 function StartRow({ form, onChange, error }: Pick<AgendaEditorFieldsProps, 'form' | 'onChange'> & { error: string | null }) {
   const L = useVocab();
   const cell = useCellStyle();
-  const label = form.kind === 'deadline' ? L.agDue : L.agStart;
+  const label = L[START_LABEL[form.kind]];
   return (
     <Field label={label} field="start" error={error}>
       <div style={PAIR}>

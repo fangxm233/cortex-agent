@@ -84,8 +84,8 @@ PI 会话永远拿不到 MCP 版的 `agent` 和 `agent_stop`：PI 注册了自�
 | `wait_cancel` | `id` | 取消一个 waitpoint，使其无法触发 |
 | `monitor_start` | `command`, `label`, `device?`, `timeout_minutes?`, `max_wakes?` | 在后台运行一条命令，它的 stdout 行成批唤醒本会话；返回监视器 id |
 | `monitor_stop` | `id` | 停止本会话启动的监视器 |
-| `agenda_list` | `from?`, `to?`（日期或日期时间，按日程默认时区解读；默认为现在和 `from` + `days`）, `days?`（默认 14，最多 366）, `project?`, `kind?` (`event`, `deadline`), `include_done?`, `query?` | 列出一段时间内的日程，重复条目逐次展开，另附未完成的逾期截止事项。每条都带条目时区下的时间、UTC 时间和距现在多久 |
-| `agenda_add` | `kind` (`event`, `deadline`), `title`, `start`, `end?`, `all_day?`, `timezone?`, `location?`, `project?`, `notes?`, `reminders?`（如 `["1d", "2h", "15m", "0m"]`）, `repeat?` (`freq`, `interval?`, `weekdays?`, `until?`, `count?`), `wake_me?` | 新建事件或截止事项。`start`、`end` 是 `timezone` 下的当地时间；时区和提醒默认取日程的默认设置，项目默认取会话自己的项目。`wake_me` 让提醒触发时唤醒本会话 |
+| `agenda_list` | `from?`, `to?`（日期或日期时间，按日程默认时区解读；默认为现在和 `from` + `days`）, `days?`（默认 14，最多 366）, `project?`, `kind?` (`event`, `deadline`, `milestone`), `include_done?`, `query?` | 列出一段时间内的日程，重复条目逐次展开，另附未完成的逾期截止事项。每条都带条目时区下的时间、UTC 时间和距现在多久 |
+| `agenda_add` | `kind` (`event`, `deadline`, `milestone`), `title`, `start`, `end?`, `all_day?`, `timezone?`, `location?`, `project?`, `notes?`, `reminders?`（如 `["1d", "2h", "15m", "0m"]`）, `repeat?` (`freq`, `interval?`, `weekdays?`, `until?`, `count?`), `wake_me?` | 新建事件、截止事项或节点（一个时间点，没有 `end`）。`start`、`end` 是 `timezone` 下的当地时间；时区和提醒默认取日程的默认设置，项目默认取会话自己的项目。`wake_me` 让提醒触发时唤醒本会话 |
 | `agenda_update` | `id`（条目 id，或表示某一次的 `<id>@<YYYY-MM-DD>`）, `occurrence?`, `scope?` (`this`, `following`, `all`), `agenda_add` 的任意字段, `repeat?`（`null` 去掉重复规则）, `status?` (`open`, `done`), `wake_me?`（`false` 不再唤醒） | 修改整个条目、某一次，或这一次及以后各次。只改传入的字段；`""` 清空 `end`、`location`、`notes` 或 `project` |
 | `agenda_delete` | `id`, `occurrence?`, `scope?` | 删除整个条目、某一次，或这一次及以后各次 |
 | `agenda_import` | `source`（服务器主机上的绝对路径，或 `http(s)` / `webcal` URL）, `project?`, `only_future?`（默认 true）, `on_conflict?`（`update`、`skip`；默认 `update`）, `dry_run?` | 导入 `.ics` 日历。`dry_run` 只报告将新建、更新和跳过哪些条目，不实际导入 |
@@ -95,7 +95,7 @@ PI 会话永远拿不到 MCP 版的 `agent` 和 `agent_stop`：PI 注册了自�
 
 `monitor_start` 让会话盯着输出而不是轮询：命令每打印一批新行，就唤醒一次会话。Claude 子智能体没有监视器工具。见 [monitors.md](./monitors.md)。
 
-`agenda_*` 工具读写的就是用户在日程窗口里看到的那份日程：事件、截止事项和它们的提醒。智能体新建的条目会标明由哪个会话创建；设了 `wake_me` 的，提醒触发时还会唤醒该会话。Claude 子智能体可以列出和导出日程，但不能修改。见 [agenda.md](./agenda.md)。
+`agenda_*` 工具读写的就是用户在日程窗口里看到的那份日程：事件、截止事项、节点和它们的提醒。智能体新建的条目会标明由哪个会话创建；设了 `wake_me` 的，提醒触发时还会唤醒该会话。Claude 子智能体可以列出和导出日程，但不能修改。见 [agenda.md](./agenda.md)。
 
 定时任务不是 MCP 工具：智能体通过 `schedule` skill 使用 `cortex schedule` CLI 管理它们，先用 `cortex_context` 确定项目，再通过 `--project` 传入（见[调度](./scheduling.md)）。
 

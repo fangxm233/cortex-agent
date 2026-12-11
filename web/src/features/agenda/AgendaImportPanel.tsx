@@ -1,8 +1,9 @@
 import { useRef, type CSSProperties, type ReactNode } from 'react';
 import { Button, IconButton, SegmentedControl } from '@/design';
 import { fmt, useVocab, type Vocab } from '@/i18n';
-import type { AgendaConflict, AgendaImportResult } from './agenda-types';
-import { IMPORT_KEEP_PROJECT, IMPORT_NO_PROJECT, importError, type ImportError, type ImportForm, type ImportSource } from './agenda-import-vm';
+import type { AgendaConflict, AgendaImportResult, AgendaKind } from './agenda-types';
+import { MilestoneDiamond } from './AgendaOccurrence';
+import { IMPORT_KEEP_PROJECT, IMPORT_NO_PROJECT, importError, importSummary, type ImportError, type ImportForm, type ImportSource } from './agenda-import-vm';
 import { CheckField, ChoiceField, Field, FieldVariantContext, TextField, type ChoiceOption, type FieldVariant } from './agenda-field-kit';
 import { CloseGlyph, FlagGlyph, RepeatGlyph } from './AgendaGlyphs';
 import { useAgendaImport } from './useAgendaImport';
@@ -65,6 +66,21 @@ const PREVIEW_CAP = 20;
 
 const ROW: CSSProperties = { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, minWidth: 0, padding: '3px 0' };
 
+const KIND_LABEL: Record<AgendaKind, keyof Vocab> = { event: 'agKindEvent', deadline: 'agKindDeadline', milestone: 'agKindMilestone' };
+
+/** The entry's kind as the agenda marks it (dot, flag, ◆), named for hover and screen readers. */
+function ImportKind({ kind }: { kind: AgendaKind }) {
+  const L = useVocab();
+  const label = L[KIND_LABEL[kind]];
+  const mark = kind === 'deadline' ? <FlagGlyph size={10} />
+    : kind === 'milestone' ? <MilestoneDiamond />
+      : <span style={{ width: 6, height: 6, borderRadius: 3, background: 'currentColor' }} />;
+  return (
+    <span role="img" aria-label={label} title={label} data-agenda-import-kind={kind}
+      style={{ width: 12, flex: 'none', display: 'grid', placeItems: 'center', color: 'var(--proto-accent)' }}>{mark}</span>
+  );
+}
+
 function Preview({ result }: { result: AgendaImportResult }) {
   const L = useVocab();
   // The server lists at most PREVIEW_CAP rows and leaves out entries it filters away (past ones), so
@@ -72,13 +88,13 @@ function Preview({ result }: { result: AgendaImportResult }) {
   const rest = result.preview.length >= PREVIEW_CAP ? result.total - result.preview.length : 0;
   return (
     <div data-agenda-import-preview style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-      <div style={{ fontSize: 12.5, color: 'var(--proto-ink)' }}>{fmt(L.agImportSummary, { total: result.total, events: result.events, deadlines: result.deadlines, repeating: result.repeating })}</div>
+      <div style={{ fontSize: 12.5, color: 'var(--proto-ink)' }}>{importSummary(result, L)}</div>
       <div style={{ fontSize: 12, color: 'var(--proto-muted)' }}>{fmt(L.agImportActions, { created: result.created, updated: result.updated, skipped: result.skipped })}</div>
       <div>
         {result.preview.map((row, i) => (
           <div key={i} style={ROW}>
             <span style={{ width: 40, flex: 'none', color: ACTION_TONE[row.action] }}>{L[ACTION_KEY[row.action]]}</span>
-            {row.kind === 'deadline' && <span style={{ color: 'var(--proto-accent)' }}><FlagGlyph size={10} /></span>}
+            <ImportKind kind={row.kind} />
             <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--proto-ink-2)' }}>{row.title}</span>
             {row.repeating && <span style={{ color: 'var(--proto-faint)' }}><RepeatGlyph /></span>}
             <span style={{ flex: 'none', color: 'var(--proto-muted)', fontVariantNumeric: 'tabular-nums' }}>{row.start.replace('T', ' ')}</span>

@@ -2,23 +2,33 @@ import type { CSSProperties } from 'react';
 import { MENU_FOCUS } from '@/design/MenuChrome';
 import { useLang, useVocab } from '@/i18n';
 import type { AgendaOccurrenceInfo } from './agenda-types';
-import { clockSpan, datedClock, deadlineCountdown, originalZoneLabel, startClock } from './agenda-vm';
+import { clockSpan, datedClock, occurrenceCountdown, originalZoneLabel, startClock } from './agenda-vm';
 import { CheckGlyph, FlagGlyph, PinGlyph, RepeatGlyph } from './AgendaGlyphs';
 
 // One occurrence as a month-cell chip and as a list row. A deadline carries the accent and a flag
 // (danger once overdue); a done one is struck through in a faint tone; a repeating one shows the
 // loop mark.
 
+/** The milestone ◆: green, apart from the accent event dot, the deadline flag and overdue red. */
+export const MILESTONE_COLOR = 'var(--proto-success)';
+
 export function occurrenceColor(o: AgendaOccurrenceInfo): string {
   if (o.status === 'done') return 'var(--proto-faint)';
+  if (o.kind === 'milestone') return MILESTONE_COLOR;
   if (o.kind !== 'deadline') return 'var(--proto-ink)';
   return o.overdue ? 'var(--proto-danger)' : 'var(--proto-accent)';
 }
 
 const DONE_TEXT: CSSProperties = { textDecoration: 'line-through' };
 
+/** A milestone's ◆, drawn as a turned square so it sits on the text line like the event dot. */
+export function MilestoneDiamond({ size = 6, color = MILESTONE_COLOR }: { size?: number; color?: string }): JSX.Element {
+  return <span aria-hidden="true" style={{ width: size, height: size, flex: 'none', margin: '0 2px', background: color, transform: 'rotate(45deg)', borderRadius: 1 }} />;
+}
+
 export function KindMark({ o }: { o: AgendaOccurrenceInfo }): JSX.Element {
   if (o.kind === 'deadline') return <span style={{ color: occurrenceColor(o), display: 'inline-flex' }}><FlagGlyph size={10} /></span>;
+  if (o.kind === 'milestone') return <MilestoneDiamond />;
   const dot = o.status === 'done' ? 'var(--proto-line-3)' : 'var(--proto-accent)';
   return <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: 3, background: dot, flex: 'none', margin: '0 2px' }} />;
 }
@@ -141,7 +151,7 @@ export function AgendaRow({
 }: AgendaRowProps): JSX.Element {
   const L = useVocab();
   const lang = useLang();
-  const countdown = deadlineCountdown(o, now, L, lang);
+  const countdown = occurrenceCountdown(o, now, L, lang);
   return (
     <div role="button" tabIndex={0} className={`agenda-row ${MENU_FOCUS}`} data-agenda-row={`${o.itemId}@${o.occurrence}`}
       aria-current={selected || undefined} onClick={() => onOpen(o)}

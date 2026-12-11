@@ -1,7 +1,7 @@
 import { useLangOptional, useVocabOptional } from '@/i18n';
 import { MC, M_NUM } from '@/mobile/ui/kit';
 import type { AgendaOccurrenceInfo } from '@/features/agenda/agenda-types';
-import { deadlineCountdown, upcomingWhen } from '@/features/agenda/agenda-vm';
+import { occurrenceCountdown, upcomingWhen } from '@/features/agenda/agenda-vm';
 import { KindMark, occurrenceColor } from '@/features/agenda/AgendaOccurrence';
 import type { AgendaUpcoming } from '@/features/agenda/useAgendaUpcoming';
 
@@ -9,7 +9,7 @@ import type { AgendaUpcoming } from '@/features/agenda/useAgendaUpcoming';
 // agenda, a row opens that item.
 
 function when(o: AgendaOccurrenceInfo, upcoming: AgendaUpcoming, copy: ReturnType<typeof useVocabOptional>, lang: ReturnType<typeof useLangOptional>): string {
-  if (o.overdue) return deadlineCountdown(o, upcoming.now, copy, lang);
+  if (o.overdue) return occurrenceCountdown(o, upcoming.now, copy, lang);
   return upcomingWhen(o, upcoming.zone, upcoming.now, copy);
 }
 

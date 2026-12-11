@@ -52,7 +52,7 @@ export interface FormDefaults {
   projectId?: string;
 }
 
-export const FALLBACK_REMINDERS: Record<AgendaKind, number[]> = { event: [15], deadline: [1440, 120] };
+export const FALLBACK_REMINDERS: Record<AgendaKind, number[]> = { event: [15], deadline: [1440, 120], milestone: [0] };
 export const MAX_TITLE = 200;
 export const MAX_NOTES_BYTES = 8 * 1024;
 export const MAX_REPEAT = 999;

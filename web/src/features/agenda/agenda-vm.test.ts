@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { pickVocab } from '@/i18n';
 import type { AgendaOccurrenceInfo } from './agenda-types';
 import {
-  badgeCount, clockSpan, continuesOn, datedClock, dayChips, doneToggleInput, deadlineCountdown, gridRange, groupByDay, listRange, listSections,
+  badgeCount, clockSpan, continuesOn, datedClock, dayChips, doneToggleInput, occurrenceCountdown, gridRange, groupByDay, listRange, listSections,
   listWindow, monthGrid, monthTitle, occurrenceDays, originalZoneLabel, relativeDay, sectionLabel, shiftMonth, upcoming,
   upcomingWhen, weekdayHeaders, weekStartFor,
 } from './agenda-vm';
@@ -122,9 +122,9 @@ describe('labels', () => {
     const meeting = occ({ startAt: at('2026-12-11T21:00:00Z'), endAt: at('2026-12-11T22:30:00Z') });
     expect(clockSpan(meeting, DENVER, en)).toBe('14:00–15:30');
     const due = occ({ kind: 'deadline', startAt: at('2026-12-12T00:00:00Z') });
-    expect(deadlineCountdown(due, now, en, 'en')).toBe('in 4h');
-    expect(deadlineCountdown({ ...due, startAt: at('2026-12-09T20:00:00Z') }, now, zh, 'zh')).toBe('逾期 2天');
-    expect(deadlineCountdown({ ...due, status: 'done' }, now, en, 'en')).toBe('');
+    expect(occurrenceCountdown(due, now, en, 'en')).toBe('in 4h');
+    expect(occurrenceCountdown({ ...due, startAt: at('2026-12-09T20:00:00Z') }, now, zh, 'zh')).toBe('逾期 2天');
+    expect(occurrenceCountdown({ ...due, status: 'done' }, now, en, 'en')).toBe('');
   });
 
   it('dates the clock for rows listed away from their day', () => {
@@ -198,5 +198,25 @@ describe('done toggle', () => {
       .toEqual({ id: 'ag_1', patch: { status: 'done' } });
     expect(doneToggleInput({ itemId: 'ag_1', occurrence: '2026-12-15', repeating: true, status: 'done' }))
       .toEqual({ id: 'ag_1', occurrence: '2026-12-15', scope: 'this', patch: { status: 'open' } });
+  });
+});
+
+describe('milestones', () => {
+  const now = at('2026-12-11T20:00:00Z'); // 13:00 Dec 11 in Denver
+  const results = occ({ itemId: 'ms', kind: 'milestone', title: 'Results', start: '2026-12-11T18:00', startAt: at('2026-12-12T01:00:00Z') });
+
+  it('is a point in time: one day, one clock, a countdown but never overdue', () => {
+    expect(occurrenceDays({ ...results, endAt: at('2026-12-14T01:00:00Z') }, DENVER)).toEqual(['2026-12-11']);
+    expect(clockSpan({ ...results, endAt: at('2026-12-12T02:00:00Z') }, DENVER, en)).toBe('18:00');
+    expect(occurrenceCountdown(results, now, en, 'en')).toBe('in 5h');
+    expect(occurrenceCountdown({ ...results, startAt: at('2026-12-10T01:00:00Z') }, now, en, 'en')).toBe('');
+  });
+
+  it('stays out of the overdue section and counts as today', () => {
+    const due = occ({ itemId: 'due', kind: 'deadline', overdue: true, startAt: at('2026-12-10T16:00:00Z') });
+    const result = { occurrences: [results], overdue: [due, { ...results, overdue: true }] };
+    const sections = listSections(result, DENVER, now);
+    expect(sections.map((s) => [s.kind, s.rows.map((o) => o.itemId)])).toEqual([['overdue', ['due']], ['today', ['ms']]]);
+    expect(badgeCount(result, DENVER, now)).toBe(2);
   });
 });

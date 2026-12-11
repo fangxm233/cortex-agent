@@ -25,10 +25,15 @@ export function parseReminder(payload: unknown): AgendaReminderFired | null {
   return ok ? (p as unknown as AgendaReminderFired) : null;
 }
 
+/** Per kind: an event starts, a deadline is due, a milestone just comes (in 3d, now, or today when all day). */
 function whenText(fired: AgendaReminderFired, L: Vocab, lang: TimeLang): string {
   const span = formatSpanPrecise(fired.minutesBefore * 60_000, lang);
   const soon = fired.minutesBefore > 0;
   if (fired.kind === 'deadline') return soon ? fmt(L.agDueIn, { span }) : L.agDueNow;
+  if (fired.kind === 'milestone') {
+    if (soon) return fmt(L.agMilestoneIn, { span });
+    return fired.start.includes('T') ? L.agMilestoneNow : L.timeToday;
+  }
   return soon ? fmt(L.agStartsIn, { span }) : L.agStartsNow;
 }
 

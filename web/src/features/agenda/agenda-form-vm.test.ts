@@ -11,7 +11,7 @@ const en = pickVocab('en');
 const zh = pickVocab('zh');
 const DENVER = 'America/Denver';
 const NOW = Date.parse('2026-12-11T20:20:00Z'); // 13:20 in Denver
-const settings: AgendaSettings = { defaultTimezone: 'UTC', defaultReminders: { event: [15], deadline: [120, 1440] }, imReminders: true };
+const settings: AgendaSettings = { defaultTimezone: 'UTC', defaultReminders: { event: [15], deadline: [120, 1440], milestone: [0, 1440] }, imReminders: true };
 
 function form(over: Partial<AgendaForm> = {}): AgendaForm {
   return { ...newAgendaForm({ timeZone: DENVER, now: NOW, settings }), title: 'Sync', ...over };
@@ -185,5 +185,22 @@ describe('editor done button', () => {
   it('offers nothing for events or a repeating deadline opened without its occurrence', () => {
     expect(editorDoneSubject(item({ kind: 'event' }))).toBeNull();
     expect(editorDoneSubject(item({ kind: 'deadline', repeat: { freq: 'daily', interval: 1 } }))).toBeNull();
+  });
+});
+
+describe('milestone kind', () => {
+  it('drops the end when an event becomes a milestone, and takes the milestone reminders', () => {
+    const changed = changeKind(form({ hasEnd: true }), 'milestone', settings);
+    expect(changed).toMatchObject({ kind: 'milestone', hasEnd: false, reminders: [0, 1440] });
+    const event = item({ end: '2026-12-07T11:00' });
+    const patch = buildPatch(formFromItem(event), changeKind(formFromItem(event), 'milestone', settings));
+    expect(patch).toMatchObject({ kind: 'milestone', end: '' });
+    expect(addInput(changed).end).toBeUndefined();
+  });
+
+  it('falls back to an at-time reminder when the settings predate milestones, and has no done button', () => {
+    const older = { ...settings, defaultReminders: { event: [15], deadline: [120] } } as unknown as AgendaSettings;
+    expect(changeKind(form(), 'milestone', older).reminders).toEqual([0]);
+    expect(editorDoneSubject(item({ kind: 'milestone' }))).toBeNull();
   });
 });

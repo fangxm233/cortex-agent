@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { pickVocab } from '@/i18n';
 import {
-  IMPORT_NO_PROJECT, defaultImportForm, importError, importInput, withFile, type ImportForm,
+  IMPORT_NO_PROJECT, defaultImportForm, importError, importInput, importSummary, withFile, type ImportForm,
 } from './agenda-import-vm';
 
 const ICS = 'BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n';
@@ -42,5 +43,15 @@ describe('ICS import form', () => {
     expect(importError(form({ source: 'url', url: 'not a link' }))).toBe('url');
     expect(importError(withFile(form(), 'big.ics', 'x'.repeat(5 * 1024 * 1024 + 1)))).toBe('tooLarge');
     expect(importInput(form(), true)).toBeNull();
+  });
+});
+
+describe('import summary', () => {
+  const result = { total: 5, events: 2, deadlines: 1, milestones: 2, repeating: 1 };
+
+  it('counts each kind, naming milestones only when the file has some', () => {
+    expect(importSummary(result, pickVocab('en'))).toBe('5 items · 2 events · 1 deadlines · 2 milestones · 1 repeating');
+    expect(importSummary({ ...result, milestones: 0 }, pickVocab('zh'))).toBe('共 5 项 · 事件 2 · 截止 1 · 重复 1');
+    expect(importSummary({ ...result, milestones: undefined }, pickVocab('en'))).toBe('5 items · 2 events · 1 deadlines · 1 repeating');
   });
 });

@@ -113,6 +113,11 @@ export function monthTitle(cursor: MonthCursor, L: Vocab): string {
   return fmt(L.agMonthTitle, { month: L.agMonthsLong.split(',')[cursor.month - 1], year: cursor.year });
 }
 
+/** The overdue list as shown: deadlines only (events and milestones are never overdue). */
+function overdueDeadlines(result: Pick<AgendaListResult, 'overdue'>): AgendaOccurrenceInfo[] {
+  return result.overdue.filter((o) => o.kind === 'deadline');
+}
+
 export function occurrenceKey(o: Pick<AgendaOccurrenceInfo, 'itemId' | 'occurrence'>): string {
   return `${o.itemId}@${o.occurrence}`;
 }
@@ -126,7 +131,7 @@ export function occurrenceDay(o: AgendaOccurrenceInfo, timeZone: string): string
  *  one on the day its end falls in, where an end at midnight closes the day before. */
 function lastDay(o: AgendaOccurrenceInfo, timeZone: string): string {
   if (o.allDay) return (o.end ?? o.start).slice(0, 10);
-  if (o.kind === 'deadline' || o.endAt == null || o.endAt <= o.startAt) return occurrenceDay(o, timeZone);
+  if (o.kind !== 'event' || o.endAt == null || o.endAt <= o.startAt) return occurrenceDay(o, timeZone);
   return zonedDateKey(o.endAt - 1, timeZone);
 }
 
@@ -196,10 +201,11 @@ export function listSections(result: Pick<AgendaListResult, 'occurrences' | 'ove
   window?: DayWindow): ListSection[] {
   const today = zonedDateKey(now, timeZone);
   const tomorrow = addDays(today, 1);
-  const overdueKeys = new Set(result.overdue.map(occurrenceKey));
+  const overdue = overdueDeadlines(result);
+  const overdueKeys = new Set(overdue.map(occurrenceKey));
   const sections: ListSection[] = [];
-  if (result.overdue.length) {
-    sections.push({ key: 'overdue', kind: 'overdue', rows: [...result.overdue].sort((a, b) => a.startAt - b.startAt) });
+  if (overdue.length) {
+    sections.push({ key: 'overdue', kind: 'overdue', rows: [...overdue].sort((a, b) => a.startAt - b.startAt) });
   }
   const rest = result.occurrences.filter((o) => !overdueKeys.has(occurrenceKey(o)));
   for (const [date, rows] of groupByDay(rest, timeZone, window)) {
@@ -249,7 +255,7 @@ export function datedClock(o: AgendaOccurrenceInfo, timeZone: string, L: Vocab):
 
 /** `14:00–15:30` for a timed event with an end, else the start clock. */
 export function clockSpan(o: AgendaOccurrenceInfo, timeZone: string, L: Vocab): string {
-  if (o.allDay || o.endAt == null || o.kind === 'deadline') return startClock(o, timeZone, L);
+  if (o.allDay || o.endAt == null || o.kind !== 'event') return startClock(o, timeZone, L);
   return `${startClock(o, timeZone, L)}–${clockKey(zonedParts(o.endAt, timeZone))}`;
 }
 
@@ -272,18 +278,21 @@ export function originalZoneLabel(o: AgendaOccurrenceInfo, displayZone: string, 
   return `${date.slice(5)} ${clock} ${zoneShortName(o.timezone, L)}`;
 }
 
-/** `in 3h` · `3小时后` before the due time, `overdue 2d` · `逾期 2天` after; '' when done. */
-export function deadlineCountdown(o: AgendaOccurrenceInfo, now: number, L: Vocab, lang: TimeLang): string {
-  if (o.kind !== 'deadline' || o.status === 'done') return '';
+/** `in 3h` · `3小时后` ahead of a deadline or a milestone, `overdue 2d` · `逾期 2天` past an open deadline;
+ *  '' for events, done deadlines and milestones already past (a milestone is never overdue). */
+export function occurrenceCountdown(o: AgendaOccurrenceInfo, now: number, L: Vocab, lang: TimeLang): string {
+  if (o.kind === 'event' || o.status === 'done') return '';
+  const ahead = o.startAt > now;
+  if (!ahead && o.kind === 'milestone') return '';
   const span = formatSpan(Math.abs(o.startAt - now), lang);
-  return o.startAt > now ? fmt(L.timeUntil, { span }) : fmt(L.agOverdueBy, { span });
+  return ahead ? fmt(L.timeUntil, { span }) : fmt(L.agOverdueBy, { span });
 }
 
 /** Open occurrences today plus overdue deadlines, for the top-bar badge. */
 export function badgeCount(result: Pick<AgendaListResult, 'occurrences' | 'overdue'> | undefined, timeZone: string, now: number): number {
   if (!result) return 0;
   const today = zonedDateKey(now, timeZone);
-  const overdue = new Set(result.overdue.map(occurrenceKey));
+  const overdue = new Set(overdueDeadlines(result).map(occurrenceKey));
   const todays = result.occurrences.filter((o) => o.status === 'open' && !overdue.has(occurrenceKey(o))
     && coversDay(o, today, timeZone));
   return todays.length + overdue.size;
@@ -305,9 +314,10 @@ export function upcomingWhen(o: AgendaOccurrenceInfo, timeZone: string, now: num
 /** The next `limit` open occurrences from now on (overdue deadlines lead). */
 export function upcoming(result: Pick<AgendaListResult, 'occurrences' | 'overdue'> | undefined, now: number, limit: number): AgendaOccurrenceInfo[] {
   if (!result) return [];
-  const overdue = new Set(result.overdue.map(occurrenceKey));
+  const lead = overdueDeadlines(result);
+  const overdue = new Set(lead.map(occurrenceKey));
   const next = result.occurrences.filter((o) => o.status === 'open' && !overdue.has(occurrenceKey(o)) && stillAhead(o, now));
-  return [...result.overdue, ...next.sort((a, b) => a.startAt - b.startAt)].slice(0, limit);
+  return [...lead, ...next.sort((a, b) => a.startAt - b.startAt)].slice(0, limit);
 }
 
 /** What a done toggle needs to know about a deadline occurrence. */

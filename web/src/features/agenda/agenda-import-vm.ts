@@ -1,4 +1,6 @@
-import type { AgendaConflict, AgendaImportRequest } from './agenda-types';
+import { fmt } from '@/i18n/fmt';
+import type { Vocab } from '@/i18n';
+import type { AgendaConflict, AgendaImportRequest, AgendaImportResult } from './agenda-types';
 
 // The ICS import panel's form and the `agenda.importIcs` input it maps to. The file is read as
 // text in the browser; a URL is fetched by the server. The target project is one select: keep
@@ -72,3 +74,15 @@ export function importInput(form: ImportForm, dryRun: boolean): AgendaImportRequ
 export function withFile(form: ImportForm, fileName: string, fileText: string): ImportForm {
   return { ...form, source: 'file', fileName, fileText };
 }
+
+type SummaryCounts = Pick<AgendaImportResult, 'total' | 'events' | 'deadlines' | 'milestones' | 'repeating'>;
+
+/** `5 items · 2 events · 1 deadlines · 1 repeating`, with milestones only when the file has some (a
+ *  foreign calendar never does). */
+export function importSummary(result: SummaryCounts, L: Vocab): string {
+  const parts = [fmt(L.agImportTotal, { n: result.total }), fmt(L.agImportEvents, { n: result.events }), fmt(L.agImportDeadlines, { n: result.deadlines })];
+  if (result.milestones) parts.push(fmt(L.agImportMilestones, { n: result.milestones }));
+  parts.push(fmt(L.agImportRepeating, { n: result.repeating }));
+  return parts.join(' · ');
+}
+
