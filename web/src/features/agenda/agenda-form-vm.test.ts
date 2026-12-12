@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AgendaItemInfo, AgendaSettings } from './agenda-types';
 import {
-  addInput, buildPatch, changeKind, changeStart, editorDoneSubject, formErrors, formFromItem, newAgendaForm, saveScopes,
+  addInput, buildPatch, changeKind, changeStart, changedFields, editorDoneSubject, formErrors, formFromItem, newAgendaForm, saveScopes,
   seriesPatch, setHasEnd, setUndated, type AgendaForm,
 } from './agenda-form-vm';
 
@@ -150,6 +150,14 @@ describe('update patch', () => {
     expect(buildPatch(undated, setUndated(undated, false, settings))).toEqual({
       kind: 'task', title: 'Buy tape', notes: '2 rolls', allDay: false, start: '2026-12-11T23:59', timezone: DENVER, reminders: [120, 1440],
     });
+  });
+
+  it('counts taking a date away, or giving one, as a change even when the time fields stay put', () => {
+    const dated = formFromItem(item({ kind: 'task', start: '2026-12-20T23:59', end: undefined, reminders: [120] }), undefined, clock);
+    expect(changedFields(dated, { ...dated, undated: true })).toEqual(['start']);
+    const undated = formFromItem(undatedTask, undefined, clock);
+    expect(changedFields(undated, { ...undated, undated: false })).toContain('start');
+    expect(changedFields(undated, undated)).toEqual([]);
   });
 
   it('patches only the text of an undated task, whatever time the form holds', () => {

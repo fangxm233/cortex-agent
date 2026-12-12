@@ -295,11 +295,14 @@ function comparedFields(form: AgendaForm, values: Record<PatchField, unknown>): 
   return form.kind === 'task' ? keys.filter((key) => key !== 'end') : keys;
 }
 
-/** The contract fields whose value differs between two forms. */
+/** The contract fields whose value differs between two forms. A task gaining or losing its date
+ *  changes its start, even when the form's time fields stay as they were. */
 export function changedFields(initial: AgendaForm, form: AgendaForm): PatchField[] {
   const before = fieldValues(initial);
   const after = fieldValues(form);
-  return comparedFields(form, after).filter((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]));
+  const changed = comparedFields(form, after).filter((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]));
+  if (initial.undated === form.undated || changed.includes('start')) return changed;
+  return [...changed, 'start'];
 }
 
 /**
