@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import type { AgendaFile, AgendaItem, AgendaReminderFired, AgendaTimedItem } from '../../../src/core/types/agenda.js';
+import type { AgendaFile, AgendaItem, AgendaReminderFired, AgendaDatedItem } from '../../../src/core/types/agenda.js';
 import type { CortexEventInput } from '../../../src/events/index.js';
 import { createReminderEngine, MAX_DELAY_MS } from '../../../src/domain/agenda/reminder-engine.js';
 import { planReminders } from '../../../src/domain/agenda/reminder-plan.js';
@@ -9,8 +9,8 @@ const UTC = 'UTC';
 const MIN = 60_000;
 const T0 = Date.parse('2026-12-14T10:00:00Z');
 
-function item(over: Partial<AgendaTimedItem>): AgendaTimedItem {
-  const base: AgendaTimedItem = {
+function item(over: Partial<AgendaDatedItem>): AgendaDatedItem {
+  const base: AgendaDatedItem = {
     id: 'ag_rem00001', kind: 'event', title: 'Sync', allDay: false, start: '2026-12-14T10:00', timezone: UTC,
     startAt: 0, reminders: [15], status: 'open', createdBy: { type: 'user' }, reminderState: {}, createdAt: 0, updatedAt: 0,
     ...over,
@@ -20,7 +20,7 @@ function item(over: Partial<AgendaTimedItem>): AgendaTimedItem {
 }
 
 function harness(items: AgendaItem[], start: number) {
-  let data: AgendaFile = { items, recentFired: [], settings: { defaultTimezone: UTC, defaultReminders: { event: [15], deadline: [1440], milestone: [0] }, imReminders: true } };
+  let data: AgendaFile = { items, recentFired: [], settings: { defaultTimezone: UTC, defaultReminders: { event: [15], task: [1440] }, imReminders: true } };
   const clock = { now: start };
   const published: CortexEventInput[] = [];
   const delivered: AgendaReminderFired[] = [];
@@ -76,14 +76,14 @@ describe('planReminders', () => {
   });
 
   test('done items and exdated occurrences never fire', () => {
-    const done = item({ kind: 'deadline', status: 'done' });
+    const done = item({ kind: 'task', status: 'done' });
     const exdated = item({ id: 'ag_rem00002', repeat: { freq: 'daily', interval: 1 }, exdates: ['2026-12-14'] });
     const plan = planReminders([done, exdated], T0 - 5 * MIN);
     expect(plan.fired).toHaveLength(0);
   });
 
-  test('a done occurrence of a repeating deadline is skipped, the next one still fires', () => {
-    const rep = item({ kind: 'deadline', repeat: { freq: 'daily', interval: 1 }, overrides: { '2026-12-14': { status: 'done' } } });
+  test('a done occurrence of a repeating task is skipped, the next one still fires', () => {
+    const rep = item({ kind: 'task', repeat: { freq: 'daily', interval: 1 }, overrides: { '2026-12-14': { status: 'done' } } });
     expect(planReminders([rep], T0 - 5 * MIN).fired).toHaveLength(0);
     expect(planReminders([rep], T0 + 24 * 60 * MIN - 5 * MIN).fired.map(f => f.fired.occurrence)).toEqual(['2026-12-15']);
   });

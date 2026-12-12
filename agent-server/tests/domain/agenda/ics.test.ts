@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'vitest';
-import type { AgendaFile, AgendaItem, AgendaTimedItem } from '../../../src/core/types/agenda.js';
+import type { AgendaFile, AgendaItem, AgendaDatedItem } from '../../../src/core/types/agenda.js';
 import { setLocale } from '../../../src/core/i18n.js';
 import { createAgendaIcs, importFromRequest } from '../../../src/domain/agenda/agenda-ics.js';
 import { durationValue, serializeIcs } from '../../../src/domain/agenda/ics-export.js';
 import { fetchCalendar, normalizeCalendarUrl } from '../../../src/domain/agenda/ics-fetch.js';
-import { parseIcs, type IcsTimedDraft } from '../../../src/domain/agenda/ics-import.js';
-import { timedDrafts } from './_timed.js';
+import { parseIcs, type IcsDatedDraft } from '../../../src/domain/agenda/ics-import.js';
+import { datedDrafts } from './_dated.js';
 import { escapeText, foldLine, parseComponents, unescapeText, unfold } from '../../../src/domain/agenda/ics-text.js';
 import { timingOf } from '../../../src/domain/agenda/recurrence.js';
 
@@ -14,8 +14,8 @@ const DENVER = 'America/Denver';
 const NOW = Date.parse('2026-12-11T17:00:00Z');
 const OPTS = { defaultTimezone: DENVER, now: NOW, onlyFuture: false };
 
-function item(over: Partial<AgendaTimedItem>): AgendaTimedItem {
-  const base: AgendaTimedItem = {
+function item(over: Partial<AgendaDatedItem>): AgendaDatedItem {
+  const base: AgendaDatedItem = {
     id: 'ag_ics00001', kind: 'event', title: 'Sync', allDay: false, start: '2026-12-14T10:00', timezone: DENVER,
     startAt: 0, reminders: [], status: 'open', createdBy: { type: 'user' }, reminderState: {}, createdAt: 0, updatedAt: 0,
     ...over,
@@ -25,8 +25,8 @@ function item(over: Partial<AgendaTimedItem>): AgendaTimedItem {
 }
 
 /** Draft fields an item round-trips to. */
-function roundTrip(items: AgendaItem[]): IcsTimedDraft[] {
-  return timedDrafts(parseIcs(serializeIcs(items, NOW), OPTS).drafts);
+function roundTrip(items: AgendaItem[]): IcsDatedDraft[] {
+  return datedDrafts(parseIcs(serializeIcs(items, NOW), OPTS).drafts);
 }
 
 const ics = (...lines: string[]) => ['BEGIN:VCALENDAR', 'VERSION:2.0', ...lines, 'END:VCALENDAR'].join('\r\n');
@@ -72,17 +72,17 @@ describe('round trip', () => {
     expect(text).toContain('DTSTART;VALUE=DATE:20261220');
     expect(text).toContain('DTEND;VALUE=DATE:20261223');
     expect(text).toContain('TRIGGER:PT9H');
-    const [d] = timedDrafts(parseIcs(text, OPTS).drafts);
+    const [d] = datedDrafts(parseIcs(text, OPTS).drafts);
     expect(d).toMatchObject({ allDay: true, start: '2026-12-20', end: '2026-12-22', reminders: [1440, 0] });
   });
 
-  test('an AoE deadline goes out as a UTC instant and comes back as a done deadline', () => {
-    const text = serializeIcs([item({ kind: 'deadline', title: 'Paper', start: '2026-12-04T23:59', timezone: 'Etc/GMT+12', status: 'done' })], NOW);
+  test('an AoE task goes out as a UTC instant and comes back as a done task', () => {
+    const text = serializeIcs([item({ kind: 'task', title: 'Paper', start: '2026-12-04T23:59', timezone: 'Etc/GMT+12', status: 'done' })], NOW);
     expect(text).toContain('DTSTART:20261205T115900Z');
     expect(text).toContain('DTEND:20261205T115900Z');
-    expect(text).toContain('X-CORTEX-KIND:deadline');
-    const [d] = timedDrafts(parseIcs(text, OPTS).drafts);
-    expect(d).toMatchObject({ kind: 'deadline', status: 'done', start: '2026-12-04T23:59', timezone: 'Etc/GMT+12' });
+    expect(text).toContain('X-CORTEX-KIND:task\r\nX-CORTEX-STATUS:done');
+    const [d] = datedDrafts(parseIcs(text, OPTS).drafts);
+    expect(d).toMatchObject({ kind: 'task', status: 'done', start: '2026-12-04T23:59', timezone: 'Etc/GMT+12' });
     // Another app's UTC instant reads in the default zone.
     const foreign = parseIcs(text.replace('X-CORTEX-TZID:Etc/GMT+12\r\n', ''), OPTS).drafts[0];
     expect(foreign).toMatchObject({ start: '2026-12-05T04:59', timezone: DENVER });
@@ -99,7 +99,7 @@ describe('round trip', () => {
     expect(text).toContain('RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;UNTIL=20270302T065959Z');
     expect(text).toContain('EXDATE;TZID=America/Denver:20261228T100000');
     expect(text).toContain('RECURRENCE-ID;TZID=America/Denver:20261216T100000');
-    const [d] = timedDrafts(parseIcs(text, OPTS).drafts);
+    const [d] = datedDrafts(parseIcs(text, OPTS).drafts);
     expect(d.repeat).toEqual({ freq: 'weekly', interval: 2, weekdays: [1, 3], until: '2027-03-01' });
     expect(d.exdates).toEqual(['2026-12-28']);
     expect(d.overrides).toEqual({ '2026-12-16': { start: '2026-12-16T14:00', end: '2026-12-16T15:00', title: 'Moved sync' } });
@@ -146,7 +146,7 @@ describe('foreign files', () => {
       'BEGIN:VEVENT', 'UID:odd-zone', 'SUMMARY:Somewhere', 'DTSTART;TZID=Custom Zone 7:20261218T080000', 'END:VEVENT',
     );
     const { drafts: parsed, warnings } = parseIcs(text, OPTS);
-    const drafts = timedDrafts(parsed);
+    const drafts = datedDrafts(parsed);
     expect(drafts[0]).toMatchObject({ timezone: 'America/Los_Angeles', start: '2026-12-17T13:00', end: '2026-12-17T14:00', reminders: [15] });
     expect(drafts[1]).toMatchObject({ timezone: DENVER, start: '2026-12-18T08:00' });
     expect(warnings).toEqual(['"Somewhere": unknown time zone "Custom Zone 7"; used America/Denver']);
@@ -154,27 +154,43 @@ describe('foreign files', () => {
 
   test('vendor-prefixed TZID paths resolve', () => {
     const text = ics('BEGIN:VEVENT', 'UID:m1', 'SUMMARY:Call', 'DTSTART;TZID=/mozilla.org/20050126_1/Europe/Berlin:20261218T080000', 'END:VEVENT');
-    expect(timedDrafts(parseIcs(text, OPTS).drafts)[0].timezone).toBe('Europe/Berlin');
+    expect(datedDrafts(parseIcs(text, OPTS).drafts)[0].timezone).toBe('Europe/Berlin');
   });
 
   test('an unsupported RRULE imports the first occurrence with a warning', () => {
     const text = ics('BEGIN:VEVENT', 'UID:x1', 'SUMMARY:First Monday', 'DTSTART;TZID=America/Denver:20261207T090000', 'RRULE:FREQ=MONTHLY;BYDAY=1MO', 'END:VEVENT');
     const { drafts: parsed, warnings } = parseIcs(text, OPTS);
-    const drafts = timedDrafts(parsed);
+    const drafts = datedDrafts(parsed);
     expect(drafts[0].repeat).toBeUndefined();
     expect(drafts[0].start).toBe('2026-12-07T09:00');
     expect(warnings).toEqual(['"First Monday": repeat rule not supported (BYDAY=1MO); imported its first occurrence only']);
   });
 
-  test('VTODO: DUE makes a deadline, COMPLETED makes it done', () => {
+  test('VTODO: DUE makes a dated task, COMPLETED makes it done', () => {
     const text = ics(
       'BEGIN:VTODO', 'UID:t1', 'SUMMARY:Submit form', 'DUE;VALUE=DATE:20261220', 'STATUS:COMPLETED', 'END:VTODO',
       'BEGIN:VTODO', 'UID:t2', 'SUMMARY:Review', 'DUE:20261221T000000Z', 'END:VTODO',
     );
-    const drafts = timedDrafts(parseIcs(text, OPTS).drafts);
+    const drafts = datedDrafts(parseIcs(text, OPTS).drafts);
     expect(drafts.map(d => [d.kind, d.allDay, d.start, d.status])).toEqual([
-      ['deadline', true, '2026-12-20', 'done'], ['deadline', false, '2026-12-20T17:00', 'open'],
+      ['task', true, '2026-12-20', 'done'], ['task', false, '2026-12-20T17:00', 'open'],
     ]);
+  });
+
+  test('kind markers from older Cortex exports map to event and task', () => {
+    const text = ics(
+      'BEGIN:VEVENT', 'UID:k1', 'SUMMARY:Results out', 'DTSTART;VALUE=DATE:20261220', 'DTEND;VALUE=DATE:20261221', 'X-CORTEX-KIND:milestone', 'END:VEVENT',
+      'BEGIN:VEVENT', 'UID:k2', 'SUMMARY:Submit', 'DTSTART:20261221T115900Z', 'DTEND:20261221T115900Z', 'X-CORTEX-KIND:deadline', 'X-CORTEX-STATUS:done', 'END:VEVENT',
+      'BEGIN:VTODO', 'UID:k3', 'SUMMARY:Order parts', 'X-CORTEX-KIND:memo', 'END:VTODO',
+      'BEGIN:VEVENT', 'UID:k4', 'SUMMARY:Point in time', 'DTSTART:20261222T150000Z', 'DTEND:20261222T150000Z', 'END:VEVENT',
+    );
+    const drafts = parseIcs(text, OPTS).drafts;
+    expect(drafts.map((d) => [d.icsUid, d.kind, d.start, d.status])).toEqual([
+      ['k1', 'event', '2026-12-20', 'open'], ['k2', 'task', '2026-12-21T04:59', 'done'],
+      ['k3', 'task', undefined, 'open'], ['k4', 'event', '2026-12-22T08:00', 'open'],
+    ]);
+    expect(drafts[0]).not.toHaveProperty('end');
+    expect(drafts[3]).not.toHaveProperty('end');
   });
 
   test('onlyFuture drops ended items and ended series but keeps open-ended ones', () => {
@@ -200,7 +216,7 @@ describe('import into the store', () => {
   function harness(items: AgendaItem[] = []) {
     let data: AgendaFile = {
       items, recentFired: [],
-      settings: { defaultTimezone: DENVER, defaultReminders: { event: [15], deadline: [1440, 120], milestone: [0] }, imReminders: true },
+      settings: { defaultTimezone: DENVER, defaultReminders: { event: [15], task: [1440, 120] }, imReminders: true },
     };
     let writes = 0;
     let ids = 0;
@@ -227,7 +243,8 @@ describe('import into the store', () => {
   test('dry run previews without writing', async () => {
     const h = harness([item({})]);
     const result = await h.icsService.importIcs({ text: file, dryRun: true });
-    expect(result).toMatchObject({ dryRun: true, total: 3, created: 2, updated: 1, skipped: 0, events: 2, deadlines: 1, repeating: 1 });
+    expect(result).toEqual(expect.objectContaining({ dryRun: true, total: 3, created: 2, updated: 1, skipped: 0, events: 2, tasks: 1, repeating: 1 }));
+    expect(Object.keys(result)).not.toContain('deadlines');
     expect(result.preview.map(p => p.action)).toEqual(['update', 'create', 'create']);
     expect(h.writes()).toBe(0);
     expect(h.data().items).toHaveLength(1);
@@ -239,7 +256,7 @@ describe('import into the store', () => {
     const [synced, workshop, report] = h.data().items;
     expect(synced).toMatchObject({ id: 'ag_ics00001', title: 'Sync (edited)', start: '2026-12-14T11:00', projectId: 'nimbus', wake: { sessionId: 's-1' }, icsUid: 'ag_ics00001@cortex' });
     expect(workshop).toMatchObject({ id: 'ag_new00001', allDay: true, reminders: [15], icsUid: 'new-1' });
-    expect(report).toMatchObject({ kind: 'deadline', reminders: [1440, 120], repeat: { freq: 'weekly', interval: 1 } });
+    expect(report).toMatchObject({ kind: 'task', reminders: [1440, 120], repeat: { freq: 'weekly', interval: 1 } });
     expect(h.events).toEqual([{ type: 'agenda.changed' }]);
   });
 

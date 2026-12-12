@@ -10,7 +10,7 @@ import { EventBus } from '../../../src/events/index.js';
 function setup() {
   let data: AgendaFile = {
     items: [], recentFired: [],
-    settings: { defaultTimezone: 'UTC', defaultReminders: { event: [15], deadline: [1440], milestone: [0] }, imReminders: true },
+    settings: { defaultTimezone: 'UTC', defaultReminders: { event: [15], task: [1440] }, imReminders: true },
   };
   const serviceDeps: AgendaServiceDeps = {
     repo: { read: async () => data, mutate: async (fn) => { const { next, result } = fn(structuredClone(data)); data = next; return result; } },
@@ -37,13 +37,13 @@ describe('agenda.* through the ui-service', () => {
     expect(list.ok && list.data.occurrences.map(o => o.occurrence)).toEqual(['2026-12-14']);
   });
 
-  test('a memo goes in through agenda.add and comes out of agenda.memos only', async () => {
+  test('an undated task goes in through agenda.add and comes out of agenda.tasks only', async () => {
     const ui = setup();
-    const added = await ui.mutate('agenda.add', { kind: 'memo', title: 'Order reagents' });
-    expect(added).toMatchObject({ ok: true, data: { kind: 'memo', allDay: false, reminders: [] } });
+    const added = await ui.mutate('agenda.add', { kind: 'task', title: 'Order reagents', start: null });
+    expect(added).toMatchObject({ ok: true, data: { kind: 'task', allDay: false, reminders: [] } });
     expect(added.ok && 'start' in added.data).toBe(false);
-    const memos = await ui.query('agenda.memos', { includeDone: true });
-    expect(memos.ok && memos.data.map((m) => m.title)).toEqual(['Order reagents']);
+    const tasks = await ui.query('agenda.tasks', { includeDone: true });
+    expect(tasks.ok && tasks.data.map((m) => m.title)).toEqual(['Order reagents']);
     const list = await ui.query('agenda.list', { from: 0, to: Date.parse('2027-12-31T00:00:00Z') });
     expect(list.ok && list.data.items).toEqual([]);
   });
@@ -62,7 +62,7 @@ describe('agenda.* through the ui-service', () => {
 
   test('export and import round-trip through the procedures', async () => {
     const ui = setup();
-    await ui.mutate('agenda.add', { kind: 'deadline', title: 'Form', start: '2026-12-20T17:00' });
+    await ui.mutate('agenda.add', { kind: 'task', title: 'Form', start: '2026-12-20T17:00' });
     const out = await ui.query('agenda.exportIcs', {});
     expect(out).toMatchObject({ ok: true, data: { count: 1, filename: 'cortex-agenda-20261211.ics' } });
     const text = out.ok ? out.data.text : '';
