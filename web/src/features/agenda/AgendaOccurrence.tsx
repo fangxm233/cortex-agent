@@ -1,9 +1,9 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { MENU_FOCUS } from '@/design/MenuChrome';
-import { useVocab } from '@/i18n';
+import { useVocab, type Vocab } from '@/i18n';
 import type { AgendaOccurrenceInfo } from './agenda-types';
 import { projectColor } from './agenda-color';
-import { clockSpan, occurrenceKey, originalZoneLabel, startClock } from './agenda-vm';
+import { clockSpan, dateLabel, occurrenceDay, occurrenceKey, originalZoneLabel, startClock } from './agenda-vm';
 import { CheckGlyph } from './AgendaGlyphs';
 
 // The two kinds' marks and the rows built on them. An event is a dot (a bar in the list) in its
@@ -111,6 +111,8 @@ export interface AgendaRowProps {
   touch?: boolean;
   /** The row sits on a later day of a multi-day item: it reads all day, without a start time. */
   continued?: boolean;
+  /** Listed away from its day (the phone month's overdue group): its day goes under the time. */
+  dated?: boolean;
   onOpen: (o: AgendaOccurrenceInfo) => void;
   onToggleDone: (o: AgendaOccurrenceInfo) => void;
 }
@@ -120,22 +122,31 @@ function RowMark({ o, touch, onToggleDone }: Pick<AgendaRowProps, 'o' | 'touch' 
   return <TaskRing task={o} size={touch ? 15 : 13} hit={touch ? 40 : 22} onToggle={() => onToggleDone(o)} />;
 }
 
-function RowTime({ o, displayZone, touch, continued }: Pick<AgendaRowProps, 'o' | 'displayZone' | 'touch' | 'continued'>) {
-  const L = useVocab();
+/** The line under the time: an event's end on the phone (`10:00` over `–11:00`), the day of a row
+ *  listed away from it, or the item's own zone when it reads differently. */
+function timeLines(props: Pick<AgendaRowProps, 'o' | 'displayZone' | 'touch' | 'continued' | 'dated'>, L: Vocab): { start: string; sub: string | null; zoned: boolean } {
+  const { o, displayZone, touch, continued, dated } = props;
   const original = continued ? null : originalZoneLabel(o, displayZone, L);
-  const overdue = o.overdue && o.status === 'open';
   const span = continued ? L.agAllDay : clockSpan(o, displayZone, L);
-  // The phone puts an event's end under its start: `10:00` over `–11:00`.
+  if (dated) return { start: span, sub: dateLabel(occurrenceDay(o, displayZone), L), zoned: false };
   const [start, end] = touch && !continued ? span.split('–') : [span];
-  const sub = touch ? (end ? `–${end}` : original) : original;
+  if (touch && end) return { start, sub: `–${end}`, zoned: false };
+  return { start, sub: original, zoned: !!original };
+}
+
+function RowTime(props: Pick<AgendaRowProps, 'o' | 'displayZone' | 'touch' | 'continued' | 'dated'>) {
+  const L = useVocab();
+  const { o, touch } = props;
+  const { start, sub, zoned } = timeLines(props, L);
+  const overdue = o.overdue && o.status === 'open';
   return (
     <span style={{
-      width: touch ? 74 : 118, flex: 'none', fontSize: 12.5, lineHeight: 1.25, fontVariantNumeric: 'tabular-nums',
+      width: touch ? 80 : 118, flex: 'none', fontSize: 12.5, lineHeight: 1.25, fontVariantNumeric: 'tabular-nums',
       color: overdue ? 'var(--proto-danger)' : 'var(--proto-muted)', ...(touch ? {} : ONE_LINE),
     }}>
       {start}
-      {sub && <small data-agenda-original-tz={sub === original || undefined}
-        style={{ fontSize: touch ? 10.5 : 11, color: 'var(--proto-faint)', ...(touch ? { display: 'block' } : { marginLeft: 5 }) }}>{sub}</small>}
+      {sub && <small data-agenda-original-tz={zoned || undefined}
+        style={{ fontSize: touch ? 10 : 11, color: 'var(--proto-faint)', ...(touch ? { display: 'block', whiteSpace: 'nowrap' } : { marginLeft: 5 }) }}>{sub}</small>}
     </span>
   );
 }
@@ -143,7 +154,7 @@ function RowTime({ o, displayZone, touch, continued }: Pick<AgendaRowProps, 'o' 
 function DesktopText({ o, projectLabel }: Pick<AgendaRowProps, 'o' | 'projectLabel'>) {
   return (
     <>
-      <span style={titleStyle(o, { ...ONE_LINE, minWidth: 0, flex: '0 1 auto', color: 'var(--proto-ink)' })}>{o.title}</span>
+      <span style={titleStyle(o, { ...ONE_LINE, flex: '0 0 auto', maxWidth: '70%', color: 'var(--proto-ink)' })}>{o.title}</span>
       {o.location && <span style={{ ...ONE_LINE, minWidth: 0, flex: '0 1 auto', color: 'var(--proto-faint)' }}>· {o.location}</span>}
       {projectLabel && <span data-agenda-project style={{ ...ONE_LINE, marginLeft: 'auto', paddingLeft: 12, flex: 'none', maxWidth: 160, fontSize: 12, color: 'var(--proto-faint)' }}>{projectLabel}</span>}
     </>
@@ -182,7 +193,7 @@ export function AgendaRow(props: AgendaRowProps): JSX.Element {
   const { o, touch = false } = props;
   return (
     <RowShell o={o} selected={props.selected} touch={touch} onOpen={props.onOpen}>
-      <RowTime o={o} displayZone={props.displayZone} touch={touch} continued={props.continued} />
+      <RowTime o={o} displayZone={props.displayZone} touch={touch} continued={props.continued} dated={props.dated} />
       <RowMark o={o} touch={touch} onToggleDone={props.onToggleDone} />
       {touch ? <TouchText o={o} projectLabel={props.projectLabel} /> : <DesktopText o={o} projectLabel={props.projectLabel} />}
     </RowShell>

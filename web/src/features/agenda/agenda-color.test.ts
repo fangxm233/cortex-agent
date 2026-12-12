@@ -6,14 +6,15 @@ describe('project colours', () => {
     expect(projectSlot('robot-arm')).toBe(projectSlot('robot-arm'));
     expect(projectSlot(undefined)).toBeNull();
     expect(projectColor(undefined).solid).toBe('var(--proto-accent)');
-    expect(projectColor('robot-arm').solid).toMatch(/^var\(--viz-[1-7]\)$/);
+    expect(projectColor('robot-arm').solid).toContain('var(--viz-');
     expect(projectColor('robot-arm').tint).toContain('var(--proto-card)');
   });
 
-  it('spreads ids over all six slots and never uses the red one', () => {
+  it('spreads ids over six distinct hues, none of them red or the accent-like blue and indigo on their own', () => {
     const slots = new Set(Array.from({ length: 60 }, (_, i) => projectSlot(`project-${i}`)));
     expect(slots.size).toBe(6);
     const colours = new Set(Array.from({ length: 60 }, (_, i) => projectColor(`project-${i}`).solid));
-    expect([...colours].some((c) => c.includes('--viz-8') || c.includes('--viz-6'))).toBe(false);
+    expect(colours.size).toBe(6);
+    expect([...colours].some((c) => /^var\(--viz-[1678]\)$/.test(c) || c.includes('--viz-8') || c.includes('--viz-6'))).toBe(false);
   });
 });

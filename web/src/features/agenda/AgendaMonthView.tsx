@@ -47,7 +47,7 @@ function Bar({ seg, selected, onOpen }: { seg: BarSegment; selected: boolean; on
       className={MENU_FOCUS} onClick={(event) => { event.stopPropagation(); onOpen(seg.o); }}
       onKeyDown={(event) => { if (event.key === 'Enter') { event.stopPropagation(); onOpen(seg.o); } }}
       style={{
-        height: LINE - 1, margin: '0 0 1px', padding: '0 6px', fontSize: 12, lineHeight: `${LINE - 1}px`, fontWeight: 550,
+        height: LINE - 1, margin: '0 0 1px', padding: '0 6px', fontSize: 12, lineHeight: `${LINE - 1}px`, fontWeight: 600,
         overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer', position: 'relative', zIndex: 1,
         background: color.tint, color: color.ink, outline: selected ? '1.5px solid var(--proto-accent)' : undefined, ...barShape(seg),
       }}>

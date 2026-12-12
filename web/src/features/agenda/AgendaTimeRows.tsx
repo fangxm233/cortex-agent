@@ -8,10 +8,11 @@ import { TASK_DUE_TIME, changeStart, setHasEnd, setUndated, type AgendaForm } fr
 import { dateLabel, zoneShortName } from './agenda-vm';
 import { useFieldVariant } from './agenda-field-kit';
 import { PropRow, RowNote, RowSwitch } from './agenda-editor-kit';
-import { ClockGlyph, CloseGlyph, DateGlyph, GlobeGlyph } from './AgendaGlyphs';
+import { ClockGlyph, GlobeGlyph } from './AgendaGlyphs';
 import { DateToken, TimeToken } from './AgendaPickers';
 
-// The editor's "when" rows. An event: `Mon, Dec 14  10:00 → 11:00` with an All day switch; a task:
+// The editor's "when" rows. An event: `Mon, Dec 14  10:00 → 11:00` with an All day switch (the
+// arrow opens the end date and No end); a task:
 // `Due Dec 14  23:59` with a No date switch. Under it the zone: faint "Local time (Denver)" when
 // the item is in the device's zone, else the zone and what the time is here; a click swaps in
 // the zone picker.
@@ -30,8 +31,8 @@ const FAINT_BUTTON: CSSProperties = {
   color: 'var(--proto-faint)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4,
 };
 
-function useTokenStyle(): CSSProperties | undefined {
-  return useFieldVariant() === 'mobile' ? { height: 32, padding: '0 10px', fontSize: 15 } : undefined;
+function useTokenStyle(): CSSProperties {
+  return useFieldVariant() === 'mobile' ? { height: 32, padding: '0 8px', fontSize: 14 } : { padding: '0 7px' };
 }
 
 function StartTokens({ form, onChange }: Pick<TimeRowsProps, 'form' | 'onChange'>) {
@@ -45,35 +46,35 @@ function StartTokens({ form, onChange }: Pick<TimeRowsProps, 'form' | 'onChange'
   </>;
 }
 
-/** `→ 11:00`, the end date too when it is another day (or the event is all day); a faint date
- *  button reaches the end date of a same-day timed event. */
+/** `→ 11:00`, and the end date too when it is another day or the event is all day. The arrow opens
+ *  the rest: the end date of a same-day event, and No end. */
 function EndTokens({ form, onChange }: Pick<TimeRowsProps, 'form' | 'onChange'>) {
   const L = useVocab();
   const style = useTokenStyle();
+  const [more, setMore] = useState(false);
   if (!form.hasEnd) {
     return <button type="button" data-agenda-add-end className={`${MENU_FOCUS} hover:text-proto-ink`} style={FAINT_BUTTON} onClick={() => onChange(setHasEnd(form, true))}>→ {L.agAddEnd}</button>;
   }
-  const showDate = form.allDay || form.endDate !== form.startDate;
-  const pickDate = (endDate: string) => onChange({ ...form, endDate });
+  const showDate = more || form.allDay || form.endDate !== form.startDate;
   return <>
-    <span aria-hidden="true" style={{ color: 'var(--proto-faint)' }}>→</span>
-    {showDate && <DateToken value={form.endDate} label={L.agPickEndDate} token="end-date" style={style} onChange={pickDate}>{dateLabel(form.endDate, L)}</DateToken>}
+    <button type="button" aria-label={L.agAddEnd} aria-expanded={more} data-agenda-end-more className={`${MENU_FOCUS} hover:text-proto-ink`}
+      style={{ ...FAINT_BUTTON, padding: '3px 2px' }} onClick={() => setMore(!more)}>→</button>
+    {showDate && <DateToken value={form.endDate} label={L.agPickEndDate} token="end-date" style={style}
+      onChange={(endDate) => onChange({ ...form, endDate })}>{dateLabel(form.endDate, L)}</DateToken>}
     {!form.allDay && <TimeToken value={form.endTime} label={L.agPickEndTime} token="end-time" style={style}
       onChange={(endTime) => onChange({ ...form, endTime })}>{form.endTime}</TimeToken>}
-    {!showDate && <DateToken value={form.endDate} label={L.agPickEndDate} token="end-date" onChange={pickDate}
-      style={{ ...style, background: 'transparent', color: 'var(--proto-faint)', padding: '0 4px' }}><DateGlyph size={12} /></DateToken>}
-    <button type="button" aria-label={L.agRemoveEnd} title={L.agRemoveEnd} data-agenda-remove-end className={`${MENU_FOCUS} hover:text-proto-ink`}
-      style={FAINT_BUTTON} onClick={() => onChange(setHasEnd(form, false))}><CloseGlyph size={9} /></button>
+    {more && <button type="button" data-agenda-remove-end className={`${MENU_FOCUS} hover:text-proto-ink`} style={FAINT_BUTTON}
+      onClick={() => { setMore(false); onChange(setHasEnd(form, false)); }}>{L.agRemoveEnd}</button>}
   </>;
 }
 
 function EventTime({ form, onChange }: Pick<TimeRowsProps, 'form' | 'onChange'>) {
   const L = useVocab();
+  const allDay = <RowSwitch field="all-day" label={L.agAllDay} checked={form.allDay} onChange={(next) => onChange({ ...form, allDay: next })} />;
   return (
-    <PropRow icon={<ClockGlyph />} field="time">
+    <PropRow icon={<ClockGlyph />} field="time" trailing={allDay}>
       <StartTokens form={form} onChange={onChange} />
       <EndTokens form={form} onChange={onChange} />
-      <RowSwitch field="all-day" label={L.agAllDay} checked={form.allDay} onChange={(allDay) => onChange({ ...form, allDay })} />
     </PropRow>
   );
 }
@@ -81,13 +82,13 @@ function EventTime({ form, onChange }: Pick<TimeRowsProps, 'form' | 'onChange'>)
 function TaskTime({ form, settings, onChange }: Pick<TimeRowsProps, 'form' | 'settings' | 'onChange'>) {
   const L = useVocab();
   const addTime = () => onChange({ ...form, allDay: false, startTime: TASK_DUE_TIME });
+  const noDate = <RowSwitch field="no-date" label={L.agNoDate} checked={form.undated} onChange={(undated) => onChange(setUndated(form, undated, settings))} />;
   return (
-    <PropRow icon={<ClockGlyph />} field="time">
+    <PropRow icon={<ClockGlyph />} field="time" trailing={noDate}>
       <span style={{ color: form.undated ? 'var(--proto-faint)' : 'var(--proto-muted)' }}>{L.agDue}</span>
       {!form.undated && <StartTokens form={form} onChange={onChange} />}
       {!form.undated && form.allDay && <button type="button" data-agenda-add-time className={`${MENU_FOCUS} hover:text-proto-ink`} style={FAINT_BUTTON}
         onClick={addTime}>+ {L.agPickTime}</button>}
-      <RowSwitch field="no-date" label={L.agNoDate} checked={form.undated} onChange={(undated) => onChange(setUndated(form, undated, settings))} />
     </PropRow>
   );
 }

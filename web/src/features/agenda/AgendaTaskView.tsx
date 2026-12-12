@@ -77,10 +77,10 @@ function DueText({ row, agenda }: { row: TaskRow; agenda: AgendaController }) {
 
 const SELECTED_BG = 'color-mix(in srgb, var(--proto-accent) 8%, transparent)';
 
+/** The group already says overdue, so the title stays ink; the ring and the due turn red. */
 function titleStyle(row: TaskRow): CSSProperties {
   const done = row.item.status === 'done';
-  const color = done ? 'var(--proto-faint)' : row.overdue ? 'var(--proto-danger)' : 'var(--proto-ink)';
-  return { ...ONE_LINE, color, textDecoration: done ? 'line-through' : undefined };
+  return { ...ONE_LINE, color: done ? 'var(--proto-faint)' : 'var(--proto-ink)', textDecoration: done ? 'line-through' : undefined };
 }
 
 function dueColor(row: TaskRow): string {
@@ -106,8 +106,8 @@ function TouchText({ row, agenda, project }: { row: TaskRow; agenda: AgendaContr
 function DesktopText({ row, agenda, project }: { row: TaskRow; agenda: AgendaController; project?: string }) {
   const excerpt = taskExcerpt(row.item.notes);
   return <>
-    <span style={{ ...titleStyle(row), flex: '0 1 auto', minWidth: 0 }}>{row.item.title}</span>
-    {excerpt && <span style={{ ...ONE_LINE, flex: '0 10 auto', minWidth: 0, color: 'var(--proto-faint)' }}>· {excerpt}</span>}
+    <span style={{ ...titleStyle(row), flex: '0 0 auto', maxWidth: '70%' }}>{row.item.title}</span>
+    {excerpt && <span style={{ ...ONE_LINE, flex: '0 1 auto', minWidth: 0, color: 'var(--proto-faint)' }}>· {excerpt}</span>}
     <span style={{ marginLeft: 'auto', flex: 'none', paddingLeft: 12, fontSize: 12, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', color: dueColor(row) }}>
       <DueText row={row} agenda={agenda} />
     </span>
@@ -140,7 +140,7 @@ function TaskLine({ row, agenda, touch }: { row: TaskRow } & ViewProps) {
 function GroupHead({ group, open, onToggle }: { group: TaskGroup; open?: boolean; onToggle?: () => void }) {
   const L = useVocab();
   const style: CSSProperties = {
-    display: 'flex', alignItems: 'center', gap: 6, padding: '12px 2px 3px', fontSize: 12.5, fontWeight: 600, border: 0, background: 'transparent', font: 'inherit',
+    font: 'inherit', display: 'flex', alignItems: 'center', gap: 6, padding: '12px 2px 3px', fontSize: 12.5, fontWeight: 600, border: 0, background: 'transparent',
     color: group.key === 'overdue' ? 'var(--proto-danger)' : group.key === 'done' ? 'var(--proto-muted)' : 'var(--proto-ink-2)',
   };
   const content = <>

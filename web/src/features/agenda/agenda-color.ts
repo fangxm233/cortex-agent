@@ -1,9 +1,17 @@
-// Project colours: a project id hashes to one of six slots of the theme's categorical palette
-// (`--viz-*`, tuned for light and dark), skipping its red (overdue's colour) and the slot that does
-// not change between themes. No project takes the accent. Bars are a tint of the colour over the
-// card, with text mixed toward ink so it reads in either theme.
+// Project colours: a project id hashes to one of six hues built on the theme's categorical palette
+// (`--viz-*`, tuned for light and dark). Its red is overdue's colour, and its blue and indigo sit
+// too close to the default accent, which means "no project"; a teal and a violet mixed from the
+// neighbouring hues take their places. Bars are a tint of the colour over the card, with text
+// mixed toward ink so it reads in either theme.
 
-const SLOTS = ['--viz-3', '--viz-5', '--viz-7', '--viz-2', '--viz-1', '--viz-4'] as const;
+const SLOTS = [
+  'var(--viz-3)',
+  'var(--viz-5)',
+  'color-mix(in oklch, var(--viz-5) 50%, var(--viz-7))',
+  'var(--viz-2)',
+  'color-mix(in oklch, var(--viz-3) 50%, var(--viz-1))',
+  'var(--viz-4)',
+] as const;
 
 export interface ProjectColor {
   /** Dots, rings, list bars. */
@@ -31,10 +39,10 @@ export function projectSlot(projectId: string | undefined): number | null {
 
 export function projectColor(projectId: string | undefined): ProjectColor {
   const slot = projectSlot(projectId);
-  const solid = slot === null ? 'var(--proto-accent)' : `var(${SLOTS[slot]})`;
+  const solid = slot === null ? 'var(--proto-accent)' : SLOTS[slot];
   return {
     solid,
     tint: `color-mix(in srgb, ${solid} 16%, var(--proto-card))`,
-    ink: `color-mix(in srgb, ${solid} 70%, var(--proto-ink))`,
+    ink: `color-mix(in srgb, ${solid} 62%, var(--proto-ink))`,
   };
 }

@@ -41,7 +41,7 @@ function MonthBar({ agenda }: { agenda: AgendaController }) {
 
 /** `date`: the day these rows are listed under (a multi-day item reads all day after its first); none for overdue. */
 function Rows({ agenda, rows, date }: { agenda: AgendaController; rows: AgendaOccurrenceInfo[]; date?: string }) {
-  return <>{rows.map((o) => <AgendaRow key={`${o.itemId}@${o.occurrence}`} o={o} touch
+  return <>{rows.map((o) => <AgendaRow key={`${o.itemId}@${o.occurrence}`} o={o} touch dated={!date}
     continued={!!date && continuesOn(o, date, agenda.displayZone)} displayZone={agenda.displayZone}
     projectLabel={agenda.projectFilter ? undefined : o.projectId} onOpen={agenda.openOccurrence} onToggleDone={agenda.toggleDone} />)}</>;
 }

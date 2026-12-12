@@ -13,7 +13,7 @@ import type { AgendaController } from './useAgendaController';
 // the right for the editor (or the ICS import, or the settings), so editing never stacks a second
 // dialog.
 
-export const AGENDA_PANEL_WIDTH = 360;
+export const AGENDA_PANEL_WIDTH = 380;
 
 export interface AgendaModalProps {
   agenda: AgendaController;

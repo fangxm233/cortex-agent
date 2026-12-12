@@ -3,7 +3,7 @@ import { ActionMenu, SegmentedControl } from '@/design';
 import { useVocab, type Vocab } from '@/i18n';
 import type { AgendaKind, AgendaSettings } from './agenda-types';
 import { MAX_TITLE, changeKind, type AgendaForm, type FormError } from './agenda-form-vm';
-import { ChoiceField, useFieldVariant, type ChoiceOption } from './agenda-field-kit';
+import { useFieldVariant, type ChoiceOption } from './agenda-field-kit';
 import { MenuText, PropRow, RowNote, useBareInput } from './agenda-editor-kit';
 import { FolderGlyph, NotesGlyph, PlaceGlyph } from './AgendaGlyphs';
 import { AgendaReminderFields } from './AgendaReminderFields';
@@ -75,16 +75,14 @@ function TitleInput({ form, onChange, error }: Part & { error: string | null }) 
 
 function ProjectRow({ form, onChange, projects }: Part & { projects: ChoiceOption<string>[] }) {
   const L = useVocab();
-  const mobile = useFieldVariant() === 'mobile';
   const current = projects.find((p) => p.value === form.projectId);
-  const pick = (projectId: string) => onChange({ ...form, projectId });
-  const items = projects.map((p) => ({ key: p.value || 'none', label: p.label, checked: p.value === form.projectId, onSelect: () => pick(p.value) }));
+  const items = projects.map((p) => ({
+    key: p.value || 'none', label: p.label, checked: p.value === form.projectId, onSelect: () => onChange({ ...form, projectId: p.value }),
+  }));
   return (
     <PropRow icon={<FolderGlyph />} field="project">
-      {mobile
-        ? <ChoiceField label={L.agProject} field="project" value={form.projectId} options={projects} onChange={pick} style={{ flex: 1 }} />
-        : <ActionMenu label={L.agProject} items={items} width={200} align="start" layer="modal"
-          trigger={<MenuText aria-label={L.agProject} data-agenda-select="project" placeholder={!form.projectId}>{current?.label ?? form.projectId}</MenuText>} />}
+      <ActionMenu label={L.agProject} items={items} width={200} align="start" layer="modal"
+        trigger={<MenuText aria-label={L.agProject} data-agenda-select="project" placeholder={!form.projectId}>{current?.label ?? form.projectId}</MenuText>} />
     </PropRow>
   );
 }
@@ -93,7 +91,7 @@ function NotesRow({ form, onChange, error }: Part & { error: string | null }) {
   const L = useVocab();
   const bare = useBareInput();
   return <>
-    <PropRow icon={<NotesGlyph />} field="notes" top>
+    <PropRow icon={<NotesGlyph />} field="notes">
       <textarea value={form.notes} aria-label={L.agNotes} placeholder={L.agNotesPh} rows={3} aria-invalid={!!error || undefined}
         onChange={(event) => onChange({ ...form, notes: event.target.value })}
         style={{ ...bare, padding: '8px 0', resize: 'vertical', lineHeight: 1.5, minHeight: 64 }} />

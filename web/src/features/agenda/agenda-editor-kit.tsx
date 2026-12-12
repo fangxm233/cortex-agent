@@ -10,19 +10,22 @@ import { ChevronGlyph } from './AgendaGlyphs';
 export const ROW_ICON_WIDTH = 16;
 const ROW_GAP = 10;
 
-export function PropRow({ icon, children, field, top = false, style }: {
-  icon: ReactNode; children: ReactNode; field?: string; top?: boolean; style?: CSSProperties;
+/** One property: the icon, the value (wrapping onto more lines if it must), and an optional
+ *  trailing control that stays on the first line (All day, No date). */
+export function PropRow({ icon, children, field, trailing, style }: {
+  icon: ReactNode; children: ReactNode; field?: string; trailing?: ReactNode; style?: CSSProperties;
 }): JSX.Element {
   const mobile = useFieldVariant() === 'mobile';
+  const line = mobile ? 44 : 34;
   return (
     <div data-agenda-row-prop={field} style={{
-      display: 'flex', alignItems: top ? 'flex-start' : 'center', gap: ROW_GAP, minHeight: mobile ? 44 : 34, minWidth: 0,
-      fontSize: mobile ? 15 : 13, color: 'var(--proto-ink-2)', ...style,
+      display: 'flex', alignItems: 'flex-start', gap: ROW_GAP, minWidth: 0, fontSize: mobile ? 15 : 13, color: 'var(--proto-ink-2)', ...style,
     }}>
-      <span aria-hidden="true" style={{ width: ROW_ICON_WIDTH, flex: 'none', display: 'grid', placeItems: 'center', color: 'var(--proto-faint)', paddingTop: top ? (mobile ? 13 : 9) : 0 }}>
+      <span aria-hidden="true" style={{ width: ROW_ICON_WIDTH, height: line, flex: 'none', display: 'grid', placeItems: 'center', color: 'var(--proto-faint)' }}>
         {icon}
       </span>
-      <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>{children}</div>
+      <div style={{ flex: 1, minWidth: 0, minHeight: line, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0 6px' }}>{children}</div>
+      {trailing && <div style={{ flex: 'none', height: line, display: 'flex', alignItems: 'center' }}>{trailing}</div>}
     </div>
   );
 }
@@ -44,7 +47,7 @@ export function RowSwitch({ checked, onChange, label, field }: {
   return (
     <button type="button" role="switch" aria-checked={checked} data-agenda-switch={field} onClick={() => onChange(!checked)} className={MENU_FOCUS}
       style={{
-        marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 6, border: 0, padding: '2px 0 2px 4px', borderRadius: 6,
+        display: 'inline-flex', alignItems: 'center', gap: 6, border: 0, padding: '2px 0 2px 4px', borderRadius: 6,
         background: 'transparent', font: 'inherit', fontSize: 12, color: 'var(--proto-muted)', cursor: 'pointer', whiteSpace: 'nowrap',
       }}>
       {label}
