@@ -129,6 +129,9 @@ if ! grep -q 'create("release")' "$GRADLE" || ! grep -q 'signingConfig = signing
 fi
 
 echo "=== 5/5  build signed release APK (target: $TARGET) ==="
+# Tauri copies bundle.resources into the Android assets without clearing them first, so every
+# earlier web build (hashed bundles, source maps) would otherwise ship in the APK.
+rm -rf "$GEN_APP/src/main/assets/frontend-seed"
 if [ "$TARGET" = "all" ]; then
   npx tauri android build --apk
 else
