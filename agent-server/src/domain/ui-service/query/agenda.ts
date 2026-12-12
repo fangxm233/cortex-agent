@@ -30,8 +30,8 @@ export async function handleAgendaGet(deps: UiServiceDeps, params: QueryParams<'
   return (await withSessionTitles(deps, [toItemInfo(item)]))[0];
 }
 
-export function handleAgendaMemos(deps: UiServiceDeps, params: QueryParams<'agenda.memos'>): Promise<AgendaItemInfo[]> {
-  return agendaOf(deps).memos(params);
+export function handleAgendaTasks(deps: UiServiceDeps, params: QueryParams<'agenda.tasks'>): Promise<AgendaItemInfo[]> {
+  return agendaOf(deps).tasks(params);
 }
 
 export function handleAgendaSettings(deps: UiServiceDeps): Promise<AgendaSettings> {

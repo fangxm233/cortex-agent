@@ -39,11 +39,11 @@ import {
   notesListInput,
 } from './query-input-schemas.js';
 import {
-  agendaListInput, agendaGetInput, agendaMemosInput, agendaSettingsInput, agendaRecentRemindersInput, agendaExportIcsInput,
+  agendaListInput, agendaGetInput, agendaTasksInput, agendaSettingsInput, agendaRecentRemindersInput, agendaExportIcsInput,
   agendaAddInput, agendaUpdateInput, agendaRemoveInput, agendaUpdateSettingsInput, agendaImportIcsInput,
 } from './agenda-input-schemas.js';
 export {
-  agendaListInput, agendaGetInput, agendaMemosInput, agendaSettingsInput, agendaRecentRemindersInput, agendaExportIcsInput,
+  agendaListInput, agendaGetInput, agendaTasksInput, agendaSettingsInput, agendaRecentRemindersInput, agendaExportIcsInput,
   agendaAddInput, agendaUpdateInput, agendaRemoveInput, agendaUpdateSettingsInput, agendaImportIcsInput,
 } from './agenda-input-schemas.js';
 export {
@@ -981,7 +981,7 @@ export const queryInputSchemas = {
   'monitors.list': monitorsListInput,
   'agenda.list': agendaListInput,
   'agenda.get': agendaGetInput,
-  'agenda.memos': agendaMemosInput,
+  'agenda.tasks': agendaTasksInput,
   'agenda.settings': agendaSettingsInput,
   'agenda.recentReminders': agendaRecentRemindersInput,
   'agenda.exportIcs': agendaExportIcsInput,

@@ -1,16 +1,16 @@
 // Compact views of agenda data for an agent: every time in the item's zone and in UTC, plus how far
-// from now, so the model never has to do zone arithmetic itself. Memos have no time and get their own
-// section.
+// from now, so the model never has to do zone arithmetic itself. Undated tasks have no time and get
+// their own section.
 
 import { formatDuration } from '@core/format-duration.js';
-import type { AgendaItem, AgendaListResult, AgendaMemo, AgendaOccurrenceInfo } from '@core/types/agenda.js';
+import type { AgendaItem, AgendaListResult, AgendaOccurrenceInfo } from '@core/types/agenda.js';
 import { repeatText, wallLabel } from './agenda-text.js';
-import { isTimed } from './agenda-validate.js';
+import { isDated } from './agenda-validate.js';
 import { expand } from './recurrence.js';
 import { epochToWall, formatWall } from './zoned-time.js';
 
 const YEAR_MS = 366 * 86_400_000;
-const MAX_MEMOS = 100;
+const MAX_UNDATED = 100;
 const NOTES_EXCERPT = 200;
 
 export function utcIso(ms: number): string {
@@ -52,31 +52,35 @@ export function listView(result: AgendaListResult, now: number, timeZone: string
   };
 }
 
-type MemoLike = Pick<AgendaMemo, 'id' | 'title' | 'status' | 'createdAt' | 'completedAt' | 'projectId' | 'notes'>;
+type UndatedLike = Pick<AgendaItem, 'id' | 'title' | 'status' | 'createdAt' | 'completedAt' | 'projectId' | 'location' | 'notes'>;
 
 function excerpt(notes: string): string {
   const flat = notes.replace(/\s+/g, ' ').trim();
   return flat.length > NOTES_EXCERPT ? `${flat.slice(0, NOTES_EXCERPT)}…` : flat;
 }
 
-export function memoView(m: MemoLike, now: number): Record<string, unknown> {
+export function undatedView(m: UndatedLike, now: number): Record<string, unknown> {
   return {
     id: m.id, title: m.title, status: m.status, created: relative(m.createdAt, now),
     ...(m.completedAt ? { done: relative(m.completedAt, now) } : {}),
     ...(m.projectId ? { project: m.projectId } : {}),
+    ...(m.location ? { location: m.location } : {}),
     ...(m.notes ? { notes: excerpt(m.notes) } : {}),
   };
 }
 
-/** The memo section of a list, at most MAX_MEMOS with a count of the rest. */
-export function memosView(memos: MemoLike[], now: number): Record<string, unknown> {
-  const shown = memos.slice(0, MAX_MEMOS);
-  return { memos: shown.map((m) => memoView(m, now)), ...(memos.length > shown.length ? { memos_more: memos.length - shown.length } : {}) };
+/** The undated-task section of a list, at most MAX_UNDATED with a count of the rest. */
+export function undatedTasksView(tasks: UndatedLike[], now: number): Record<string, unknown> {
+  const shown = tasks.slice(0, MAX_UNDATED);
+  return {
+    undated_tasks: shown.map((m) => undatedView(m, now)),
+    ...(tasks.length > shown.length ? { undated_tasks_more: tasks.length - shown.length } : {}),
+  };
 }
 
-/** One item after a write: its settings and the next occurrence from now (a memo has none). */
+/** One item after a write: its settings and the next occurrence from now (an undated task has none). */
 export function itemView(item: AgendaItem, now: number): Record<string, unknown> {
-  if (!isTimed(item)) return { kind: item.kind, ...memoView(item, now) };
+  if (!isDated(item)) return { kind: item.kind, ...undatedView(item, now), due: 'none' };
   const next = expand(item, now, now + YEAR_MS, 1)[0];
   return {
     id: item.id, kind: item.kind, title: item.title, start: item.start, ...(item.end ? { end: item.end } : {}),

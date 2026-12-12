@@ -1,10 +1,11 @@
 // A calendar file → agenda drafts. VEVENT and VTODO entries are grouped by UID: the entry without
-// RECURRENCE-ID is the series, the others become its overrides (or exdates when cancelled). A
-// VTODO with no DUE or DTSTART is a memo.
+// RECURRENCE-ID is the series, the others become its overrides (or exdates when cancelled). A VTODO
+// is a task, undated without DUE or DTSTART; a VEVENT is an event unless a Cortex export marked it a
+// task (X-CORTEX-KIND, including the kinds before events and tasks).
 // Anything outside the supported subset degrades to something useful plus a warning.
 
 import { t } from '@core/i18n.js';
-import type { AgendaOverride, AgendaRepeat, AgendaStatus, AgendaTimedKind } from '@core/types/agenda.js';
+import type { AgendaKind, AgendaOverride, AgendaRepeat, AgendaStatus } from '@core/types/agenda.js';
 import { invalid, MAX_LOCATION, MAX_NOTES_BYTES, MAX_TITLE } from './agenda-validate.js';
 import { findAll, parseComponents, prop, textOf, type IcsComponent } from './ics-text.js';
 import { durationMinutes, readAlarms, readRrule, readTime, readTimes, wallIn, type IcsTime } from './ics-values.js';
@@ -18,26 +19,26 @@ const ENTRY_TYPES = new Set(['VEVENT', 'VTODO']);
 interface IcsDraftBase {
   icsUid: string;
   title: string;
+  location?: string;
   notes?: string;
   status: AgendaStatus;
+  /** COMPLETED of a done to-do. */
+  completedAt?: number;
   /** X-CORTEX-PROJECT from a Cortex export. */
   projectHint?: string;
 }
 
-export interface IcsMemoDraft extends IcsDraftBase {
-  kind: 'memo';
-  /** COMPLETED of a done to-do. */
-  completedAt?: number;
+export interface IcsUndatedDraft extends IcsDraftBase {
+  kind: 'task';
+  start?: undefined;
 }
 
-export interface IcsTimedDraft extends IcsDraftBase {
-  kind: AgendaTimedKind;
+export interface IcsDatedDraft extends IcsDraftBase {
+  kind: AgendaKind;
   allDay: boolean;
   start: string;
   end?: string;
   timezone: string;
-  location?: string;
-  notes?: string;
   /** Null: the file had no alarm for it (the importer may apply defaults). */
   reminders: number[] | null;
   repeat?: AgendaRepeat;
@@ -45,7 +46,11 @@ export interface IcsTimedDraft extends IcsDraftBase {
   overrides: Record<string, AgendaOverride>;
 }
 
-export type IcsDraft = IcsTimedDraft | IcsMemoDraft;
+export type IcsDraft = IcsDatedDraft | IcsUndatedDraft;
+
+export function isDatedDraft(d: IcsDraft): d is IcsDatedDraft {
+  return typeof d.start === 'string';
+}
 
 export interface IcsParseOptions {
   defaultTimezone: string;
@@ -91,16 +96,21 @@ function texts(c: IcsComponent, ctx: Ctx): { title: string; location?: string; n
   };
 }
 
-/** Cortex's own marker, or a to-do with no date at all. */
-function isMemoEntry(c: IcsComponent): boolean {
-  if (textOf(c, 'X-CORTEX-KIND')?.trim().toLowerCase() === 'memo') return true;
+/** X-CORTEX-KIND values, current and older, by the kind they mean. Only a Cortex export sets it. */
+const DECLARED_KINDS: Record<string, AgendaKind> = { event: 'event', milestone: 'event', task: 'task', deadline: 'task', memo: 'task' };
+
+function declaredKind(c: IcsComponent): string | undefined {
+  return textOf(c, 'X-CORTEX-KIND')?.trim().toLowerCase();
+}
+
+/** A to-do with no date at all, or one a Cortex export wrote as an undated memo. */
+function isUndatedEntry(c: IcsComponent): boolean {
+  if (declaredKind(c) === 'memo') return true;
   return c.name === 'VTODO' && !prop(c, 'DUE') && !prop(c, 'DTSTART');
 }
 
-function kindOf(c: IcsComponent): AgendaTimedKind {
-  const declared = textOf(c, 'X-CORTEX-KIND')?.trim().toLowerCase();
-  if (declared === 'event' || declared === 'deadline' || declared === 'milestone') return declared;
-  return c.name === 'VTODO' ? 'deadline' : 'event';
+function kindOf(c: IcsComponent): AgendaKind {
+  return DECLARED_KINDS[declaredKind(c) ?? ''] ?? (c.name === 'VTODO' ? 'task' : 'event');
 }
 
 function statusOf(c: IcsComponent): AgendaStatus {
@@ -154,18 +164,23 @@ function projectHint(c: IcsComponent): Pick<IcsDraftBase, 'projectHint'> {
   return hint ? { projectHint: hint } : {};
 }
 
-function memoDraftOf(c: IcsComponent, uid: string, ctx: Ctx): IcsMemoDraft {
-  const { title, notes } = texts(c, ctx);
+/** Done state and, from a to-do, when it was completed. */
+function stateOf(c: IcsComponent, ctx: Ctx): Pick<IcsDraftBase, 'status' | 'completedAt'> {
   const status = statusOf(c);
   const completed = status === 'done' ? readTime(c, 'COMPLETED', ctx.opts.defaultTimezone) : null;
+  return { status, ...(completed ? { completedAt: completed.epoch } : {}) };
+}
+
+function undatedDraftOf(c: IcsComponent, uid: string, ctx: Ctx): IcsUndatedDraft {
+  const { title, location, notes } = texts(c, ctx);
   return {
-    icsUid: uid, kind: 'memo', title, ...(notes ? { notes } : {}), status,
-    ...(completed ? { completedAt: completed.epoch } : {}), ...projectHint(c),
+    icsUid: uid, kind: 'task', title, ...(location ? { location } : {}), ...(notes ? { notes } : {}),
+    ...stateOf(c, ctx), ...projectHint(c),
   };
 }
 
 function draftOf(c: IcsComponent, uid: string, ctx: Ctx): IcsDraft | null {
-  if (isMemoEntry(c)) return memoDraftOf(c, uid, ctx);
+  if (isUndatedEntry(c)) return undatedDraftOf(c, uid, ctx);
   const start = startOf(c, ctx);
   if (!start) {
     ctx.warn('agenda.ics.warn.noStart', { uid });
@@ -180,13 +195,13 @@ function draftOf(c: IcsComponent, uid: string, ctx: Ctx): IcsDraft | null {
   return {
     icsUid: uid, kind, ...text, allDay: start.allDay, start: start.wall, ...(end ? { end } : {}),
     timezone: start.timeZone, reminders: alarmsOf(c, text.title, start, ctx),
-    ...(repeat ? { repeat } : {}), status: statusOf(c), exdates: [...new Set(exdates)].sort(), overrides: {},
+    ...(repeat ? { repeat } : {}), ...stateOf(c, ctx), exdates: [...new Set(exdates)].sort(), overrides: {},
     ...projectHint(c),
   };
 }
 
 /** Fold one RECURRENCE-ID entry into its series as an override or exdate. */
-function applyException(draft: IcsTimedDraft, c: IcsComponent, ctx: Ctx): void {
+function applyException(draft: IcsDatedDraft, c: IcsComponent, ctx: Ctx): void {
   const rid = readTime(c, 'RECURRENCE-ID', ctx.opts.defaultTimezone);
   if (!rid) return;
   const date = datePart(wallIn(rid, draft.timezone, draft.allDay));
@@ -208,9 +223,9 @@ function applyException(draft: IcsTimedDraft, c: IcsComponent, ctx: Ctx): void {
 }
 
 /** Past-only check: a single item whose end passed, a terminating series whose last one did, or a
- *  done memo. */
+ *  done undated task. */
 function isPast(d: IcsDraft, now: number): boolean {
-  if (d.kind === 'memo') return d.status === 'done';
+  if (!isDatedDraft(d)) return d.status === 'done';
   const shape = { ...d, reminders: [], exdates: d.exdates, overrides: d.overrides };
   const last = d.repeat ? lastSeriesDate(shape) : datePart(d.start);
   if (last === null) return false;
@@ -240,7 +255,7 @@ function draftGroup(uid: string, group: { master?: IcsComponent; exceptions: Ics
   }
   const draft = draftOf(group.master, uid, ctx);
   if (!draft) return [];
-  if (draft.kind !== 'memo' && draft.repeat) for (const c of group.exceptions) applyException(draft, c, ctx);
+  if (isDatedDraft(draft) && draft.repeat) for (const c of group.exceptions) applyException(draft, c, ctx);
   return [draft];
 }
 
