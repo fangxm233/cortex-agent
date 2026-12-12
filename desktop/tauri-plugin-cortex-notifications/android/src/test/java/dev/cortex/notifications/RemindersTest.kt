@@ -60,56 +60,49 @@ class RemindersTest {
         assertEquals("2026-12-03", captured.json().getString("occurrence"))
     }
 
-    @Test fun bodyShowsRemainingTimeLocalTimeAndLocation() {
-        val text = NotificationText("en")
-        assertEquals("Starts in 15 min · 14:00 · Room 3", text.reminder(meeting, meeting.firedAt, denver, true))
-        assertEquals("Starts in 15 min · 2:00 PM · Room 3", text.reminder(meeting, meeting.firedAt, denver, false))
-        assertEquals("Started 5 min ago · 14:00 · Room 3",
-            text.reminder(meeting, meeting.anchorAt + 5 * minute, denver, true))
-        assertEquals("现在开始 · 14:00 · Room 3", NotificationText("zh-CN").reminder(meeting, meeting.anchorAt, denver, true))
+    @Test fun eventsAndUnknownKindsSayHowFarOffTheTimeIs() {
+        val en = NotificationText("en")
+        val zh = NotificationText("zh-CN")
+        assertEquals("In 15 min · 14:00 · Room 3", en.reminder(meeting, meeting.firedAt, denver, true))
+        assertEquals("In 15 min · 2:00 PM · Room 3", en.reminder(meeting, meeting.firedAt, denver, false))
+        assertEquals("15 分钟后 · 14:00 · Room 3", zh.reminder(meeting, meeting.firedAt, denver, true))
+        assertEquals("Now · 14:00 · Room 3", en.reminder(meeting, meeting.anchorAt, denver, true))
+        assertEquals("现在 · 14:00 · Room 3", zh.reminder(meeting, meeting.anchorAt + 5 * minute, denver, true))
+        assertEquals("还有 3 天 · 12月3日 14:00 · Room 3", zh.reminder(meeting, meeting.anchorAt - 3 * 1440 * minute, denver, true))
+        assertEquals("In 3 days · Dec 3 14:00 · Room 3",
+            en.reminder(meeting.copy(kind = "milestone"), meeting.anchorAt - 3 * 1440 * minute, denver, true))
+        assertEquals("6 小时后 · 14:00 · Room 3",
+            zh.reminder(meeting.copy(kind = "checkpoint"), meeting.anchorAt - 360 * minute, denver, true))
     }
 
-    @Test fun aoeDeadlineShowsDeviceTimeAndItsOwnWallClock() {
-        val ddl = Reminder("d", "ag_2", "2026-12-04", "deadline", "Paper", "2026-12-04T23:59", "Etc/GMT+12",
+    @Test fun tasksAndLegacyDeadlinesUseDueWordingWithTheirOwnWallClock() {
+        val task = Reminder("d", "ag_2", "2026-12-04", "task", "Paper", "2026-12-04T23:59", "Etc/GMT+12",
             1796471940000, 1796471940000 - 1440 * minute)
-        assertEquals("Due in 1 day · Tomorrow 04:59 (Dec 4 23:59 AoE)",
-            NotificationText("en").reminder(ddl, ddl.firedAt, denver, true))
-        assertEquals("6 小时后截止 · 明天 04:59 (12月4日 23:59 AoE)",
-            NotificationText("zh").reminder(ddl, ddl.anchorAt - 360 * minute, denver, true))
-        assertEquals("Due in 1 h 30 min · 04:59 (Dec 4 23:59 AoE)",
-            NotificationText("en").reminder(ddl, ddl.anchorAt - 90 * minute, denver, true))
-    }
-
-    @Test fun milestonesAndUnknownKindsUseNeutralWording() {
-        val results = meeting.copy(kind = "milestone", title = "RSS results")
         val en = NotificationText("en")
         val zh = NotificationText("zh")
-        assertEquals("In 15 min · 14:00 · Room 3", en.reminder(results, results.firedAt, denver, true))
-        assertEquals("还有 15 分钟 · 14:00 · Room 3", zh.reminder(results, results.firedAt, denver, true))
-        assertEquals("Now · 14:00 · Room 3", en.reminder(results, results.anchorAt, denver, true))
-        assertEquals("现在 · 14:00 · Room 3", zh.reminder(results, results.anchorAt + 5 * minute, denver, true))
-        assertEquals("还有 3 天 · 12月3日 14:00 · Room 3",
-            zh.reminder(results, results.anchorAt - 3 * 1440 * minute, denver, true))
-        assertEquals("In 3 days · Dec 3 14:00 · Room 3",
-            en.reminder(results.copy(kind = "checkpoint"), results.anchorAt - 3 * 1440 * minute, denver, true))
-        val shanghai = TimeZone.getTimeZone("Asia/Shanghai")
-        val day = Reminder("m", "ag_4", "2026-12-20", "milestone", "Results", "2026-12-20", "Asia/Shanghai",
-            1797728400000, 1797728400000)
-        assertEquals("今天", zh.reminder(day, day.anchorAt, shanghai, true))
-        assertEquals("Tomorrow", en.reminder(day, day.anchorAt - 1440 * minute, shanghai, true))
-        assertEquals("还有 3 天 · 12月20日", zh.reminder(day, day.anchorAt - 3 * 1440 * minute, shanghai, true))
-        assertEquals("In 3 days · Dec 20 · 线上", en.reminder(day.copy(location = "线上"), day.anchorAt - 3 * 1440 * minute, shanghai, true))
+        assertEquals("Due in 1 day · Tomorrow 04:59 (Dec 4 23:59 AoE)", en.reminder(task, task.firedAt, denver, true))
+        assertEquals("还有 1 天截止 · 明天 04:59 (12月4日 23:59 AoE)", zh.reminder(task, task.firedAt, denver, true))
+        assertEquals("还有 6 小时截止 · 明天 04:59 (12月4日 23:59 AoE)",
+            zh.reminder(task.copy(kind = "deadline"), task.anchorAt - 360 * minute, denver, true))
+        assertEquals("Due in 1 h 30 min · 04:59 (Dec 4 23:59 AoE)", en.reminder(task, task.anchorAt - 90 * minute, denver, true))
+        assertEquals("Due now · 04:59 (Dec 4 23:59 AoE)", en.reminder(task, task.anchorAt, denver, true))
+        assertEquals("现在截止 · 04:59 (12月4日 23:59 AoE)",
+            zh.reminder(task.copy(kind = "deadline"), task.anchorAt + 5 * minute, denver, true))
     }
 
     @Test fun allDayItemsNameTheDayInsteadOfAClockTime() {
         val shanghai = TimeZone.getTimeZone("Asia/Shanghai")
-        val ddl = Reminder("a", "ag_3", "2026-12-20", "deadline", "Report", "2026-12-20", "Asia/Shanghai",
+        val task = Reminder("a", "ag_3", "2026-12-20", "task", "Report", "2026-12-20", "Asia/Shanghai",
             1797728400000, 1797728400000 - 1440 * minute, "线上")
+        val en = NotificationText("en")
         val zh = NotificationText("zh")
-        assertEquals("明天截止 · 线上", zh.reminder(ddl, ddl.firedAt, shanghai, true))
-        assertEquals("12月20日截止 · 线上", zh.reminder(ddl, ddl.anchorAt - 10 * 1440 * minute, shanghai, true))
-        assertEquals("Due today", NotificationText("en").reminder(ddl.copy(location = null), ddl.anchorAt, shanghai, true))
-        assertEquals("Dec 20, all day", NotificationText("en")
-            .reminder(ddl.copy(kind = "event", location = null), ddl.anchorAt - 3 * 1440 * minute, shanghai, true))
+        assertEquals("明天截止 · 线上", zh.reminder(task, task.firedAt, shanghai, true))
+        assertEquals("12月20日截止 · 线上", zh.reminder(task.copy(kind = "deadline"), task.anchorAt - 10 * 1440 * minute, shanghai, true))
+        assertEquals("Due today", en.reminder(task.copy(location = null), task.anchorAt, shanghai, true))
+        val day = task.copy(kind = "event", location = null)
+        assertEquals("今天", zh.reminder(day, day.anchorAt, shanghai, true))
+        assertEquals("Tomorrow", en.reminder(day, day.anchorAt - 1440 * minute, shanghai, true))
+        assertEquals("还有 3 天 · 12月20日", zh.reminder(day, day.anchorAt - 3 * 1440 * minute, shanghai, true))
+        assertEquals("In 3 days · Dec 20 · 线上", en.reminder(day.copy(location = "线上"), day.anchorAt - 3 * 1440 * minute, shanghai, true))
     }
 }

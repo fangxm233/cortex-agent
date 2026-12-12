@@ -66,8 +66,8 @@ internal data class Reminder(
     val location: String? = null, val projectId: String? = null,
 ) {
     val allDay: Boolean get() = !start.contains('T')
-    val deadline: Boolean get() = kind == "deadline"
-    val event: Boolean get() = kind == "event"
+    // "deadline" is the name older servers send for a dated task.
+    val task: Boolean get() = kind == "task" || kind == "deadline"
 }
 
 internal object Protocol {

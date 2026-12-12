@@ -64,11 +64,8 @@ internal class NotificationText(locale: String) {
     private fun allDay(reminder: Reminder, now: Long, zone: TimeZone): String {
         val named = dayLabel(reminder.start, now, zone)
         val day = named ?: dateText(reminder.start)
-        return when {
-            reminder.deadline -> label("Due ${named?.lowercase(Locale.US) ?: day}", "${day}截止")
-            reminder.event -> label("$day, all day", "$day · 全天")
-            else -> named ?: "${neutralIn(duration(daysUntil(reminder.start, now, zone) * 24 * 60))} · $day"
-        }
+        if (reminder.task) return label("Due ${named?.lowercase(Locale.US) ?: day}", "${day}截止")
+        return named ?: "${neutralIn(daysUntil(reminder.start, now, zone) * 24 * 60)} · $day"
     }
 
     private fun daysUntil(key: String, now: Long, zone: TimeZone): Long {
@@ -78,8 +75,11 @@ internal class NotificationText(locale: String) {
         return Math.round((target - today) / DAY.toDouble())
     }
 
-    // Milestones, and any kind this build does not know, read neither "starts" nor "due".
-    private fun neutralIn(span: String) = label("In $span", "还有 $span")
+    // Events, and any kind this build does not know, just say how far off the time is.
+    private fun neutralIn(minutes: Long): String {
+        val span = duration(minutes)
+        return label("In $span", if (inDays(minutes)) "还有 $span" else "${span}后")
+    }
 
     private fun timed(reminder: Reminder, now: Long, zone: TimeZone, hour24: Boolean): String {
         val clock = if (hour24) "HH:mm" else label("h:mm a", "a h:mm")
@@ -100,14 +100,15 @@ internal class NotificationText(locale: String) {
 
     private fun remaining(reminder: Reminder, now: Long): String {
         val left = reminder.anchorAt - now
-        val span = duration(Math.round(Math.abs(left) / 60_000.0))
-        if (!reminder.deadline && !reminder.event) return if (left >= 60_000) neutralIn(span) else label("Now", "现在")
-        return when {
-            Math.abs(left) < 60_000 -> if (reminder.deadline) label("Due now", "现在截止") else label("Starting now", "现在开始")
-            left > 0 -> if (reminder.deadline) label("Due in $span", "${span}后截止") else label("Starts in $span", "${span}后开始")
-            else -> if (reminder.deadline) label("Overdue by $span", "已超过截止 $span") else label("Started $span ago", "已开始 $span")
-        }
+        val minutes = Math.round(left / 60_000.0)
+        // At the time, or late after a reconnect, the reminder says "now".
+        if (left < 60_000) return if (reminder.task) label("Due now", "现在截止") else label("Now", "现在")
+        if (!reminder.task) return neutralIn(minutes)
+        val span = duration(minutes)
+        return label("Due in $span", "还有 ${span}截止")
     }
+
+    private fun inDays(minutes: Long) = Math.round(minutes / 60.0) >= 24
 
     private fun duration(minutes: Long): String {
         if (minutes < 60) return label("$minutes min", "$minutes 分钟")
@@ -116,8 +117,7 @@ internal class NotificationText(locale: String) {
             val rest = minutes % 60
             return label("$hours h $rest min", "$hours 小时 $rest 分钟")
         }
-        val hours = Math.round(minutes / 60.0)
-        if (hours < 24) return label("$hours h", "$hours 小时")
+        if (!inDays(minutes)) return label("${Math.round(minutes / 60.0)} h", "${Math.round(minutes / 60.0)} 小时")
         val days = Math.round(minutes / (24 * 60.0))
         return label(if (days == 1L) "1 day" else "$days days", "$days 天")
     }
