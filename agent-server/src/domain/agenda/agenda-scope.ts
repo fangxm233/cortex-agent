@@ -84,11 +84,15 @@ function undatedFrom(item: AgendaItem, fields: AgendaUndatedFields, now: number)
   };
 }
 
-/** Only tasks are done; an event's occurrences carry no state. */
-function dropOverrideStatus(item: AgendaDatedItem): void {
-  if (item.kind === 'task' || !item.overrides) return;
+/** Occurrence changes the kind can hold: only a task is done, only an event has an end. */
+function fitOverrides(item: AgendaDatedItem): void {
+  if (!item.overrides) return;
+  const drop = item.kind === 'task' ? 'end' : 'status';
   const overrides: Record<string, AgendaOverride> = {};
-  for (const [date, { status: _status, ...rest }] of Object.entries(item.overrides)) if (Object.keys(rest).length) overrides[date] = rest;
+  for (const [date, ov] of Object.entries(item.overrides)) {
+    const { [drop]: _dropped, ...rest } = ov;
+    if (Object.keys(rest).length) overrides[date] = rest;
+  }
   if (Object.keys(overrides).length) item.overrides = overrides;
   else delete item.overrides;
 }
@@ -109,7 +113,7 @@ function datedFrom(item: AgendaItem, fields: AgendaDatedFields, now: number): Ag
     delete next.exdates;
     delete next.overrides;
   }
-  dropOverrideStatus(next);
+  fitOverrides(next);
   next.updatedAt = now;
   return next;
 }

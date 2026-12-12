@@ -1,22 +1,23 @@
 import { describe, expect, test } from 'vitest';
-import type { AgendaReminderFired, AgendaSettings, AgendaTimedItem } from '../../src/core/types/agenda.js';
+import type { AgendaReminderFired, AgendaSettings, AgendaDatedItem } from '../../src/core/types/agenda.js';
 import { setLocale } from '../../src/core/i18n.js';
 import { createAgendaReminderDelivery, type AgendaDeliveryDeps } from '../../src/orchestration/agenda-reminder-delivery.js';
 import { buildDeliveryMessage } from '../../src/orchestration/session-gateway.js';
 import { deliveryPurpose } from '../../src/orchestration/deferred-delivery.js';
 import { runQuotaPurpose } from '../../src/domain/runs/fallback.js';
 
+const anchorAt = Date.parse('2026-12-05T11:59:00Z');
 const fired: AgendaReminderFired = {
-  id: 'ag_abc12345@2026-12-04:1764849540000:1440', itemId: 'ag_abc12345', occurrence: '2026-12-04', kind: 'deadline',
-  title: 'RSS deadline', timezone: 'Etc/GMT+12', start: '2026-12-04T23:59', anchorAt: 1764849540000,
-  firedAt: 1764763140000, minutesBefore: 1440, projectId: 'nimbus',
+  id: `ag_abc12345@2026-12-04:${anchorAt}:1440`, itemId: 'ag_abc12345', occurrence: '2026-12-04', kind: 'task',
+  title: 'RSS submission', timezone: 'Etc/GMT+12', start: '2026-12-04T23:59', anchorAt,
+  firedAt: anchorAt - 1440 * 60_000, minutesBefore: 1440, projectId: 'nimbus',
 };
 
 const settings = (imReminders: boolean): AgendaSettings => ({
-  defaultTimezone: 'UTC', defaultReminders: { event: [15], deadline: [1440], milestone: [0] }, imReminders,
+  defaultTimezone: 'UTC', defaultReminders: { event: [15], task: [1440] }, imReminders,
 });
 
-const item = (over: Partial<AgendaTimedItem> = {}) => ({ id: 'ag_abc12345', wake: { sessionId: 's-1' }, ...over }) as AgendaTimedItem;
+const item = (over: Partial<AgendaDatedItem> = {}) => ({ id: 'ag_abc12345', wake: { sessionId: 's-1' }, ...over }) as AgendaDatedItem;
 
 function harness(channels: Record<string, string>) {
   const posts: string[] = [];
@@ -34,7 +35,7 @@ describe('agenda reminder delivery', () => {
     setLocale('en');
     const h = harness({ 's-1': 'web:s-1' });
     await h.deliver(fired, item(), settings(true));
-    const text = '[Agenda reminder] "RSS deadline" is due in 1 day (2026-12-04 23:59 AoE). Project: nimbus. Item ag_abc12345@2026-12-04.';
+    const text = '[Agenda reminder] RSS submission: Due in 1 day · Dec 5 11:59 (Dec 4 23:59 AoE). Project: nimbus. Item ag_abc12345@2026-12-04.';
     expect(h.posts).toEqual([text]);
     expect(h.wakes).toEqual([{ channel: 'web:s-1', text, deliveryId: `agenda:${fired.id}` }]);
   });
@@ -57,7 +58,7 @@ describe('agenda reminder delivery', () => {
     setLocale('zh');
     const h = harness({});
     await h.deliver({ ...fired, minutesBefore: 90 }, item({ wake: undefined }), settings(true));
-    expect(h.posts[0]).toBe('[日程提醒]「RSS deadline」1 小时 30 分钟后截止（2026-12-04 23:59 AoE）。项目：nimbus。条目 ag_abc12345@2026-12-04。');
+    expect(h.posts[0]).toBe('[日程提醒] RSS submission：还有 1 小时 30 分钟截止 · 11:59（23:59 AoE）。项目：nimbus。条目 ag_abc12345@2026-12-04。');
     setLocale('en');
   });
 });

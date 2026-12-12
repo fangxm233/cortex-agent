@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'vitest';
-import type { AgendaTimedItem } from '../../../src/core/types/agenda.js';
+import type { AgendaDatedItem } from '../../../src/core/types/agenda.js';
 import { expand, isSeriesDate, seriesDates } from '../../../src/domain/agenda/recurrence.js';
 
 const DENVER = 'America/Denver';
 const iso = (ms: number) => new Date(ms).toISOString();
 
-function item(over: Partial<AgendaTimedItem>): AgendaTimedItem {
+function item(over: Partial<AgendaDatedItem>): AgendaDatedItem {
   return {
     id: 'ag_test0001', kind: 'event', title: 'Sync', allDay: false, start: '2026-12-14T10:00',
     timezone: DENVER, startAt: 0, reminders: [], status: 'open', createdBy: { type: 'user' },
@@ -121,9 +121,9 @@ describe('expand', () => {
   });
 
   test('occurrence status: repeating from overrides, single from the item', () => {
-    const rep = item({ kind: 'deadline', repeat: { freq: 'daily', interval: 1, count: 2 }, overrides: { '2026-12-14': { status: 'done' } } });
+    const rep = item({ kind: 'task', repeat: { freq: 'daily', interval: 1, count: 2 }, overrides: { '2026-12-14': { status: 'done' } } });
     expect(expand(rep, 0, Date.parse('2027-01-01T00:00:00Z')).map(o => o.status)).toEqual(['done', 'open']);
-    expect(expand(item({ kind: 'deadline', status: 'done' }), 0, Date.parse('2027-01-01T00:00:00Z'))[0].status).toBe('done');
+    expect(expand(item({ kind: 'task', status: 'done' }), 0, Date.parse('2027-01-01T00:00:00Z'))[0].status).toBe('done');
   });
 
   test('caps the number of occurrences', () => {
