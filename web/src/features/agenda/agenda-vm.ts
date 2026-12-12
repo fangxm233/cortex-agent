@@ -1,6 +1,6 @@
 import { fmt } from '@/i18n/fmt';
 import type { Vocab } from '@/i18n';
-import { formatSpan, type TimeLang } from '@/i18n/time-format';
+import type { TimeLang } from '@/i18n/time-format';
 import {
   addDays, clockKey, parseDateKey, weekdayOf, zonedDateKey, zonedOffsetEqual, zonedParts, zonedToEpoch,
 } from '@/lib/zoned-time';
@@ -19,7 +19,6 @@ export {
 } from '@/lib/month-grid';
 
 export const AOE_ZONE = 'Etc/GMT+12';
-export const MAX_CHIPS_PER_DAY = 3;
 
 /** Chinese weeks start on Monday, English ones on Sunday. */
 export function weekStartFor(lang: TimeLang): WeekStart {
@@ -55,9 +54,9 @@ export function monthTitle(cursor: MonthCursor, L: Vocab): string {
   return fmt(L.agMonthTitle, { month: L.agMonthsLong.split(',')[cursor.month - 1], year: cursor.year });
 }
 
-/** The overdue list as shown: deadlines only (events and milestones are never overdue). */
-function overdueDeadlines(result: Pick<AgendaListResult, 'overdue'>): AgendaOccurrenceInfo[] {
-  return result.overdue.filter((o) => o.kind === 'deadline');
+/** The overdue list as shown: tasks only (an event is never overdue). */
+function overdueTasks(result: Pick<AgendaListResult, 'overdue'>): AgendaOccurrenceInfo[] {
+  return result.overdue.filter((o) => o.kind === 'task');
 }
 
 export function occurrenceKey(o: Pick<AgendaOccurrenceInfo, 'itemId' | 'occurrence'>): string {
@@ -117,18 +116,6 @@ export function groupByDay(list: AgendaOccurrenceInfo[], timeZone: string, windo
   return new Map(ordered.map((day) => [day, [...days.get(day)!].sort(dayComparator(day, timeZone))]));
 }
 
-export interface DayChips {
-  chips: AgendaOccurrenceInfo[];
-  more: number;
-}
-
-export function dayChips(list: AgendaOccurrenceInfo[] | undefined, max = MAX_CHIPS_PER_DAY): DayChips {
-  const all = list ?? [];
-  // A day that would show "+1" shows the item instead: the "+N" row costs the same space.
-  if (all.length <= max) return { chips: all, more: 0 };
-  return { chips: all.slice(0, max - 1), more: all.length - (max - 1) };
-}
-
 export type SectionKind = 'overdue' | 'today' | 'tomorrow' | 'date';
 
 export interface ListSection {
@@ -138,12 +125,12 @@ export interface ListSection {
   rows: AgendaOccurrenceInfo[];
 }
 
-/** Overdue deadlines first, then one section per day; an overdue occurrence is listed once. */
+/** Overdue tasks first, then one section per day; an overdue occurrence is listed once. */
 export function listSections(result: Pick<AgendaListResult, 'occurrences' | 'overdue'>, timeZone: string, now: number,
   window?: DayWindow): ListSection[] {
   const today = zonedDateKey(now, timeZone);
   const tomorrow = addDays(today, 1);
-  const overdue = overdueDeadlines(result);
+  const overdue = overdueTasks(result);
   const overdueKeys = new Set(overdue.map(occurrenceKey));
   const sections: ListSection[] = [];
   if (overdue.length) {
@@ -276,7 +263,7 @@ export interface OverdueBar {
 
 /** The bar above today that keeps overdue deadlines in sight; null when nothing is overdue. */
 export function overdueBar(result: Pick<AgendaListResult, 'overdue'> | undefined, timeZone: string): OverdueBar | null {
-  const overdue = result ? overdueDeadlines(result) : [];
+  const overdue = result ? overdueTasks(result) : [];
   if (!overdue.length) return null;
   const earliest = overdue.reduce((a, b) => (b.startAt < a.startAt ? b : a));
   return { count: overdue.length, date: occurrenceDay(earliest, timeZone) };
@@ -316,6 +303,27 @@ export function sectionLabel(section: ListSection, L: Vocab): string {
   return words[section.kind]();
 }
 
+/** Whole calendar days from `from` to `to` ('YYYY-MM-DD'), negative when `to` is earlier. */
+export function daysBetween(from: string, to: string): number {
+  const a = parseDateKey(from);
+  const b = parseDateKey(to);
+  if (!a || !b) return 0;
+  return Math.round((Date.UTC(b.year, b.month - 1, b.day) - Date.UTC(a.year, a.month - 1, a.day)) / 86_400_000);
+}
+
+/** `Today` · `Tomorrow` · `in 3 days` · `Yesterday` · `3 days ago` (`今天` · `明天` · `3 天后` · `昨天` · `3 天前`). */
+export function dayRelative(date: string, today: string, L: Vocab): string {
+  const n = daysBetween(today, date);
+  const near: Record<string, string> = { '0': L.timeToday, '1': L.agTomorrow, '-1': L.agYesterday };
+  return near[String(n)] ?? fmt(n > 0 ? L.agInDays : L.agDaysAgo, { n: Math.abs(n) });
+}
+
+/** A list day's heading: the date (`Today · Mon, Dec 14` for today) and, apart, how far it is. */
+export function dayHeading(date: string, today: string, L: Vocab): { label: string; relative: string } {
+  if (date === today) return { label: `${L.timeToday} · ${dateLabel(date, L)}`, relative: '' };
+  return { label: dateLabel(date, L), relative: dayRelative(date, today, L) };
+}
+
 /** `Today` · `Tomorrow` · `Mon, Dec 14` for the occurrence's day in the display zone. */
 export function relativeDay(o: AgendaOccurrenceInfo, timeZone: string, now: number, L: Vocab): string {
   const date = occurrenceDay(o, timeZone);
@@ -351,29 +359,22 @@ export function zoneShortName(timeZone: string, L: Vocab): string {
 
 /**
  * The item's own wall clock when its zone reads differently from the display zone at that instant:
- * `12-04 23:59 AoE`. Null for all-day items and for zones that agree.
+ * `AoE 23:59`, with its day when that differs from the display day (`AoE 14日 23:59`, `AoE 14 23:59`).
+ * Null for all-day items and for zones that agree.
  */
 export function originalZoneLabel(o: AgendaOccurrenceInfo, displayZone: string, L: Vocab): string | null {
   if (o.allDay || o.timezone === displayZone || zonedOffsetEqual(o.startAt, o.timezone, displayZone)) return null;
   const [date, clock = ''] = o.start.split('T');
-  return `${date.slice(5)} ${clock} ${zoneShortName(o.timezone, L)}`;
+  const zone = zoneShortName(o.timezone, L);
+  if (date === zonedDateKey(o.startAt, displayZone)) return `${zone} ${clock}`;
+  return fmt(L.agOtherZoneDay, { zone, month: L.timeMonths.split(',')[Number(date.slice(5, 7)) - 1], day: Number(date.slice(8, 10)), clock });
 }
 
-/** `in 3h` · `3小时后` ahead of a deadline or a milestone, `overdue 2d` · `逾期 2天` past an open deadline;
- *  '' for events, done deadlines and milestones already past (a milestone is never overdue). */
-export function occurrenceCountdown(o: AgendaOccurrenceInfo, now: number, L: Vocab, lang: TimeLang): string {
-  if (o.kind === 'event' || o.status === 'done') return '';
-  const ahead = o.startAt > now;
-  if (!ahead && o.kind === 'milestone') return '';
-  const span = formatSpan(Math.abs(o.startAt - now), lang);
-  return ahead ? fmt(L.timeUntil, { span }) : fmt(L.agOverdueBy, { span });
-}
-
-/** Open occurrences today plus overdue deadlines, for the top-bar badge. */
+/** Today's events and open tasks due today, plus overdue tasks, for the top-bar badge. */
 export function badgeCount(result: Pick<AgendaListResult, 'occurrences' | 'overdue'> | undefined, timeZone: string, now: number): number {
   if (!result) return 0;
   const today = zonedDateKey(now, timeZone);
-  const overdue = new Set(overdueDeadlines(result).map(occurrenceKey));
+  const overdue = new Set(overdueTasks(result).map(occurrenceKey));
   const todays = result.occurrences.filter((o) => o.status === 'open' && !overdue.has(occurrenceKey(o))
     && coversDay(o, today, timeZone));
   return todays.length + overdue.size;
@@ -392,20 +393,20 @@ export function upcomingWhen(o: AgendaOccurrenceInfo, timeZone: string, now: num
   return `${relativeDay(o, timeZone, now, L)} ${startClock(o, timeZone, L)}`;
 }
 
-/** The next `limit` open occurrences from now on (overdue deadlines lead). */
+/** The next `limit` open occurrences from now on (overdue tasks lead). */
 export function upcoming(result: Pick<AgendaListResult, 'occurrences' | 'overdue'> | undefined, now: number, limit: number): AgendaOccurrenceInfo[] {
   if (!result) return [];
-  const lead = overdueDeadlines(result);
+  const lead = overdueTasks(result);
   const overdue = new Set(lead.map(occurrenceKey));
   const next = result.occurrences.filter((o) => o.status === 'open' && !overdue.has(occurrenceKey(o)) && stillAhead(o, now));
   return [...lead, ...next.sort((a, b) => a.startAt - b.startAt)].slice(0, limit);
 }
 
-/** What a done toggle needs to know about a deadline occurrence. */
+/** What a done toggle needs to know about a task occurrence. */
 export type DoneSubject = Pick<AgendaOccurrenceInfo, 'itemId' | 'occurrence' | 'repeating' | 'status'>;
 
-/** The update every done toggle sends (list checkbox, month chip, editor): the flipped status, on the
- *  one occurrence of a repeating deadline and never asking for a scope. */
+/** The update every done toggle sends (list ring, month ring, Tasks tab, editor): the flipped status,
+ *  on the one occurrence of a repeating task and never asking for a scope. */
 export function doneToggleInput(o: DoneSubject): AgendaUpdateInput {
   const patch = { status: o.status === 'done' ? 'open' as const : 'done' as const };
   return o.repeating ? { id: o.itemId, occurrence: o.occurrence, scope: 'this', patch } : { id: o.itemId, patch };

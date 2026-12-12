@@ -47,11 +47,10 @@ describe('ICS import form', () => {
 });
 
 describe('import summary', () => {
-  const result = { total: 5, events: 2, deadlines: 1, milestones: 2, repeating: 1 };
+  const result = { total: 5, events: 3, tasks: 2, repeating: 1 };
 
-  it('counts each kind, milestones whenever the server reports them', () => {
-    expect(importSummary(result, pickVocab('en'))).toBe('5 items · 2 events · 1 deadlines · 2 milestones · 1 repeating');
-    expect(importSummary({ ...result, milestones: 0 }, pickVocab('zh'))).toBe('共 5 项 · 事件 2 · 截止 1 · 节点 0 · 重复 1');
-    expect(importSummary({ ...result, milestones: undefined }, pickVocab('en'))).toBe('5 items · 2 events · 1 deadlines · 1 repeating');
+  it('counts events, tasks and repeating items', () => {
+    expect(importSummary(result, pickVocab('en'))).toBe('5 items · 3 events · 2 tasks · 1 repeating');
+    expect(importSummary(result, pickVocab('zh'))).toBe('共 5 项 · 事件 3 · 待办 2 · 重复 1');
   });
 });

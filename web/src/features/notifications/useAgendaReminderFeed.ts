@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef } from 'react';
 import type { ToastInput } from '@/design';
-import { useLangOptional, useVocabOptional, type Vocab } from '@/i18n';
+import { useVocabOptional, type Vocab } from '@/i18n';
 import { deviceTimeZone } from '@/lib/zoned-time';
 import type { AgendaReminderFired } from '@/features/agenda/agenda-types';
 import { reminderMessage } from '@/features/agenda/agenda-reminder-vm';
@@ -10,8 +10,8 @@ import type { NotificationItem } from './notification-vm';
 // Agenda reminders into the shared notification paths: the chrome's external route first (an OS
 // notification while the app is in the background), else a bubble that stays until dismissed.
 
-export function reminderItem(fired: AgendaReminderFired, displayZone: string, L: Vocab, lang: 'en' | 'zh'): NotificationItem {
-  const message = reminderMessage(fired, displayZone, L, lang);
+export function reminderItem(fired: AgendaReminderFired, displayZone: string, L: Vocab): NotificationItem {
+  const message = reminderMessage(fired, displayZone, L);
   return {
     id: fired.id, level: 'info', title: message.title, meta: message.body, ts: new Date(fired.firedAt).toISOString(),
     sessionId: '', projectId: fired.projectId ?? null, agenda: { itemId: fired.itemId, occurrence: fired.occurrence },
@@ -34,12 +34,11 @@ export interface AgendaReminderFeedOptions {
 
 export function useAgendaReminderFeed({ externalDelivery, publish }: AgendaReminderFeedOptions): void {
   const L = useVocabOptional();
-  const lang = useLangOptional();
   const zone = useMemo(deviceTimeZone, []);
   const sinks = useRef({ externalDelivery, publish });
   sinks.current = { externalDelivery, publish };
   const onReminder = useCallback((fired: AgendaReminderFired) => {
-    const item = reminderItem(fired, zone, L, lang);
+    const item = reminderItem(fired, zone, L);
     void (async () => {
       try {
         if (sinks.current.externalDelivery && await sinks.current.externalDelivery(item)) return;
@@ -48,6 +47,6 @@ export function useAgendaReminderFeed({ externalDelivery, publish }: AgendaRemin
       }
       sinks.current.publish(item);
     })();
-  }, [zone, L, lang]);
+  }, [zone, L]);
   useAgendaReminders(onReminder);
 }

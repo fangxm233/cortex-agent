@@ -1,9 +1,8 @@
 import { fmt } from '@/i18n/fmt';
 import type { Vocab } from '@/i18n';
-import { formatSpanPrecise, type TimeLang } from '@/i18n/time-format';
-import { clockKey, zonedParts } from '@/lib/zoned-time';
+import { clockKey, parseDateKey, zonedDateKey, zonedParts } from '@/lib/zoned-time';
 import type { AgendaReminderFired } from './agenda-types';
-import { dateLabel, zoneShortName } from './agenda-vm';
+import { daysBetween, zoneShortName } from './agenda-vm';
 
 // A fired reminder as the words a toast or OS notification shows, and the guards around it: the
 // bus payload is checked before use, and a reminder seen once (live, or again in a catch-up
@@ -25,25 +24,51 @@ export function parseReminder(payload: unknown): AgendaReminderFired | null {
   return ok ? (p as unknown as AgendaReminderFired) : null;
 }
 
-/** Per kind: an event starts, a deadline is due, a milestone just comes (in 3d, now, or today when all day). */
-function whenText(fired: AgendaReminderFired, L: Vocab, lang: TimeLang): string {
-  const span = formatSpanPrecise(fired.minutesBefore * 60_000, lang);
-  const soon = fired.minutesBefore > 0;
-  if (fired.kind === 'deadline') return soon ? fmt(L.agDueIn, { span }) : L.agDueNow;
-  if (fired.kind === 'milestone') {
-    if (soon) return fmt(L.agMilestoneIn, { span });
-    return fired.start.includes('T') ? L.agMilestoneNow : L.timeToday;
-  }
-  return soon ? fmt(L.agStartsIn, { span }) : L.agStartsNow;
+const SPAN_UNITS: [number, keyof Vocab, keyof Vocab][] = [
+  [1440, 'agSpanDay', 'agSpanDays'], [60, 'agSpanHour', 'agSpanHours'], [1, 'agSpanMin', 'agSpanMin'],
+];
+
+/** `15 min` · `2 hours` · `3 days` / `15 分钟` · `3 天`: the lead in its largest whole unit. */
+function leadSpan(minutes: number, L: Vocab): string {
+  const [size, one, many] = SPAN_UNITS.find(([unit]) => minutes % unit === 0) ?? SPAN_UNITS[2];
+  const n = minutes / size;
+  return fmt(L[n === 1 ? one : many], { n });
 }
 
-/** The item's time as the reader's clock: the date for an all-day item, else HH:MM in the display
- *  zone, with the item's own zone appended when they differ. */
-function timeText(fired: AgendaReminderFired, displayZone: string, L: Vocab): string {
-  if (!fired.start.includes('T')) return dateLabel(fired.start, L);
+function monthDay(date: string, L: Vocab): string {
+  const d = parseDateKey(date);
+  return d ? fmt(L.timeMonthDay, { month: L.timeMonths.split(',')[d.month - 1], day: d.day }) : date;
+}
+
+/** The item's clock for the reader: HH:MM in the display zone, with the item's own appended when
+ *  they differ; a day or more ahead, the date leads it. */
+function clockText(fired: AgendaReminderFired, displayZone: string, L: Vocab, dated: boolean): string {
   const local = clockKey(zonedParts(fired.anchorAt, displayZone));
   const own = fired.start.split('T')[1];
-  return own === local ? local : `${local} (${own} ${zoneShortName(fired.timezone, L)})`;
+  const clock = own === local ? local : `${local} (${own} ${zoneShortName(fired.timezone, L)})`;
+  return dated ? `${monthDay(zonedDateKey(fired.anchorAt, displayZone), L)} ${clock}` : clock;
+}
+
+/** An all-day item: today, tomorrow, or how many days off with its date. */
+function allDayParts(fired: AgendaReminderFired, displayZone: string, L: Vocab): string[] {
+  const days = daysBetween(zonedDateKey(fired.firedAt, displayZone), fired.start);
+  if (days <= 0) return [L.timeToday];
+  if (days === 1) return [L.agTomorrow];
+  const span = leadSpan(days * 1440, L);
+  return [fired.kind === 'task' ? fmt(L.agTaskDueIn, { span }) : fmt(L.agEventInDays, { span }), monthDay(fired.start, L)];
+}
+
+/** What comes before the location: `15 分钟后 · 10:00`, `还有 3 天 · 12月20日 10:00`, `现在 · 10:00`,
+ *  `还有 1 天截止 · 12月14日 23:59`, `现在截止 · 23:59`; an all-day item by its date. */
+function whenParts(fired: AgendaReminderFired, displayZone: string, L: Vocab): string[] {
+  if (!fired.start.includes('T')) return allDayParts(fired, displayZone, L);
+  const soon = fired.minutesBefore > 0;
+  const dated = fired.minutesBefore >= 1440;
+  const clock = clockText(fired, displayZone, L, dated);
+  const span = leadSpan(fired.minutesBefore, L);
+  if (fired.kind === 'task') return [soon ? fmt(L.agTaskDueIn, { span }) : L.agDueNow, clock];
+  if (!soon) return [L.agNow, clock];
+  return [fmt(dated ? L.agEventInDays : L.agEventIn, { span }), clock];
 }
 
 export interface ReminderMessage {
@@ -51,8 +76,8 @@ export interface ReminderMessage {
   body: string;
 }
 
-export function reminderMessage(fired: AgendaReminderFired, displayZone: string, L: Vocab, lang: TimeLang): ReminderMessage {
-  const parts = [whenText(fired, L, lang), timeText(fired, displayZone, L)];
+export function reminderMessage(fired: AgendaReminderFired, displayZone: string, L: Vocab): ReminderMessage {
+  const parts = whenParts(fired, displayZone, L);
   if (fired.location) parts.push(fired.location);
   return { title: fired.title, body: parts.join(' · ') };
 }

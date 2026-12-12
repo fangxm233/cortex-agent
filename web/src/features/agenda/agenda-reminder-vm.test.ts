@@ -14,33 +14,36 @@ function fired(over: Partial<AgendaReminderFired> = {}): AgendaReminderFired {
   };
 }
 
-describe('reminder message', () => {
-  it('says how soon, at what clock and where', () => {
-    expect(reminderMessage(fired({ location: 'Room 4' }), 'America/Denver', en, 'en'))
-      .toEqual({ title: 'Group meeting', body: 'Starts in 30m · 10:00 · Room 4' });
-    expect(reminderMessage(fired({ minutesBefore: 0 }), 'America/Denver', zh, 'zh').body).toBe('现在开始 · 10:00');
+describe('event reminder', () => {
+  it('says how soon, at what clock and where; at the time, now', () => {
+    expect(reminderMessage(fired({ location: 'Room 4' }), 'America/Denver', en)).toEqual({ title: 'Group meeting', body: 'In 30 min · 10:00 · Room 4' });
+    expect(reminderMessage(fired({ minutesBefore: 15 }), 'America/Denver', zh).body).toBe('15 分钟后 · 10:00');
+    expect(reminderMessage(fired({ minutesBefore: 0 }), 'America/Denver', zh).body).toBe('现在 · 10:00');
+    expect(reminderMessage(fired({ minutesBefore: 120 }), 'America/Denver', en).body).toBe('In 2 hours · 10:00');
   });
 
-  it('words deadlines and shows the item zone when the reader is elsewhere', () => {
-    const due = fired({ kind: 'deadline', timezone: 'Etc/GMT+12', start: '2026-12-04T23:59', anchorAt: Date.parse('2026-12-05T11:59:00Z'), minutesBefore: 1440 });
-    expect(reminderMessage(due, 'America/Denver', en, 'en').body).toBe('Due in 1d · 04:59 (23:59 AoE)');
-    expect(reminderMessage({ ...due, minutesBefore: 0 }, 'America/Denver', zh, 'zh').body).toBe('现在截止 · 04:59 (23:59 AoE)');
+  it('dates the clock a day or more ahead', () => {
+    expect(reminderMessage(fired({ minutesBefore: 3 * 1440 }), 'America/Denver', zh).body).toBe('还有 3 天 · 12月14日 10:00');
+    expect(reminderMessage(fired({ minutesBefore: 1440 }), 'America/Denver', en).body).toBe('In 1 day · Dec 14 10:00');
   });
 
-  it('dates an all-day item instead of giving its 09:00 anchor', () => {
-    expect(reminderMessage(fired({ start: '2026-12-14', minutesBefore: 60 }), 'America/Denver', en, 'en').body)
-      .toBe('Starts in 1h · Mon, Dec 14');
+  it('names an all-day item\'s day: today, tomorrow, or how many days off', () => {
+    const day = fired({ start: '2026-12-14', anchorAt: Date.parse('2026-12-14T16:00:00Z') });
+    expect(reminderMessage({ ...day, firedAt: Date.parse('2026-12-14T16:00:00Z') }, 'America/Denver', zh).body).toBe('今天');
+    expect(reminderMessage({ ...day, firedAt: Date.parse('2026-12-13T16:00:00Z') }, 'America/Denver', en).body).toBe('Tomorrow');
+    expect(reminderMessage({ ...day, firedAt: Date.parse('2026-12-11T16:00:00Z') }, 'America/Denver', zh).body).toBe('还有 3 天 · 12月14日');
   });
 });
 
-describe('milestone reminder', () => {
-  const results = fired({ kind: 'milestone', title: 'RSS results', minutesBefore: 3 * 1440 });
+describe('task reminder', () => {
+  const due = fired({ kind: 'task', title: 'AAAI camera-ready', timezone: 'Etc/GMT+12', start: '2026-12-14T23:59', anchorAt: Date.parse('2026-12-15T11:59:00Z'), minutesBefore: 1440 });
 
-  it('words a milestone neutrally: in so long, now, or today', () => {
-    expect(reminderMessage(results, 'America/Denver', en, 'en').body).toBe('In 3d · 10:00');
-    expect(reminderMessage(results, 'America/Denver', zh, 'zh').body).toBe('还有 3天 · 10:00');
-    expect(reminderMessage({ ...results, minutesBefore: 0 }, 'America/Denver', en, 'en').body).toBe('Now · 10:00');
-    expect(reminderMessage({ ...results, start: '2026-12-14', minutesBefore: 0 }, 'America/Denver', zh, 'zh').body).toBe('今天 · 12月14日 周一');
+  it('says when it is due, in the reader\'s clock with the task\'s own zone after it', () => {
+    expect(reminderMessage(due, 'America/Denver', zh).body).toBe('还有 1 天截止 · 12月15日 04:59 (23:59 AoE)');
+    expect(reminderMessage(due, 'America/Denver', en).body).toBe('Due in 1 day · Dec 15 04:59 (23:59 AoE)');
+    expect(reminderMessage({ ...due, minutesBefore: 120 }, 'America/Denver', zh).body).toBe('还有 2 小时截止 · 04:59 (23:59 AoE)');
+    expect(reminderMessage({ ...due, minutesBefore: 0 }, 'America/Denver', zh).body).toBe('现在截止 · 04:59 (23:59 AoE)');
+    expect(reminderMessage({ ...due, minutesBefore: 0 }, 'Etc/GMT+12', en).body).toBe('Due now · 23:59');
   });
 });
 

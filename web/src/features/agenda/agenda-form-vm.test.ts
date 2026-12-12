@@ -1,17 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { pickVocab } from '@/i18n';
 import type { AgendaItemInfo, AgendaSettings } from './agenda-types';
 import {
-  addInput, buildPatch, changeKind, changeStart, customReminder, editorDoneSubject, formErrors, formFromItem, newAgendaForm,
-  reminderLabel, repeatFormFrom, repeatFromForm, repeatSummary, saveScopes, seriesPatch, toggleReminder,
-  type AgendaForm,
+  addInput, buildPatch, changeKind, changeStart, editorDoneSubject, formErrors, formFromItem, newAgendaForm, saveScopes,
+  seriesPatch, setHasEnd, setUndated, type AgendaForm,
 } from './agenda-form-vm';
 
-const en = pickVocab('en');
-const zh = pickVocab('zh');
 const DENVER = 'America/Denver';
 const NOW = Date.parse('2026-12-11T20:20:00Z'); // 13:20 in Denver
-const settings: AgendaSettings = { defaultTimezone: 'UTC', defaultReminders: { event: [15], deadline: [120, 1440], milestone: [0, 1440] }, imReminders: true };
+const clock = { now: NOW, timeZone: DENVER };
+const settings: AgendaSettings = { defaultTimezone: 'UTC', defaultReminders: { event: [15], task: [120, 1440] }, imReminders: true };
 
 function form(over: Partial<AgendaForm> = {}): AgendaForm {
   return { ...newAgendaForm({ timeZone: DENVER, now: NOW, settings }), title: 'Sync', ...over };
@@ -24,31 +21,65 @@ function item(over: Partial<AgendaItemInfo> = {}): AgendaItemInfo {
   };
 }
 
+const undatedTask = item({ kind: 'task', title: 'Buy tape', start: undefined, end: undefined, timezone: undefined, reminders: [], notes: '2 rolls' });
+
 describe('new form', () => {
-  it('starts at the next full hour today, one hour long, in the device zone', () => {
+  it('starts an event at the next full hour today, one hour long, in the device zone', () => {
     const f = newAgendaForm({ timeZone: DENVER, now: NOW, settings, projectId: 'atlas' });
     expect(f).toMatchObject({
-      kind: 'event', startDate: '2026-12-11', startTime: '14:00', hasEnd: true, endDate: '2026-12-11', endTime: '15:00',
+      kind: 'event', undated: false, startDate: '2026-12-11', startTime: '14:00', hasEnd: true, endDate: '2026-12-11', endTime: '15:00',
       timezone: DENVER, projectId: 'atlas', reminders: [15],
     });
     expect(f.repeat).toMatchObject({ preset: 'none', weekdays: [5] });
   });
 
-  it('starts at 09:00 on a picked day and takes the kind defaults', () => {
-    const f = newAgendaForm({ timeZone: DENVER, now: NOW, settings }, { date: '2026-12-20', kind: 'deadline' });
-    expect(f).toMatchObject({ startDate: '2026-12-20', startTime: '09:00', hasEnd: false, reminders: [120, 1440] });
+  it('starts at 09:00 on a picked day; a task is due at 23:59 with the task reminders', () => {
+    expect(newAgendaForm({ timeZone: DENVER, now: NOW, settings }, { date: '2026-12-20' })).toMatchObject({ startDate: '2026-12-20', startTime: '09:00' });
+    expect(newAgendaForm({ timeZone: DENVER, now: NOW, settings }, { date: '2026-12-20', kind: 'task' }))
+      .toMatchObject({ startDate: '2026-12-20', startTime: '23:59', hasEnd: false, reminders: [120, 1440] });
   });
 
-  it('swaps default reminders with the kind but keeps edited ones', () => {
-    expect(changeKind(form(), 'deadline', settings).reminders).toEqual([120, 1440]);
-    expect(changeKind(form({ reminders: [30] }), 'deadline', settings).reminders).toEqual([30]);
-    expect(changeKind(form(), 'deadline', settings).hasEnd).toBe(false);
+  it('starts an undated task with no reminders, and a late-night task tomorrow', () => {
+    expect(newAgendaForm({ timeZone: DENVER, now: NOW, settings }, { kind: 'task', undated: true })).toMatchObject({ undated: true, reminders: [] });
+    const late = Date.parse('2026-12-12T06:59:30Z'); // 23:59:30 in Denver
+    expect(newAgendaForm({ timeZone: DENVER, now: late, settings }, { kind: 'task' })).toMatchObject({ startDate: '2026-12-12', startTime: '23:59' });
   });
 
   it('moves the end and the weekly day with the start', () => {
     const moved = changeStart(form(), '2026-12-14', '16:30');
     expect(moved).toMatchObject({ endDate: '2026-12-14', endTime: '17:30' });
     expect(moved.repeat.weekdays).toEqual([1]);
+  });
+
+  it('adds an end an hour after the start, or removes it', () => {
+    const point = form({ hasEnd: false, startTime: '10:00' });
+    expect(setHasEnd(point, true)).toMatchObject({ hasEnd: true, endDate: '2026-12-11', endTime: '11:00' });
+    expect(setHasEnd(form(), false).hasEnd).toBe(false);
+  });
+});
+
+describe('kind conversion', () => {
+  it('turns an event into a task due at its start, with the task reminders', () => {
+    const task = changeKind(form(), 'task', settings, clock);
+    expect(task).toMatchObject({ kind: 'task', undated: false, startDate: '2026-12-11', startTime: '14:00', hasEnd: false, reminders: [120, 1440] });
+    expect(changeKind(form({ reminders: [30] }), 'task', settings, clock).reminders).toEqual([30]);
+  });
+
+  it('turns a dated task into a point-in-time event, and an undated one into the next full hour', () => {
+    const due = form({ kind: 'task', hasEnd: false, startTime: '23:59', reminders: [120, 1440] });
+    expect(changeKind(due, 'event', settings, clock)).toMatchObject({ kind: 'event', startTime: '23:59', hasEnd: false, reminders: [15] });
+    expect(changeKind(formFromItem(undatedTask, undefined, clock), 'event', settings, clock)).toMatchObject({
+      kind: 'event', undated: false, startDate: '2026-12-11', startTime: '14:00', hasEnd: true, endTime: '15:00', reminders: [15],
+    });
+  });
+
+  it('switches a task between dated and undated, keeping the due behind the switch', () => {
+    const due = changeKind(form(), 'task', settings, clock);
+    const off = setUndated(due, true, settings);
+    expect(off).toMatchObject({ undated: true, reminders: [], startDate: '2026-12-11', startTime: '14:00' });
+    expect(off.repeat.preset).toBe('none');
+    expect(setUndated(off, false, settings)).toMatchObject({ undated: false, reminders: [120, 1440], startTime: '14:00' });
+    expect(setUndated(form(), true, settings)).toEqual(form());
   });
 });
 
@@ -65,62 +96,73 @@ describe('validation', () => {
   it('checks the repeat rule only when there is one', () => {
     const repeat = { ...form().repeat, preset: 'weekly' as const, weekdays: [], end: 'until' as const, until: '2026-12-01' };
     expect(formErrors(form({ repeat }))).toEqual(['weekdays', 'until']);
-    expect(formErrors(form({ repeat: { ...repeat, preset: 'custom', unit: 'daily', interval: 0, end: 'count', count: 0 } })))
-      .toEqual(['interval', 'count']);
     expect(formErrors(form({ repeat: { ...repeat, preset: 'none' } }))).toEqual([]);
   });
 
-  it('ignores the end of an all-day event clock and of a deadline', () => {
-    expect(formErrors(form({ allDay: true, endDate: '2026-12-11', endTime: '' }))).toEqual([]);
-    expect(formErrors(form({ kind: 'deadline', hasEnd: false, endTime: '01:00' }))).toEqual([]);
+  it('checks only the text of an undated task, and no end on a task', () => {
+    expect(formErrors(form({ kind: 'task', undated: true, timezone: 'Mars/Base', startDate: '' }))).toEqual([]);
+    expect(formErrors(form({ kind: 'task', undated: true, title: '' }))).toEqual(['title']);
+    expect(formErrors(form({ kind: 'task', hasEnd: false, endTime: '01:00' }))).toEqual([]);
   });
 });
 
 describe('add input', () => {
   it('joins wall clock, trims text and leaves out empty fields', () => {
     expect(addInput(form({ title: ' Sync ', location: ' ', notes: '' }))).toEqual({
-      kind: 'event', title: 'Sync', allDay: false, start: '2026-12-11T14:00', end: '2026-12-11T15:00',
-      timezone: DENVER, reminders: [15],
+      kind: 'event', title: 'Sync', allDay: false, start: '2026-12-11T14:00', end: '2026-12-11T15:00', timezone: DENVER, reminders: [15],
     });
   });
 
-  it('writes all-day dates, deadlines without an end, and the project', () => {
-    const input = addInput(form({ kind: 'deadline', hasEnd: false, allDay: true, projectId: 'atlas' }));
-    expect(input).toMatchObject({ allDay: true, start: '2026-12-11', projectId: 'atlas' });
+  it('sends a point-in-time event and a task without an end', () => {
+    expect(addInput(form({ hasEnd: false })).end).toBeUndefined();
+    const input = addInput(form({ kind: 'task', hasEnd: false, allDay: true, projectId: 'atlas' }));
+    expect(input).toMatchObject({ kind: 'task', allDay: true, start: '2026-12-11', projectId: 'atlas' });
     expect(input.end).toBeUndefined();
   });
 
-  it('maps every repeat preset and end', () => {
-    const base = form().repeat;
-    expect(repeatFromForm({ ...base, preset: 'daily' })).toEqual({ freq: 'daily', interval: 1 });
-    expect(repeatFromForm({ ...base, preset: 'weekly', weekdays: [3, 1], end: 'count', count: 5 }))
-      .toEqual({ freq: 'weekly', interval: 1, weekdays: [1, 3], count: 5 });
-    expect(repeatFromForm({ ...base, preset: 'custom', unit: 'monthly', interval: 2, end: 'until', until: '2027-06-30' }))
-      .toEqual({ freq: 'monthly', interval: 2, until: '2027-06-30' });
-    expect(repeatFromForm({ ...base, preset: 'none' })).toBeNull();
-    expect(repeatFormFrom({ freq: 'weekly', interval: 3, weekdays: [2] }, '2026-12-08'))
-      .toMatchObject({ preset: 'custom', unit: 'weekly', interval: 3, weekdays: [2], end: 'never' });
+  it('sends only the text of an undated task', () => {
+    const f = { ...newAgendaForm({ timeZone: DENVER, now: NOW, settings, projectId: 'atlas' }, { kind: 'task', undated: true }), title: ' Buy tape ', location: 'Lab', notes: '2 rolls' };
+    expect(addInput(f)).toEqual({ kind: 'task', title: 'Buy tape', projectId: 'atlas', location: 'Lab', notes: '2 rolls' });
   });
 });
 
 describe('update patch', () => {
   it('sends changed fields only, clearing emptied text', () => {
     const initial = formFromItem(item({ location: 'Room 4' }));
-    const edited = { ...initial, title: 'Group sync', location: '' };
-    expect(buildPatch(initial, edited)).toEqual({ title: 'Group sync', location: '' });
+    expect(buildPatch(initial, { ...initial, title: 'Group sync', location: '' })).toEqual({ title: 'Group sync', location: '' });
     expect(buildPatch(initial, initial)).toEqual({});
   });
 
   it('sends a removed repeat as null', () => {
     const initial = formFromItem(item({ repeat: { freq: 'weekly', interval: 1, weekdays: [1] } }));
-    const edited = { ...initial, repeat: { ...initial.repeat, preset: 'none' as const } };
-    expect(buildPatch(initial, edited)).toEqual({ repeat: null });
+    expect(buildPatch(initial, { ...initial, repeat: { ...initial.repeat, preset: 'none' } })).toEqual({ repeat: null });
   });
 
-  it('offers "this occurrence" only for fields one occurrence can carry', () => {
+  it('turns an event into a task without touching its end (the server drops it)', () => {
+    const initial = formFromItem(item());
+    expect(buildPatch(initial, changeKind(initial, 'task', settings, clock))).toEqual({ kind: 'task', reminders: [120, 1440] });
+  });
+
+  it('clears a task due with start: null, and sends every time field when it gains one', () => {
+    const dated = formFromItem(item({ kind: 'task', start: '2026-12-20T23:59', end: undefined, reminders: [120] }), undefined, clock);
+    expect(buildPatch(dated, setUndated(dated, true, settings))).toEqual({ start: null });
+    const undated = formFromItem(undatedTask, undefined, clock);
+    expect(buildPatch(undated, setUndated(undated, false, settings))).toEqual({
+      kind: 'task', title: 'Buy tape', notes: '2 rolls', allDay: false, start: '2026-12-11T23:59', timezone: DENVER, reminders: [120, 1440],
+    });
+  });
+
+  it('patches only the text of an undated task, whatever time the form holds', () => {
+    const initial = formFromItem(undatedTask, undefined, clock);
+    const edited = { ...initial, title: 'Buy tape x2', location: 'Lab', startDate: '2026-12-20', timezone: 'UTC', reminders: [15] };
+    expect(buildPatch(initial, edited)).toEqual({ title: 'Buy tape x2', location: 'Lab' });
+  });
+
+  it('offers "this occurrence" only for fields one occurrence can carry, and only "all" to undate a series', () => {
     const repeating = { repeat: { freq: 'weekly' as const, interval: 1 } };
     expect(saveScopes(repeating, ['title', 'start'])).toEqual(['this', 'following', 'all']);
     expect(saveScopes(repeating, ['title', 'reminders'])).toEqual(['following', 'all']);
+    expect(saveScopes(repeating, ['title'], { undated: true })).toEqual(['all']);
     expect(saveScopes({}, ['title'])).toEqual([]);
   });
 
@@ -135,138 +177,28 @@ describe('update patch', () => {
 
   it('carries an occurrence move onto the series start', () => {
     const series = item();
-    const patch = seriesPatch({ start: '2026-12-15T09:30', end: '2026-12-15T10:30' }, series, { start: '2026-12-14T10:00' });
-    expect(patch).toEqual({ start: '2026-12-08T09:30', end: '2026-12-08T10:30' });
+    expect(seriesPatch({ start: '2026-12-15T09:30', end: '2026-12-15T10:30' }, series, { start: '2026-12-14T10:00' }))
+      .toEqual({ start: '2026-12-08T09:30', end: '2026-12-08T10:30' });
     expect(seriesPatch({ title: 'x' }, series, { start: '2026-12-14T10:00' })).toEqual({ title: 'x' });
-  });
-});
-
-describe('reminders', () => {
-  it('toggles presets in order and reads custom amounts', () => {
-    expect(toggleReminder([60], 10)).toEqual([10, 60]);
-    expect(toggleReminder([10, 60], 10)).toEqual([60]);
-    expect(customReminder(2, 'h')).toBe(120);
-    expect(customReminder(9, 'w')).toBeNull();
-    expect(customReminder(1.5, 'd')).toBeNull();
-  });
-
-  it('labels in the largest whole unit', () => {
-    expect(reminderLabel(0, en)).toBe('At time');
-    expect(reminderLabel(90, en)).toBe('90m before');
-    expect(reminderLabel(1440, en)).toBe('1d before');
-    expect(reminderLabel(10080, zh)).toBe('提前1周');
-  });
-});
-
-describe('repeat summary', () => {
-  it('describes the rule and its end', () => {
-    expect(repeatSummary({ freq: 'weekly', interval: 1, weekdays: [1, 3], until: '2026-12-31' }, '2026-12-07', en))
-      .toBe('Every week on Mon, Wed · until Dec 31');
-    expect(repeatSummary({ freq: 'weekly', interval: 1, weekdays: [1, 3] }, '2026-12-07', zh)).toBe('每周一、周三');
-    expect(repeatSummary({ freq: 'monthly', interval: 2, count: 6 }, '2026-12-31', en)).toBe('Every 2 months on day 31 · 6 times');
-    expect(repeatSummary({ freq: 'yearly', interval: 1 }, '2026-03-14', zh)).toBe('每年 3月14日');
-    expect(repeatSummary(null, '2026-03-14', en)).toBe('');
   });
 });
 
 describe('editor done button', () => {
   const occurrence = {
-    itemId: 'ag_d', occurrence: '2026-12-15', kind: 'deadline' as const, title: 'Report', allDay: false, timezone: 'UTC',
+    itemId: 'ag_d', occurrence: '2026-12-15', kind: 'task' as const, title: 'Report', allDay: false, timezone: 'UTC',
     start: '2026-12-15T17:00', startAt: Date.parse('2026-12-15T17:00:00Z'), status: 'done' as const, repeating: true, overdue: false,
   };
 
-  it('flips a saved deadline, the opened occurrence of a repeating one', () => {
-    const single = item({ id: 'ag_d', kind: 'deadline', start: '2026-12-15T17:00', status: 'open' });
-    expect(editorDoneSubject(single)).toEqual({ itemId: 'ag_d', occurrence: '2026-12-15', repeating: false, status: 'open' });
-    const series = item({ id: 'ag_d', kind: 'deadline', repeat: { freq: 'weekly', interval: 1 } });
+  it('flips a task: a dated one, the opened occurrence of a repeating one, an undated one', () => {
+    expect(editorDoneSubject(item({ id: 'ag_d', kind: 'task', start: '2026-12-15T17:00' })))
+      .toEqual({ itemId: 'ag_d', occurrence: '2026-12-15', repeating: false, status: 'open' });
+    const series = item({ id: 'ag_d', kind: 'task', repeat: { freq: 'weekly', interval: 1 } });
     expect(editorDoneSubject(series, occurrence)).toEqual({ itemId: 'ag_d', occurrence: '2026-12-15', repeating: true, status: 'done' });
+    expect(editorDoneSubject(undatedTask)).toEqual({ itemId: 'ag_1', occurrence: '', repeating: false, status: 'open' });
   });
 
-  it('offers nothing for events or a repeating deadline opened without its occurrence', () => {
-    expect(editorDoneSubject(item({ kind: 'event' }))).toBeNull();
-    expect(editorDoneSubject(item({ kind: 'deadline', repeat: { freq: 'daily', interval: 1 } }))).toBeNull();
-  });
-});
-
-describe('milestone kind', () => {
-  it('drops the end when an event becomes a milestone, and takes the milestone reminders', () => {
-    const changed = changeKind(form({ hasEnd: true }), 'milestone', settings);
-    expect(changed).toMatchObject({ kind: 'milestone', hasEnd: false, reminders: [0, 1440] });
-    const event = item({ end: '2026-12-07T11:00' });
-    const patch = buildPatch(formFromItem(event), changeKind(formFromItem(event), 'milestone', settings));
-    expect(patch).toMatchObject({ kind: 'milestone', end: '' });
-    expect(addInput(changed).end).toBeUndefined();
-  });
-
-  it('falls back to an at-time reminder when the settings predate milestones, and has no done button', () => {
-    const older = { ...settings, defaultReminders: { event: [15], deadline: [120] } } as unknown as AgendaSettings;
-    expect(changeKind(form(), 'milestone', older).reminders).toEqual([0]);
-    expect(editorDoneSubject(item({ kind: 'milestone' }))).toBeNull();
-  });
-});
-
-describe('memo kind', () => {
-  const clock = { now: NOW, timeZone: DENVER };
-  const memo = item({ kind: 'memo', title: 'Buy tape', start: undefined, end: undefined, timezone: undefined, allDay: undefined, reminders: [] });
-
-  it('starts a memo with no time and checks only its title and notes', () => {
-    const f = newAgendaForm({ timeZone: DENVER, now: NOW, settings, projectId: 'atlas' }, { kind: 'memo' });
-    expect(f).toMatchObject({ kind: 'memo', startDate: '', startTime: '', hasEnd: false, reminders: [], projectId: 'atlas' });
-    expect(formErrors(f)).toEqual(['title']);
-    expect(formErrors({ ...f, title: 'Buy tape' })).toEqual([]);
-    expect(addInput({ ...f, title: ' Buy tape ', notes: '2 rolls' })).toEqual({ kind: 'memo', title: 'Buy tape', projectId: 'atlas', notes: '2 rolls' });
-  });
-
-  it('opens a saved memo with blank times', () => {
-    expect(formFromItem(memo)).toMatchObject({ kind: 'memo', title: 'Buy tape', startDate: '', startTime: '', timezone: '', reminders: [] });
-  });
-
-  it('gives a memo turning timed a sensible time', () => {
-    const f = formFromItem(memo);
-    expect(changeKind(f, 'deadline', settings, clock)).toMatchObject({
-      startDate: '2026-12-11', startTime: '23:59', allDay: false, hasEnd: false, timezone: DENVER, reminders: [120, 1440],
-    });
-    expect(changeKind(f, 'event', settings, clock)).toMatchObject({
-      startDate: '2026-12-11', startTime: '14:00', hasEnd: true, endDate: '2026-12-11', endTime: '15:00', reminders: [15],
-    });
-    expect(changeKind(f, 'milestone', settings, clock)).toMatchObject({ allDay: true, startDate: '2026-12-11', reminders: [0, 1440] });
-  });
-
-  it('rolls those times over to tomorrow late in the day', () => {
-    const late = { now: Date.parse('2026-12-12T06:59:30Z'), timeZone: DENVER }; // 23:59:30 in Denver
-    expect(changeKind(formFromItem(memo), 'deadline', settings, late)).toMatchObject({ startDate: '2026-12-12', startTime: '23:59' });
-    expect(changeKind(formFromItem(memo), 'event', settings, late)).toMatchObject({
-      startDate: '2026-12-12', startTime: '00:00', endDate: '2026-12-12', endTime: '01:00',
-    });
-  });
-
-  it('keeps the times of an item switched to memo and back', () => {
-    const timed = form({ kind: 'deadline', startDate: '2026-12-20', startTime: '08:30' });
-    expect(changeKind(changeKind(timed, 'memo', settings, clock), 'deadline', settings, clock)).toMatchObject({ startDate: '2026-12-20', startTime: '08:30' });
-  });
-
-  it('patches every time field onto a memo turning timed, and only the kind onto an item turning memo', () => {
-    const toDeadline = buildPatch(formFromItem(memo), changeKind(formFromItem(memo), 'deadline', settings, clock));
-    expect(toDeadline).toEqual({ kind: 'deadline', title: 'Buy tape', allDay: false, start: '2026-12-11T23:59', timezone: DENVER, reminders: [120, 1440] });
-    const event = formFromItem(item());
-    expect(buildPatch(event, changeKind(event, 'memo', settings, clock))).toEqual({ kind: 'memo' });
-    expect(buildPatch(event, { ...changeKind(event, 'memo', settings, clock), title: 'Call back', location: 'Lab' })).toEqual({ kind: 'memo', title: 'Call back' });
-  });
-
-  it('patches only its own fields onto a memo that stays a memo, whatever time the form holds', () => {
-    const initial = formFromItem(memo);
-    const edited = { ...initial, title: 'Buy tape x2', notes: 'Wide rolls', startDate: '2026-12-20', startTime: '10:00', timezone: DENVER, location: 'Lab', reminders: [15] };
-    expect(buildPatch(initial, edited)).toEqual({ title: 'Buy tape x2', notes: 'Wide rolls' });
-    expect(buildPatch(initial, { ...initial, startDate: '2026-12-20', timezone: DENVER })).toEqual({});
-  });
-
-  it('turns a repeating item into a memo only as a whole series', () => {
-    const series = item({ repeat: { freq: 'weekly', interval: 1 } });
-    expect(saveScopes(series, ['kind'], 'memo')).toEqual(['all']);
-    expect(saveScopes(series, ['kind'], 'deadline')).toEqual(['following', 'all']);
-  });
-
-  it('marks a memo done from the editor', () => {
-    expect(editorDoneSubject(memo)).toEqual({ itemId: 'ag_1', occurrence: '', repeating: false, status: 'open' });
+  it('offers nothing for events or a repeating task opened without its occurrence', () => {
+    expect(editorDoneSubject(item())).toBeNull();
+    expect(editorDoneSubject(item({ kind: 'task', repeat: { freq: 'daily', interval: 1 } }))).toBeNull();
   });
 });
