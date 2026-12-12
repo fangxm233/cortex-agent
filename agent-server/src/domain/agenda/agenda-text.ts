@@ -2,7 +2,10 @@
 
 import { t } from '@core/i18n.js';
 import type { AgendaKind, AgendaRepeat } from '@core/types/agenda.js';
-import { datePart, parseWall, timePart, weekdayOf } from './zoned-time.js';
+import { datePart, epochToWall, formatWall, parseWall, timePart, weekdayOf } from './zoned-time.js';
+
+/** All-day items remind against 09:00 of their date. */
+const ALL_DAY_ANCHOR_MINUTES = 9 * 60;
 
 const AOE = 'Etc/GMT+12';
 
@@ -78,23 +81,56 @@ export interface ReminderTextInput {
   title: string;
   start: string;
   timezone: string;
+  /** The instant the reminder counts toward: the start, or 09:00 of an all-day date. */
+  anchorAt: number;
   minutesBefore: number;
   location?: string;
   projectId?: string;
 }
 
-/** A milestone on an all-day date reads "today" when its 09:00 reminder arrives, not "now". */
-function tenseOf(r: ReminderTextInput): 'future' | 'today' | 'now' {
-  if (r.minutesBefore > 0) return 'future';
-  return r.kind === 'milestone' && r.start.length === 10 ? 'today' : 'now';
+/** `Dec 20` · `12月20日` */
+function dayLabel(date: string): string {
+  const { m, d } = parseWall(date)!;
+  return t('agenda.reminder.date', { month: t('agenda.months.short').split(',')[m - 1], m, d });
 }
 
-/** The message an IM post and a woken agent read. Milestones use neutral wording ("In 3 days ·
- *  RSS results"), events "starts", deadlines "due". */
-export function reminderText(r: ReminderTextInput): string {
-  const when = wallLabel(r.start, r.timezone);
-  const tense = tenseOf(r);
-  let text = t(`agenda.reminder.${r.kind}.${tense}`, { title: r.title, when, left: minutesText(r.minutesBefore) });
+/** The time in the reader's zone, dated when it is a day or more away, with the item's own wall
+ *  clock after it when that reads differently: `17:59 (23:59 AoE)`. */
+function clockLabel(r: ReminderTextInput, displayZone: string, dated: boolean): string {
+  const form = (wall: string) => (dated ? `${dayLabel(datePart(wall))} ${timePart(wall)}` : timePart(wall));
+  const local = formatWall(epochToWall(r.anchorAt, displayZone));
+  if (local === r.start) return form(local);
+  return t('agenda.reminder.zoneTail', { at: form(local), own: form(r.start), zone: zoneLabel(r.timezone) });
+}
+
+/** Whole days from the reminder to an all-day date: its anchor is 09:00, so any reminder sent the
+ *  day before counts one day. */
+function daysAhead(minutesBefore: number): number {
+  const minuteOfDate = ALL_DAY_ANCHOR_MINUTES - minutesBefore;
+  return minuteOfDate >= 0 ? 0 : Math.ceil(-minuteOfDate / 1440);
+}
+
+function allDayPhrase(r: ReminderTextInput): string {
+  const days = daysAhead(r.minutesBefore);
+  if (days === 0) return t(`agenda.reminder.${r.kind}.today`);
+  if (days === 1) return t(`agenda.reminder.${r.kind}.tomorrow`);
+  return t(`agenda.reminder.${r.kind}.inDays`, { n: days, date: dayLabel(r.start) });
+}
+
+/** Events read neutrally ("In 15 minutes · 10:00", "Now · 10:00"), tasks as due ("Due in 1 day · …",
+ *  "Due now"). */
+function whenPhrase(r: ReminderTextInput, displayZone: string): string {
+  if (r.start.length === 10) return allDayPhrase(r);
+  if (r.minutesBefore <= 0) return t(`agenda.reminder.${r.kind}.now`, { at: clockLabel(r, displayZone, false) });
+  const dated = r.minutesBefore >= 1440;
+  return t(`agenda.reminder.${r.kind}.${dated ? 'days' : 'hours'}`, {
+    left: minutesText(r.minutesBefore), at: clockLabel(r, displayZone, dated),
+  });
+}
+
+/** The message an IM post and a woken agent read; times in `displayZone`, the agenda default zone. */
+export function reminderText(r: ReminderTextInput, displayZone: string): string {
+  let text = t('agenda.reminder.message', { title: r.title, when: whenPhrase(r, displayZone) });
   if (r.location) text += t('agenda.reminder.location', { location: r.location });
   if (r.projectId) text += t('agenda.reminder.project', { project: r.projectId });
   return text + t('agenda.reminder.item', { id: `${r.itemId}@${r.occurrence}` });

@@ -23,9 +23,8 @@ function reply(run: () => Promise<unknown>) {
 
 const TIME_HELP = 'Wall clock in the item time zone: "YYYY-MM-DDTHH:mm", or "YYYY-MM-DD" for all day.';
 
-const KINDS = ['event', 'deadline', 'milestone', 'memo'] as const;
-const KIND_HELP = 'event (has an end), deadline (due, can be done), milestone (a point in time such as a results date) '
-  + 'or memo (an undated note or to-do: no time fields, can be done).';
+const KINDS = ['event', 'task'] as const;
+const KIND_HELP = 'event: happens at a time (end optional). task: something to do, can be done; start is its due date, none for an undated task.';
 
 const repeat = z.object({
   freq: z.enum(['daily', 'weekly', 'monthly', 'yearly']),
@@ -37,7 +36,7 @@ const repeat = z.object({
 
 const fields = {
   title: z.string().optional(),
-  start: z.string().optional().describe(`${TIME_HELP} Not for memos.`),
+  start: z.string().nullable().optional().describe(`${TIME_HELP} null or "" makes a task undated.`),
   end: z.string().optional().describe('Events only; same form as start.'),
   all_day: z.boolean().optional(),
   timezone: z.string().optional().describe('IANA zone (AoE = "Etc/GMT+12"); default: the agenda default zone.'),
@@ -57,14 +56,14 @@ const target = {
 function registerAgendaItemTools(server: McpServer, ctx: CortexToolContext): void {
   server.tool(
     'agenda_list',
-    'List agenda events, deadlines and milestones (each repeat expanded), plus open overdue deadlines and, in a separate "memos" section, open memos (undated notes/to-dos). Times come in the item zone and UTC, with how far from now.',
+    'List agenda events and dated tasks (repeats expanded), open overdue tasks, and undated tasks in their own section. Times come in the item zone and UTC, with how far from now.',
     {
       from: z.string().optional().describe('Date or date-time (default now), in the agenda default zone.'),
       to: z.string().optional().describe('Date (inclusive) or date-time; default from + days.'),
       days: z.number().optional().describe('Range length when to is omitted (default 14).'),
       project: z.string().optional(),
-      kind: z.enum(KINDS).optional().describe('"memo": only memos; another kind leaves memos out.'),
-      include_done: z.boolean().optional().describe('Also done deadlines and memos.'),
+      kind: z.enum(KINDS).optional().describe('"task": dated and undated tasks; "event": events only.'),
+      include_done: z.boolean().optional().describe('Also done tasks.'),
       query: z.string().optional().describe('Match in title, location or notes.'),
     },
     (args: any) => reply(() => proxy(ctx, 'list', args)),
@@ -72,12 +71,12 @@ function registerAgendaItemTools(server: McpServer, ctx: CortexToolContext): voi
 
   server.tool(
     'agenda_add',
-    'Add an agenda event, deadline, milestone or memo the user sees in the Agenda UI; timed kinds get reminders (toast, phone, IM). Project defaults to this session\'s project.',
+    'Add an agenda event or task the user sees in the Agenda UI, with reminders (toast, phone, IM) when it has a time. Project defaults to this session\'s project.',
     {
       kind: z.enum(KINDS).describe(KIND_HELP),
       ...fields,
       title: z.string(),
-      start: z.string().optional().describe(`${TIME_HELP} Required except for a memo.`),
+      start: z.string().optional().describe(`${TIME_HELP} Required for an event; a task's due date, omit for none.`),
       repeat: repeat.optional(),
     },
     (args: any) => reply(() => proxy(ctx, 'add', args)),
@@ -85,13 +84,13 @@ function registerAgendaItemTools(server: McpServer, ctx: CortexToolContext): voi
 
   server.tool(
     'agenda_update',
-    'Change an agenda item, one occurrence, or this-and-following occurrences. Only the given fields change; "" clears end/location/notes/project. kind "memo" turns an item into an undated memo and drops its time fields (a repeating one only with scope "all"); a memo becomes a timed kind given start.',
+    'Change an agenda item, one occurrence, or this-and-following occurrences. Only the given fields change; "" clears end/location/notes/project, and a task\'s start (it becomes undated; a repeating one only with scope "all").',
     {
       ...target,
       kind: z.enum(KINDS).optional().describe(KIND_HELP),
       ...fields,
       repeat: repeat.nullable().optional().describe('null removes the repeat rule.'),
-      status: z.enum(['open', 'done']).optional().describe('Deadlines and memos; name the occurrence for a repeating deadline.'),
+      status: z.enum(['open', 'done']).optional().describe('Tasks only; name the occurrence for a repeating task.'),
       wake_me: z.boolean().optional().describe('true: wake this session on reminders; false: stop waking.'),
     },
     (args: any) => reply(() => proxy(ctx, 'update', args)),

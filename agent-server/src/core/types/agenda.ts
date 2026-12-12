@@ -1,11 +1,10 @@
-// Agenda: dated items (events, deadlines and milestones) with reminders, and undated memos. Shared by
-// the store, the domain, the event bus and the UI contract, so the shapes live in core.
+// Agenda: events and tasks with reminders. Shared by the store, the domain, the event bus and the UI
+// contract, so the shapes live in core.
 
-/** The kinds on a calendar. A milestone is a point in time (a results date, an opening): no end, no
- *  done state, never overdue. */
-export type AgendaTimedKind = 'event' | 'deadline' | 'milestone';
-/** A memo is an undated note or to-do: no time, zone, reminders or repeat; it can be done. */
-export type AgendaKind = AgendaTimedKind | 'memo';
+/** An event happens at a time: it may have an end, or be just a point in time. A task is something
+ *  to get done: its due date (`start`) is optional, it can be done, and an open one past due is
+ *  overdue. */
+export type AgendaKind = 'event' | 'task';
 export type AgendaStatus = 'open' | 'done';
 export type AgendaFreq = 'daily' | 'weekly' | 'monthly' | 'yearly';
 /** Which occurrences of a repeating item an update or removal touches. */
@@ -45,33 +44,35 @@ interface AgendaItemBase {
   id: string;
   kind: AgendaKind;
   title: string;
+  location?: string;
   projectId?: string;
   notes?: string;
-  /** Non-repeating items only; a repeating item's occurrences carry their own in `overrides`. */
+  /** Always 'open' for an event. Non-repeating tasks only; a repeating task's occurrences carry
+   *  their own in `overrides`. */
   status: AgendaStatus;
+  /** A non-repeating task that is done: when it was marked done. */
+  completedAt?: number;
   createdBy: AgendaCreatedBy;
   /** UID of the calendar file entry this item was imported from. */
   icsUid?: string;
-  /** Always empty for a memo. */
+  /** Always empty for an undated task. */
   reminderState: Record<string, AgendaReminderState>;
   createdAt: number;
   updatedAt: number;
 }
 
-/** An event, deadline or milestone: an item on the calendar. */
-export interface AgendaTimedItem extends AgendaItemBase {
-  kind: AgendaTimedKind;
+/** An event or a task with a due date: an item on the calendar. */
+export interface AgendaDatedItem extends AgendaItemBase {
   allDay: boolean;
-  /** Wall clock in `timezone`: 'YYYY-MM-DDTHH:mm', or 'YYYY-MM-DD' when allDay. */
+  /** Wall clock in `timezone`: 'YYYY-MM-DDTHH:mm', or 'YYYY-MM-DD' when allDay. A task's due. */
   start: string;
-  /** Events only. */
+  /** Events only; absent for a point in time. */
   end?: string;
   /** IANA zone; AoE is 'Etc/GMT+12'. */
   timezone: string;
   /** Epoch ms of the first occurrence. All-day: 00:00 of the date; endAt: 00:00 after the last day. */
   startAt: number;
   endAt?: number;
-  location?: string;
   /** Minutes before the anchor; 0 = at the time. */
   reminders: number[];
   repeat?: AgendaRepeat;
@@ -80,26 +81,25 @@ export interface AgendaTimedItem extends AgendaItemBase {
   wake?: { sessionId: string };
 }
 
-/** An undated note or to-do. */
-export interface AgendaMemo extends AgendaItemBase {
-  kind: 'memo';
-  /** Set when marked done, cleared when reopened. */
-  completedAt?: number;
+/** A task with no due date: no time, zone, reminders or repeat. */
+export interface AgendaUndatedTask extends AgendaItemBase {
+  kind: 'task';
+  start?: undefined;
 }
 
-/** A stored item. Narrow on `kind` before touching time fields: only timed items have them. */
-export type AgendaItem = AgendaTimedItem | AgendaMemo;
+/** A stored item. Narrow on whether it is dated before touching time fields. */
+export type AgendaItem = AgendaDatedItem | AgendaUndatedTask;
 
 export interface AgendaSettings {
   defaultTimezone: string;
-  defaultReminders: { event: number[]; deadline: number[]; milestone: number[] };
+  defaultReminders: Record<AgendaKind, number[]>;
   imReminders: boolean;
 }
 
 /** `agenda.updateSettings`: any subset, including one reminder list. */
 export interface AgendaSettingsPatch {
   defaultTimezone?: string;
-  defaultReminders?: { event?: number[]; deadline?: number[]; milestone?: number[] };
+  defaultReminders?: Partial<Record<AgendaKind, number[]>>;
   imReminders?: boolean;
 }
 
@@ -135,8 +135,8 @@ export interface AgendaItemInput {
   title: string;
   /** Absent: true when `start` is a bare date. */
   allDay?: boolean;
-  /** Required for every kind but a memo, which has no time fields at all. */
-  start?: string;
+  /** Required for an event. A task's due; absent or null (or '' in a patch) for an undated task. */
+  start?: string | null;
   /** Events only; null or '' clears it on update. */
   end?: string | null;
   /** Absent: `settings.defaultTimezone`. */
@@ -149,8 +149,8 @@ export interface AgendaItemInput {
   repeat?: AgendaRepeat | null;
 }
 
-/** A partial update. `''` (or null) clears end/location/notes/projectId; `repeat: null` removes the
- *  rule. Scope `all` reads `start`/`end` as the series' own; scope `this` as the occurrence's. */
+/** A partial update. `''` (or null) clears end/location/notes/projectId, and a task's start (it
+ *  becomes undated); `repeat: null` removes the rule. Scope `all` reads `start`/`end` as the series' own; scope `this` as the occurrence's. */
 export type AgendaPatch = Partial<AgendaItemInput> & {
   status?: AgendaStatus;
   wake?: { sessionId: string } | null;
@@ -164,17 +164,17 @@ export interface AgendaUpdateInput {
   patch: Omit<AgendaPatch, 'wake'> & { wake?: null };
 }
 
-/** The series or single item as clients see it (no reminder bookkeeping). A memo has no `start`
- *  or `timezone`, `allDay: false` and `reminders: []`. */
+/** The series or single item as clients see it (no reminder bookkeeping). An undated task has no
+ *  `start` or `timezone`, `allDay: false` and `reminders: []`. */
 export interface AgendaItemInfo {
   id: string;
   kind: AgendaKind;
   title: string;
   allDay: boolean;
-  /** Absent only for a memo. */
+  /** Absent only for an undated task. */
   start?: string;
   end?: string;
-  /** Absent only for a memo. */
+  /** Absent only for an undated task. */
   timezone?: string;
   location?: string;
   projectId?: string;
@@ -189,10 +189,12 @@ export interface AgendaItemInfo {
   icsUid?: string;
   createdAt: number;
   updatedAt: number;
-  /** Memos only: when it was marked done. */
+  /** A done non-repeating task: when it was marked done. */
   completedAt?: number;
   /** Server-rendered rule in the server locale, e.g. "Every Mon, Wed". */
   repeatText?: string;
+  /** `agenda.tasks` only, on a repeating task: its first occurrence not yet done (overdue or upcoming). */
+  nextDue?: { occurrence: string; startAt: number };
 }
 
 export interface AgendaOccurrenceInfo {
@@ -212,7 +214,7 @@ export interface AgendaOccurrenceInfo {
   endAt?: number;
   status: AgendaStatus;
   repeating: boolean;
-  /** Open deadline already past due (an all-day one once its date has ended). */
+  /** Open task already past due (an all-day one once its date has ended). */
   overdue: boolean;
 }
 
@@ -220,7 +222,7 @@ export interface AgendaListResult {
   occurrences: AgendaOccurrenceInfo[];
   /** Every item an occurrence above refers to. */
   items: AgendaItemInfo[];
-  /** Open past-due deadlines regardless of range, newest first, at most 50. */
+  /** Open past-due tasks regardless of range, newest first, at most 50. */
   overdue: AgendaOccurrenceInfo[];
 }
 
@@ -234,11 +236,12 @@ export interface AgendaListQuery {
   query?: string;
 }
 
-/** `agenda.memos`: open memos newest first, then (with includeDone) done ones by completion, newest first. */
-export interface AgendaMemosQuery {
+/** `agenda.tasks`: every task. Open ones first: dated by due (a repeating one by `nextDue`), soonest
+ *  first, then undated ones newest first; then, with includeDone, done ones by completion, newest first. */
+export interface AgendaTasksQuery {
   projectId?: string;
   includeDone?: boolean;
-  /** Case-insensitive match on title and notes. */
+  /** Case-insensitive match on title, location and notes. */
   query?: string;
 }
 
@@ -267,11 +270,7 @@ export interface AgendaImportResult {
   updated: number;
   skipped: number;
   events: number;
-  deadlines: number;
-  /** Always set by the server; optional for clients built before milestones. */
-  milestones?: number;
-  /** Always set by the server; optional for clients built before memos. */
-  memos?: number;
+  tasks: number;
   repeating: number;
   /** Server locale, at most 50. */
   warnings: string[];

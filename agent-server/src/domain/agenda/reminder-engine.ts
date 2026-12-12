@@ -4,7 +4,7 @@
 // (one whose time passed more than CATCH_UP_MS ago during downtime is skipped, not replayed).
 
 import { createLogger } from '@core/log.js';
-import type { AgendaTimedItem, AgendaReminderFired, AgendaSettings } from '@core/types/agenda.js';
+import type { AgendaDatedItem, AgendaReminderFired, AgendaSettings } from '@core/types/agenda.js';
 import type { CortexEventInput } from '@events/index.js';
 import type { AgendaRepo } from '@store/agenda-repo.js';
 import { applyPlan, planReminders, type FiredReminder } from './reminder-plan.js';
@@ -15,7 +15,7 @@ export const MAX_DELAY_MS = 60_000;
 const MIN_DELAY_MS = 250;
 
 /** Hands one sent reminder to its channels (IM, agent wake). Throws are logged, never retried. */
-export type DeliverReminder = (fired: AgendaReminderFired, item: AgendaTimedItem, settings: AgendaSettings) => Promise<void>;
+export type DeliverReminder = (fired: AgendaReminderFired, item: AgendaDatedItem, settings: AgendaSettings) => Promise<void>;
 
 export interface ReminderEngineDeps {
   repo: Pick<AgendaRepo, 'read' | 'mutate'>;

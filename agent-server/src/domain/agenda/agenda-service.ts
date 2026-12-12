@@ -5,16 +5,16 @@
 import { randomBytes } from 'node:crypto';
 import { t } from '@core/i18n.js';
 import type {
-  AgendaCreatedBy, AgendaFile, AgendaItem, AgendaItemInfo, AgendaItemInput, AgendaListQuery, AgendaListResult, AgendaMemosQuery, AgendaPatch,
-  AgendaReminderFired, AgendaScope, AgendaSettings, AgendaSettingsPatch, AgendaTimedItem,
+  AgendaCreatedBy, AgendaFile, AgendaItem, AgendaItemInfo, AgendaItemInput, AgendaListQuery, AgendaListResult, AgendaPatch,
+  AgendaReminderFired, AgendaScope, AgendaSettings, AgendaSettingsPatch, AgendaDatedItem, AgendaTasksQuery,
 } from '@core/types/agenda.js';
 import type { CortexEventInput } from '@events/index.js';
 import { projectStore } from '@domain/projects/project-store.js';
 import { ctx as jobCtx } from '@domain/scheduling/job-registry.js';
 import { AgendaRepo } from '@store/agenda-repo.js';
 import { applyAll, applyThis, effectiveScope, removeScoped, splitFollowing, withFields, type ScopeContext } from './agenda-scope.js';
-import { AgendaError, checkReminders, invalid, isTimed, normalizeFields } from './agenda-validate.js';
-import { listAgenda, listMemos } from './agenda-view.js';
+import { AgendaError, checkReminders, invalid, isBlank, isDated, normalizeFields } from './agenda-validate.js';
+import { listAgenda, listTasks } from './agenda-view.js';
 import { isValidTimeZone, systemTimeZone } from './zoned-time.js';
 
 export interface AgendaServiceDeps {
@@ -68,8 +68,7 @@ function checkSettings(patch: AgendaSettingsPatch, cur: AgendaSettings): AgendaS
     defaultTimezone: patch.defaultTimezone ?? cur.defaultTimezone,
     defaultReminders: {
       event: reminders?.event ? checkReminders(reminders.event) : cur.defaultReminders.event,
-      deadline: reminders?.deadline ? checkReminders(reminders.deadline) : cur.defaultReminders.deadline,
-      milestone: reminders?.milestone ? checkReminders(reminders.milestone) : cur.defaultReminders.milestone,
+      task: reminders?.task ? checkReminders(reminders.task) : cur.defaultReminders.task,
     },
     imReminders: patch.imReminders ?? cur.imReminders,
   };
@@ -81,21 +80,22 @@ export function createAgendaService(deps: AgendaServiceDeps) {
   });
   const changed = (projectId?: string) => deps.publish({ type: 'agenda.changed', ...(projectId ? { projectId } : {}) });
 
-  /** Build a new item from input; a timed one takes its zone and reminders from settings when absent. */
+  /** Build a new item from input; a dated one takes its zone and reminders from settings when absent. */
   function build(input: AgendaItemInput, settings: AgendaSettings, opts: AddOptions): AgendaItem {
     const now = deps.now();
-    const fields = normalizeFields(input.kind === 'memo' ? input : {
+    const undated = input.kind === 'task' && isBlank(input.start);
+    const fields = normalizeFields(undated ? input : {
       ...input,
       timezone: input.timezone ?? settings.defaultTimezone,
       reminders: input.reminders ?? settings.defaultReminders[input.kind] ?? [],
     }, deps);
-    if (fields.kind === 'memo' && opts.wake) throw invalid('agenda.err.memoTime');
+    if (!isDated(fields) && opts.wake) throw invalid('agenda.err.undatedTask');
     const shell: AgendaItem = {
-      id: deps.newId(), kind: 'memo', title: fields.title, status: 'open', createdBy: opts.createdBy,
+      id: deps.newId(), kind: 'task', title: fields.title, status: 'open', createdBy: opts.createdBy,
       ...(opts.icsUid ? { icsUid: opts.icsUid } : {}), reminderState: {}, createdAt: now, updatedAt: now,
     };
     const item = withFields(shell, fields, now);
-    if (isTimed(item) && opts.wake) item.wake = opts.wake;
+    if (isDated(item) && opts.wake) item.wake = opts.wake;
     return item;
   }
 
@@ -115,7 +115,7 @@ export function createAgendaService(deps: AgendaServiceDeps) {
     const item = data.items[index];
     const ctx = scopeContext(data.settings);
     const scope = effectiveScope(item, req.occurrence, req.scope);
-    const part = isTimed(item) && scope !== 'all' ? partOfSeries(item, req, scope, ctx) : null;
+    const part = isDated(item) && scope !== 'all' ? partOfSeries(item, req, scope, ctx) : null;
     if (part?.occurrence) {
       data.items[index] = part.occurrence;
       return { before: item, after: part.occurrence };
@@ -131,9 +131,9 @@ export function createAgendaService(deps: AgendaServiceDeps) {
     return { before: item, after: next };
   }
 
-  /** Scope `this` or `following` on a series; a series turns into a memo only as a whole. */
-  function partOfSeries(item: AgendaTimedItem, req: UpdateRequest, scope: AgendaScope, ctx: ScopeContext) {
-    if (req.patch.kind === 'memo') throw invalid('agenda.err.memoScope');
+  /** Scope `this` or `following` on a series; clearing a series' due date takes scope `all`. */
+  function partOfSeries(item: AgendaDatedItem, req: UpdateRequest, scope: AgendaScope, ctx: ScopeContext) {
+    if (req.patch.start === null || req.patch.start === '') throw invalid('agenda.err.undatedScope');
     if (scope === 'this') return { occurrence: applyThis(item, req.occurrence!, req.patch, ctx) };
     return { following: splitFollowing(item, req.occurrence!, ctx) };
   }
@@ -164,8 +164,8 @@ export function createAgendaService(deps: AgendaServiceDeps) {
     return listAgenda((await deps.repo.read()).items, q, deps.now());
   }
 
-  async function memos(q: AgendaMemosQuery): Promise<AgendaItemInfo[]> {
-    return listMemos((await deps.repo.read()).items, q);
+  async function tasks(q: AgendaTasksQuery): Promise<AgendaItemInfo[]> {
+    return listTasks((await deps.repo.read()).items, q, deps.now());
   }
 
   async function settings(): Promise<AgendaSettings> {
@@ -201,7 +201,7 @@ export function createAgendaService(deps: AgendaServiceDeps) {
     return count;
   }
 
-  return { add, update, remove, get, list, memos, settings, updateSettings, recentReminders, clearProject };
+  return { add, update, remove, get, list, tasks, settings, updateSettings, recentReminders, clearProject };
 }
 
 export type AgendaService = ReturnType<typeof createAgendaService>;

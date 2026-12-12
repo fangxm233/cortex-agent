@@ -1,9 +1,9 @@
 // Field checks shared by add and update. Every write goes through `normalizeFields`, so a stored
-// item always has a valid zone, matching start/end forms and a sane repeat rule, and a memo none of
-// those at all.
+// item always has a valid zone, matching start/end forms and a sane repeat rule, and an undated task
+// none of those at all.
 
 import { t } from '@core/i18n.js';
-import type { AgendaItem, AgendaKind, AgendaMemo, AgendaRepeat, AgendaTimedItem, AgendaTimedKind } from '@core/types/agenda.js';
+import type { AgendaDatedItem, AgendaItem, AgendaKind, AgendaRepeat, AgendaUndatedTask } from '@core/types/agenda.js';
 import { datePart, isValidTimeZone, parseWall } from './zoned-time.js';
 
 export type AgendaErrorCode = 'invalid-args' | 'not-found';
@@ -27,21 +27,30 @@ export const MAX_REMINDER_MINUTES = 86_400;
 const MAX_INTERVAL = 999;
 const MAX_COUNT = 5000;
 
-/** The user-editable fields of a timed item. */
-export type AgendaTimedFields = Pick<AgendaTimedItem,
+/** The user-editable fields of an event or a dated task. */
+export type AgendaDatedFields = Pick<AgendaDatedItem,
   'kind' | 'title' | 'allDay' | 'start' | 'end' | 'timezone' | 'location' | 'projectId' | 'notes' | 'reminders' | 'repeat'>;
-/** The user-editable fields of a memo. */
-export type AgendaMemoFields = Pick<AgendaMemo, 'kind' | 'title' | 'projectId' | 'notes'>;
-export type AgendaFields = AgendaTimedFields | AgendaMemoFields;
+/** The user-editable fields of an undated task. */
+export type AgendaUndatedFields = Pick<AgendaUndatedTask, 'kind' | 'title' | 'location' | 'projectId' | 'notes'>;
+export type AgendaFields = AgendaDatedFields | AgendaUndatedFields;
 
 /** A candidate before checks: anything may be missing or loosely typed. */
-export type FieldCandidate = { [K in keyof AgendaTimedFields]?: unknown };
+export type FieldCandidate = { [K in keyof AgendaDatedFields]?: unknown };
 
-/** The fields only a timed item has; a memo rejects them, and turning into one drops them. */
-export const TIMED_ONLY_FIELDS = ['allDay', 'start', 'end', 'timezone', 'location', 'reminders', 'repeat'] as const;
+/** The fields only a dated item has: an undated task rejects them, and becoming one drops them. */
+export const DATED_ONLY_FIELDS = ['allDay', 'start', 'end', 'timezone', 'reminders', 'repeat'] as const;
 
-export function isTimed(item: AgendaItem): item is AgendaTimedItem {
-  return item.kind !== 'memo';
+/** Events and tasks with a due date: everything on the calendar. (The item overload is last so
+ *  that `items.filter(isDated)` narrows.) */
+export function isDated(fields: AgendaFields): fields is AgendaDatedFields;
+export function isDated(item: AgendaItem): item is AgendaDatedItem;
+export function isDated(x: AgendaItem | AgendaFields): boolean {
+  return 'start' in x && typeof x.start === 'string';
+}
+
+/** No value: absent, null or ''. */
+export function isBlank(value: unknown): boolean {
+  return value === undefined || value === null || value === '';
 }
 
 export interface ValidateContext {
@@ -49,7 +58,7 @@ export interface ValidateContext {
 }
 
 function checkKind(kind: unknown): AgendaKind {
-  if (kind !== 'event' && kind !== 'deadline' && kind !== 'milestone' && kind !== 'memo') throw invalid('agenda.err.kind');
+  if (kind !== 'event' && kind !== 'task') throw invalid('agenda.err.kind');
   return kind;
 }
 
@@ -131,17 +140,13 @@ function checkProject(value: unknown, ctx: ValidateContext): string | undefined 
   return value;
 }
 
-/** Only events span time; the other kinds are a single point. */
-export const END_ERRORS: Record<Exclude<AgendaTimedKind, 'event'>, string> = {
-  deadline: 'agenda.err.deadlineEnd',
-  milestone: 'agenda.err.milestoneEnd',
-};
-
-function checkTimes(c: FieldCandidate, kind: AgendaTimedKind): Pick<AgendaTimedFields, 'allDay' | 'start' | 'end'> {
+function checkTimes(c: FieldCandidate, kind: AgendaKind): Pick<AgendaDatedFields, 'allDay' | 'start' | 'end'> {
+  if (isBlank(c.start)) throw invalid('agenda.err.eventStart');
   const allDay = typeof c.allDay === 'boolean' ? c.allDay : (typeof c.start === 'string' && c.start.length === 10);
   const start = checkWall(c.start, allDay, 'agenda.err.start');
-  if (c.end === undefined || c.end === null || c.end === '') return { allDay, start };
-  if (kind !== 'event') throw invalid(END_ERRORS[kind]);
+  if (isBlank(c.end)) return { allDay, start };
+  // A task is due at one time; only an event can span.
+  if (kind !== 'event') throw invalid('agenda.err.taskEnd');
   const end = checkWall(c.end, allDay, 'agenda.err.end');
   if (end < start) throw invalid('agenda.err.end', { value: end });
   return { allDay, start, end };
@@ -150,36 +155,41 @@ function checkTimes(c: FieldCandidate, kind: AgendaTimedKind): Pick<AgendaTimedF
 const fitsLocation = (s: string) => s.length <= MAX_LOCATION;
 const fitsNotes = (s: string) => Buffer.byteLength(s, 'utf8') <= MAX_NOTES_BYTES;
 
-/** An empty value stands for "not set": a form may send `allDay: false` or `reminders: []` for a memo. */
+/** An empty value stands for "not set": a form may send `allDay: false` or `reminders: []` for an
+ *  undated task. */
 function isSet(value: unknown): boolean {
-  if (value === undefined || value === null || value === '' || value === false) return false;
+  if (isBlank(value) || value === false) return false;
   return !(Array.isArray(value) && value.length === 0);
 }
 
-function normalizeMemo(c: FieldCandidate, ctx: ValidateContext): AgendaMemoFields {
-  if (TIMED_ONLY_FIELDS.some((key) => isSet(c[key]))) throw invalid('agenda.err.memoTime');
-  const notes = checkOptionalText(c.notes, fitsNotes, 'agenda.err.notes');
-  const projectId = checkProject(c.projectId, ctx);
-  return { kind: 'memo', title: checkTitle(c.title), ...(notes ? { notes } : {}), ...(projectId ? { projectId } : {}) };
-}
-
-/** Check and normalize a full set of fields; throws an `AgendaError` naming the first problem. */
-export function normalizeFields(c: FieldCandidate, ctx: ValidateContext): AgendaFields {
-  const kind = checkKind(c.kind);
-  return kind === 'memo' ? normalizeMemo(c, ctx) : normalizeTimed(c, kind, ctx);
-}
-
-function normalizeTimed(c: FieldCandidate, kind: AgendaTimedKind, ctx: ValidateContext): AgendaTimedFields {
-  const times = checkTimes(c, kind);
+/** The fields every kind shares. */
+function commonFields(c: FieldCandidate, ctx: ValidateContext): Pick<AgendaUndatedFields, 'title' | 'location' | 'notes' | 'projectId'> {
   const location = checkOptionalText(c.location, fitsLocation, 'agenda.err.location');
   const notes = checkOptionalText(c.notes, fitsNotes, 'agenda.err.notes');
   const projectId = checkProject(c.projectId, ctx);
+  return { title: checkTitle(c.title), ...(location ? { location } : {}), ...(notes ? { notes } : {}), ...(projectId ? { projectId } : {}) };
+}
+
+function normalizeUndated(c: FieldCandidate, ctx: ValidateContext): AgendaUndatedFields {
+  if (DATED_ONLY_FIELDS.some((key) => isSet(c[key]))) throw invalid('agenda.err.undatedTask');
+  return { kind: 'task', ...commonFields(c, ctx) };
+}
+
+function normalizeDated(c: FieldCandidate, kind: AgendaKind, ctx: ValidateContext): AgendaDatedFields {
+  const times = checkTimes(c, kind);
   const repeat = checkRepeat(c.repeat, datePart(times.start));
+  const { title, ...rest } = commonFields(c, ctx);
   return {
-    kind, title: checkTitle(c.title), ...times, timezone: checkZone(c.timezone),
-    ...(location ? { location } : {}), ...(notes ? { notes } : {}), ...(projectId ? { projectId } : {}),
+    kind, title, ...times, timezone: checkZone(c.timezone), ...rest,
     reminders: checkReminders(c.reminders ?? []), ...(repeat ? { repeat } : {}),
   };
+}
+
+/** Check and normalize a full set of fields; throws an `AgendaError` naming the first problem. A task
+ *  without a start is undated; an event needs one. */
+export function normalizeFields(c: FieldCandidate, ctx: ValidateContext): AgendaFields {
+  const kind = checkKind(c.kind);
+  return kind === 'task' && isBlank(c.start) ? normalizeUndated(c, ctx) : normalizeDated(c, kind, ctx);
 }
 
 /** Override text fields share the item limits. */

@@ -2,9 +2,9 @@
 // are marked sent silently, and when the next one falls due. Bookkeeping is per occurrence and
 // against the anchor it was computed for, so moving an item re-arms its reminders.
 
-import type { AgendaFile, AgendaItem, AgendaReminderFired, AgendaReminderState, AgendaTimedItem } from '@core/types/agenda.js';
+import type { AgendaFile, AgendaItem, AgendaReminderFired, AgendaReminderState, AgendaDatedItem } from '@core/types/agenda.js';
 import { RECENT_FIRED_CAP } from '@store/agenda-repo.js';
-import { isTimed } from './agenda-validate.js';
+import { isDated } from './agenda-validate.js';
 import { expand, type Occurrence } from './recurrence.js';
 
 /** A reminder whose anchor passed less than this long ago still goes out (late, worded as "now"). */
@@ -14,7 +14,7 @@ const DAY = 86_400_000;
 
 export interface FiredReminder {
   fired: AgendaReminderFired;
-  item: AgendaTimedItem;
+  item: AgendaDatedItem;
 }
 
 interface ItemPlan {
@@ -37,7 +37,7 @@ function earliest(a: number | null, b: number | null): number | null {
   return b === null ? a : Math.min(a, b);
 }
 
-function firedRecord(item: AgendaTimedItem, occ: Occurrence, offset: number, now: number): AgendaReminderFired {
+function firedRecord(item: AgendaDatedItem, occ: Occurrence, offset: number, now: number): AgendaReminderFired {
   return {
     id: `${item.id}@${occ.date}:${occ.anchorAt}:${offset}`,
     itemId: item.id, occurrence: occ.date, kind: item.kind, title: occ.title, timezone: item.timezone,
@@ -49,14 +49,14 @@ function firedRecord(item: AgendaTimedItem, occ: Occurrence, offset: number, now
 }
 
 /** Occurrences whose anchor lies in [now − catch-up, now + largest offset + a day]. */
-function candidates(item: AgendaTimedItem, now: number): Occurrence[] {
+function candidates(item: AgendaDatedItem, now: number): Occurrence[] {
   if (item.reminders.length === 0 || (!item.repeat && item.status === 'done')) return [];
   const horizon = now + Math.max(...item.reminders) * MINUTE + DAY;
   return expand(item, now - CATCH_UP_MS - DAY, horizon)
     .filter((o) => o.status === 'open' && o.anchorAt >= now - CATCH_UP_MS && o.anchorAt <= horizon);
 }
 
-function planOccurrence(item: AgendaTimedItem, occ: Occurrence, now: number, plan: ItemPlan): void {
+function planOccurrence(item: AgendaDatedItem, occ: Occurrence, now: number, plan: ItemPlan): void {
   const prev = item.reminderState[occ.date];
   const st: AgendaReminderState = prev && prev.anchorAt === occ.anchorAt ? { ...prev, fired: [...prev.fired] } : { anchorAt: occ.anchorAt, fired: [] };
   const pending = item.reminders.filter((o) => !st.fired.includes(o));
@@ -71,7 +71,7 @@ function planOccurrence(item: AgendaTimedItem, occ: Occurrence, now: number, pla
   else plan.reset.add(occ.date);
 }
 
-function planItem(item: AgendaTimedItem, now: number): ItemPlan {
+function planItem(item: AgendaDatedItem, now: number): ItemPlan {
   const plan: ItemPlan = { state: {}, reset: new Set(), fired: [], nextDueAt: null };
   for (const occ of candidates(item, now)) planOccurrence(item, occ, now, plan);
   // Keep recent bookkeeping for occurrences outside the window (an anchor just past, a moved one).
@@ -84,7 +84,7 @@ function planItem(item: AgendaTimedItem, now: number): ItemPlan {
 /** Memos have no time and never remind. */
 export function planReminders(items: AgendaItem[], now: number): ReminderPlan {
   const out: ReminderPlan = { states: new Map(), fired: [], nextDueAt: null };
-  for (const item of items.filter(isTimed)) {
+  for (const item of items.filter(isDated)) {
     const plan = planItem(item, now);
     out.fired.push(...plan.fired);
     out.nextDueAt = earliest(out.nextDueAt, plan.nextDueAt);

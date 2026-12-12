@@ -85,10 +85,10 @@ import type { Waitpoint } from '@store/waitpoint-repo.js';
 import type { MonitorRecord } from '@store/monitor-repo.js';
 import type { AgendaService } from '@domain/agenda/agenda-service.js';
 export type {
-  AgendaKind, AgendaTimedKind, AgendaStatus, AgendaFreq, AgendaScope, AgendaRepeat, AgendaOverride, AgendaCreatedBy,
+  AgendaKind, AgendaStatus, AgendaFreq, AgendaScope, AgendaRepeat, AgendaOverride, AgendaCreatedBy,
   AgendaSettings, AgendaSettingsPatch, AgendaReminderFired, AgendaItemInput, AgendaPatch, AgendaItemInfo,
   AgendaOccurrenceInfo, AgendaListResult, AgendaUpdateInput, AgendaImportAction, AgendaImportRequest,
-  AgendaImportResult, AgendaExportRequest, AgendaExportResult, AgendaMemosQuery,
+  AgendaImportResult, AgendaExportRequest, AgendaExportResult, AgendaTasksQuery,
 } from '@core/types/agenda.js';
 import type {
   AgendaExportResult, AgendaImportResult, AgendaItemInfo, AgendaListResult, AgendaReminderFired, AgendaSettings,
@@ -1901,7 +1901,7 @@ export interface QueryReturnMap {
   'monitors.list': MonitorInfo[];
   'agenda.list': AgendaListResult;
   'agenda.get': AgendaItemInfo;
-  'agenda.memos': AgendaItemInfo[];
+  'agenda.tasks': AgendaItemInfo[];
   'agenda.settings': AgendaSettings;
   'agenda.recentReminders': AgendaReminderFired[];
   'agenda.exportIcs': AgendaExportResult;
