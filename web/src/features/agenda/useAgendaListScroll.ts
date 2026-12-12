@@ -3,7 +3,7 @@ import { monthAtScroll, monthKey, monthOfKey, type ListJump, type TimelineMonth 
 import type { AgendaController } from './useAgendaController';
 
 // The continuous list's scrolling, over the DOM the list renders:
-//   [data-agenda-month="YYYY-MM"]       a month's section, its sticky [data-agenda-separator] first
+//   [data-agenda-month="YYYY-MM"]       a month's section, its [data-agenda-separator] first
 //   [data-agenda-section="YYYY-MM-DD"]  a day's group
 //   [data-agenda-today]                 the overdue bar and today's group: the list's home
 //   [data-agenda-anchor]                the blocks the scroll position holds on to
@@ -84,13 +84,11 @@ function jumpReady(jump: ListJump, months: TimelineMonth[]): boolean {
   return months.some((m) => m.key === key && m.loaded);
 }
 
-/** Where a jump scrolls to; a day lands just under its month's sticky separator. */
+/** Where a jump scrolls to: the target's top at the top of the list. */
 function jumpTop(scroller: HTMLElement, jump: ListJump): number | null {
   const el = jumpSelectors(jump).map((selector) => scroller.querySelector(selector)).find(Boolean);
   if (!el) return null;
-  const separator = scroller.querySelector<HTMLElement>('[data-agenda-separator]');
-  const under = el.hasAttribute('data-agenda-month') ? 0 : separator?.offsetHeight ?? 0;
-  return Math.max(0, offsetIn(scroller, el) - under);
+  return Math.max(0, offsetIn(scroller, el));
 }
 
 /** True once the jump is made; false while its month loads or the list cannot scroll that far yet. */

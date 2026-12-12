@@ -9,7 +9,8 @@ import { CloseGlyph } from './AgendaGlyphs';
 import type { AgendaEditor, ScopePrompt } from './useAgendaEditor';
 
 // The editor as a panel: the desktop modal docks it on the right, the mobile sheet fills with it.
-// Saving or deleting one occurrence of a repeating item swaps the footer for the scope choice.
+// The desktop footer reads Delete (red, left) | Mark done (tasks) | Cancel · Save; saving or
+// deleting one occurrence of a repeating item swaps it for the scope choice.
 
 const SCOPE_KEY: Record<AgendaScope, keyof Vocab> = { this: 'agScopeThis', following: 'agScopeFollowing', all: 'agScopeAll' };
 
@@ -58,7 +59,7 @@ function Provenance({ editor, onOpenSession }: Pick<AgendaEditorPanelProps, 'edi
   );
 }
 
-/** Flips a saved deadline (the opened occurrence of a repeating one) at once; no scope question. */
+/** Flips a saved task (the opened occurrence of a repeating one) at once; no scope question. */
 function DoneButton({ editor, pending, style }: Pick<AgendaEditorPanelProps, 'editor' | 'pending'> & { style?: CSSProperties }) {
   const L = useVocab();
   const subject = editor.doneSubject;
@@ -81,7 +82,8 @@ function Footer({ editor, pending }: Pick<AgendaEditorPanelProps, 'editor' | 'pe
   const editing = state.target.mode === 'edit';
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-      {editing && <Button variant="danger-outline" data-agenda-delete disabled={pending} onClick={() => void editor.remove()}>{L.agDelete}</Button>}
+      {editing && <Button variant="ghost" data-agenda-delete disabled={pending} onClick={() => void editor.remove()}
+        style={{ color: 'var(--proto-danger)', paddingLeft: 6, paddingRight: 6, marginLeft: -6 }}>{L.agDelete}</Button>}
       <DoneButton editor={editor} pending={pending} />
       <Button variant="secondary" onClick={editor.close} style={{ marginLeft: 'auto' }}>{L.cancel}</Button>
       <Button variant="primary" data-agenda-save disabled={pending} onClick={() => void editor.save()}>{editing ? L.agSave : L.agCreate}</Button>
@@ -89,22 +91,19 @@ function Footer({ editor, pending }: Pick<AgendaEditorPanelProps, 'editor' | 'pe
   );
 }
 
-function DesktopLayout(props: AgendaEditorPanelProps & { title: string }) {
+function DesktopLayout(props: AgendaEditorPanelProps) {
   const L = useVocab();
   const { editor } = props;
   const state = editor.state!;
+  const close = <IconButton label={L.cmClose} size={26} onClick={editor.close}><CloseGlyph size={12} /></IconButton>;
   return (
     <div data-agenda-editor={state.target.mode} style={{ display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 10px 8px 16px', flex: 'none' }}>
-        <span style={{ fontSize: 14, fontWeight: 620, color: 'var(--proto-ink)' }}>{props.title}</span>
-        <IconButton label={L.cmClose} size={26} onClick={editor.close} style={{ marginLeft: 'auto' }}><CloseGlyph size={12} /></IconButton>
-      </div>
-      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '4px 16px 16px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <Provenance editor={editor} onOpenSession={props.onOpenSession} />
+      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '12px 16px 16px' }}>
         <AgendaEditorFields form={state.form} errors={editor.errors} showRequired={state.showRequired} projects={props.projects}
-          settings={props.settings} onChange={editor.change} />
+          settings={props.settings} onChange={editor.change} aside={close}
+          footer={<Provenance editor={editor} onOpenSession={props.onOpenSession} />} />
       </div>
-      <div style={{ flex: 'none', padding: '10px 16px 14px', borderTop: '1px solid var(--proto-line-2)' }}>
+      <div style={{ flex: 'none', padding: '10px 16px 12px', borderTop: '1px solid var(--proto-line-2)' }}>
         <Footer editor={editor} pending={props.pending} />
       </div>
     </div>
@@ -120,7 +119,7 @@ function MobileLayout(props: AgendaEditorPanelProps & { title: string }) {
   const editing = state.target.mode === 'edit';
   const prompt = state.prompt;
   return (
-    <div data-agenda-editor={state.target.mode} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+    <div data-agenda-editor={state.target.mode} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <Button variant="ghost" onClick={editor.close}>{L.cancel}</Button>
         <span style={{ flex: 1, textAlign: 'center', fontSize: 15, fontWeight: 620, color: 'var(--proto-ink)' }}>{props.title}</span>
@@ -128,9 +127,8 @@ function MobileLayout(props: AgendaEditorPanelProps & { title: string }) {
       </div>
       {prompt && <AgendaScopePrompt prompt={prompt} onCancel={editor.dismissPrompt}
         onPick={(scope) => void (prompt.action === 'save' ? editor.save(scope) : editor.remove(scope))} />}
-      <Provenance editor={editor} onOpenSession={props.onOpenSession} />
       <AgendaEditorFields form={state.form} errors={editor.errors} showRequired={state.showRequired} projects={props.projects}
-        settings={props.settings} onChange={editor.change} />
+        settings={props.settings} onChange={editor.change} footer={<Provenance editor={editor} onOpenSession={props.onOpenSession} />} />
       {editing && !prompt && <div style={{ display: 'flex', gap: 8 }}>
         <DoneButton editor={editor} pending={pending} style={{ flex: 1 }} />
         <Button variant="danger-outline" data-agenda-delete disabled={pending} onClick={() => void editor.remove()} style={{ flex: 1 }}>{L.agDelete}</Button>
@@ -146,7 +144,7 @@ export function AgendaEditorPanel(props: AgendaEditorPanelProps): JSX.Element | 
   const title = state.target.mode === 'edit' ? L.agEditItem : L.agNewItem;
   return (
     <FieldVariantContext.Provider value={props.variant}>
-      {props.variant === 'desktop' ? <DesktopLayout {...props} title={title} /> : <MobileLayout {...props} title={title} />}
+      {props.variant === 'desktop' ? <DesktopLayout {...props} /> : <MobileLayout {...props} title={title} />}
     </FieldVariantContext.Provider>
   );
 }

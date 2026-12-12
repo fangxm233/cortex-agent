@@ -7,18 +7,19 @@ import {
   dateRange, doneToggleInput, gridWindow, groupByDay, listJumpFor, listSections, monthGrid, monthOf, monthOfKey, occurrenceKey,
   sameMonth, shiftMonth, weekStartFor, type GridDay, type ListJump, type ListSection, type MonthCursor, type WeekStart,
 } from './agenda-vm';
+import type { TaskRow } from './agenda-task-vm';
 import { useAgendaEditor, type AgendaEditor } from './useAgendaEditor';
 import { useAgendaItem, useAgendaList, useAgendaMutations, useAgendaSettings, type AgendaMutations } from './useAgendaResource';
-import { useAgendaMemos, type AgendaMemos } from './useAgendaMemos';
+import { rowOccurrence, useAgendaTasks, type AgendaTasks } from './useAgendaTasks';
 import { useAgendaTimeline, type AgendaTimeline, type ListRequest } from './useAgendaTimeline';
-import type { AgendaItemInfo, AgendaListResult, AgendaSettings } from './agenda-types';
+import type { AgendaListResult, AgendaSettings } from './agenda-types';
 
 // One agenda surface's state: which month and view, the project filter, the data, and the editor.
 // The month view reads one grid query; the list reads the continuous timeline, which scrolls on
-// the jumps navigation asks for (Today, ‹ ›, switching views, the overdue bar); the Memos tab reads
-// the undated memos. Shared by the desktop modal and the mobile screen.
+// the jumps navigation asks for (Today, ‹ ›, switching views); the Tasks tab reads every task, dated
+// or not. Shared by the desktop modal and the mobile screen.
 
-export type AgendaView = 'month' | 'list' | 'memos';
+export type AgendaView = 'month' | 'list' | 'tasks';
 
 export interface AgendaFocus {
   itemId: string;
@@ -55,7 +56,7 @@ export interface AgendaController {
   days: Map<string, AgendaOccurrenceInfo[]>;
   sections: ListSection[];
   timeline: AgendaTimeline;
-  memos: AgendaMemos;
+  tasks: AgendaTasks;
   data: AgendaListResult | undefined;
   loadFailed: boolean;
   settings: AgendaSettings | undefined;
@@ -63,10 +64,10 @@ export interface AgendaController {
   editor: AgendaEditor;
   selectedKey: string | null;
   openOccurrence: (o: AgendaOccurrenceInfo) => void;
-  openMemo: (memo: AgendaItemInfo) => void;
-  /** The memo open in the editor, highlighted in the Memos tab. */
-  selectedMemoId: string | null;
-  /** A new item: on `date`, or a memo in the Memos tab. */
+  openTask: (row: TaskRow) => void;
+  /** The task open in the editor, highlighted in the Tasks tab. */
+  selectedTaskId: string | null;
+  /** A new item: on `date`, or an undated task in the Tasks tab. */
   newOn: (date?: string) => void;
   toggleDone: (o: AgendaOccurrenceInfo) => void;
 }
@@ -80,7 +81,7 @@ function useMonthWindow(cursor: MonthCursor, weekStart: WeekStart, zone: string,
 }
 
 function useFocus(focus: AgendaFocus | null | undefined, data: AgendaListResult | undefined, editor: AgendaEditor,
-  reveal: (date: string) => void, showMemos: () => void) {
+  reveal: (date: string) => void, showTasks: () => void) {
   const item = useAgendaItem(focus?.itemId ?? null);
   const [handled, setHandled] = useState<string | null>(null);
   const key = focus ? `${focus.itemId}@${focus.occurrence ?? ''}` : null;
@@ -88,13 +89,13 @@ function useFocus(focus: AgendaFocus | null | undefined, data: AgendaListResult 
     if (!focus || !item || handled === key || item.id !== focus.itemId) return;
     const occurrence = data?.occurrences.find((o) => o.itemId === item.id && o.occurrence === focus.occurrence)
       ?? data?.overdue.find((o) => o.itemId === item.id && o.occurrence === focus.occurrence);
-    // A memo has no day to scroll to: the Memos tab shows it instead.
+    // An undated task has no day to scroll to: the Tasks tab shows it instead.
     const date = focus.occurrence || item.start?.slice(0, 10);
-    if (item.kind === 'memo') showMemos();
-    else if (date && parseDateKey(date)) reveal(date);
+    if (!date) showTasks();
+    else if (parseDateKey(date)) reveal(date);
     editor.open({ mode: 'edit', item, occurrence });
     setHandled(key);
-  }, [focus, item, data, handled, key, editor, reveal, showMemos]);
+  }, [focus, item, data, handled, key, editor, reveal, showTasks]);
 }
 
 function useToggleDone(mutations: AgendaMutations, onError: AgendaControllerOptions['onError']) {
@@ -129,7 +130,7 @@ function useNavigation(initialView: AgendaView, zone: string) {
     goToday: () => { setCursor(thisMonth()); jumpTo({ kind: 'today' }); },
     followMonth: useCallback((month: MonthCursor) => setCursor((c) => (sameMonth(c, month) ? c : month)), []),
     reveal: useCallback((date: string) => { setCursor(monthOfKey(date)); jumpTo({ kind: 'date', date }); }, [jumpTo]),
-    showMemos: useCallback(() => setViewState('memos'), []),
+    showTasks: useCallback(() => setViewState('tasks'), []),
   };
 }
 
@@ -152,14 +153,14 @@ export function useAgendaController(options: AgendaControllerOptions): AgendaCon
   const zone = useMemo(deviceTimeZone, []);
   const now = useNowTick(true, 60_000);
   const weekStart = weekStartFor(useLang());
-  const { reveal, showMemos, ...nav } = useNavigation(options.initialView, zone);
-  const agendaData = useAgendaData({ reveal, showMemos, ...nav }, zone, weekStart, now);
+  const { reveal, showTasks, ...nav } = useNavigation(options.initialView, zone);
+  const agendaData = useAgendaData({ reveal, showTasks, ...nav }, zone, weekStart, now);
   const settings = useAgendaSettings();
   const mutations = useAgendaMutations();
   const editor = useAgendaEditor({ settings, displayZone: zone, projectId: options.projectId, mutations, onError: options.onError });
-  const inMemos = nav.view === 'memos';
-  const memos = useAgendaMemos({ enabled: inMemos, projectFilter: nav.projectFilter, mutations, onError: options.onError });
-  useFocus(options.focus, agendaData.data, editor, reveal, showMemos);
+  const inTasks = nav.view === 'tasks';
+  const tasks = useAgendaTasks({ enabled: inTasks, projectFilter: nav.projectFilter, displayZone: zone, now, mutations, onError: options.onError });
+  useFocus(options.focus, agendaData.data, editor, reveal, showTasks);
   const items = agendaData.data?.items;
   const openOccurrence = useCallback((o: AgendaOccurrenceInfo) => {
     const item = items?.find((candidate) => candidate.id === o.itemId);
@@ -167,13 +168,13 @@ export function useAgendaController(options: AgendaControllerOptions): AgendaCon
   }, [items, editor]);
   const target = editor.state?.target;
   return {
-    ...nav, ...agendaData, displayZone: zone, weekStart, now, settings, mutations, editor, memos,
-    loadFailed: inMemos ? memos.loadFailed : agendaData.loadFailed,
+    ...nav, ...agendaData, displayZone: zone, weekStart, now, settings, mutations, editor, tasks,
+    loadFailed: inTasks ? tasks.loadFailed : agendaData.loadFailed,
     selectedKey: target?.mode === 'edit' && target.occurrence ? occurrenceKey(target.occurrence) : null,
-    selectedMemoId: target?.mode === 'edit' && target.item.kind === 'memo' ? target.item.id : null,
+    selectedTaskId: target?.mode === 'edit' && target.item.kind === 'task' ? target.item.id : null,
     openOccurrence,
-    openMemo: useCallback((memo: AgendaItemInfo) => editor.open({ mode: 'edit', item: memo }), [editor]),
-    newOn: (date) => editor.open(inMemos ? { mode: 'create', kind: 'memo' } : { mode: 'create', date }),
+    openTask: useCallback((row: TaskRow) => editor.open({ mode: 'edit', item: row.item, occurrence: rowOccurrence(row) }), [editor]),
+    newOn: (date) => editor.open(inTasks ? { mode: 'create', kind: 'task', undated: true } : { mode: 'create', date }),
     toggleDone: useToggleDone(mutations, options.onError),
   };
 }

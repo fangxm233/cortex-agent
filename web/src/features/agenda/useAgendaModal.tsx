@@ -7,8 +7,10 @@ import { useCurrentProject } from '@/features/projects/CurrentProjectProvider';
 import { useSelectedSession } from '@/features/session/state/SelectedSessionProvider';
 import { AgendaModal } from './AgendaModal';
 import { AgendaImportSurface } from './AgendaImportPanel';
+import { AgendaSettingsPanel } from './AgendaSettingsFields';
 import { useAgendaErrorToast } from './useAgendaErrorToast';
 import { useAgendaController, type AgendaFocus } from './useAgendaController';
+import type { AgendaSettingsPatch } from './agenda-types';
 import { useAgendaExport } from './useAgendaIcs';
 import { useAgendaProjects } from './useAgendaProjects';
 
@@ -42,6 +44,8 @@ function useOpenSession(onClose: () => void): (sessionId: string) => void {
   }, [client, navigate, onClose, setCurrentProject, setSelectedSession]);
 }
 
+type SidePanel = 'import' | 'settings' | null;
+
 function AgendaSurface({ request, onClose }: { request: AgendaModalRequest; onClose: () => void }) {
   const L = useVocab();
   const onError = useAgendaErrorToast();
@@ -49,14 +53,17 @@ function AgendaSurface({ request, onClose }: { request: AgendaModalRequest; onCl
   const agenda = useAgendaController({ initialView: 'month', projectId: projects.current, focus: request.focus, onError });
   const exportIcs = useAgendaExport();
   const openSession = useOpenSession(onClose);
-  const [importing, setImporting] = useState(false);
-  const importPanel = importing
-    ? <AgendaImportSurface projects={projects.editorOptions} variant="desktop" onError={onError} onClose={() => setImporting(false)} />
-    : null;
+  const [side, setSide] = useState<SidePanel>(null);
+  const closeSide = () => setSide(null);
+  const showSide = (panel: SidePanel) => { agenda.editor.close(); setSide(panel); };
+  const saveSettings = (patch: AgendaSettingsPatch) => { agenda.mutations.updateSettings(patch).catch((error) => onError(L.agSaveFailed, error)); };
+  const panels: Record<'import' | 'settings', JSX.Element> = {
+    import: <AgendaImportSurface projects={projects.editorOptions} variant="desktop" onError={onError} onClose={closeSide} />,
+    settings: <AgendaSettingsPanel settings={agenda.settings} onSave={saveSettings} onClose={closeSide} />,
+  };
   return (
-    <AgendaModal agenda={agenda} projectOptions={projects.filterOptions} editorProjects={projects.editorOptions} importPanel={importPanel}
-      onSaveSettings={(patch) => { agenda.mutations.updateSettings(patch).catch((error) => onError(L.agSaveFailed, error)); }}
-      onImport={() => { agenda.editor.close(); setImporting(true); }} onCloseImport={() => setImporting(false)}
+    <AgendaModal agenda={agenda} projectOptions={projects.filterOptions} editorProjects={projects.editorOptions}
+      sidePanel={side ? panels[side] : null} onImport={() => showSide('import')} onSettings={() => showSide('settings')} onCloseSide={closeSide}
       onExport={() => exportIcs(agenda.projectFilter || undefined)} onOpenSession={openSession} onClose={onClose} />
   );
 }

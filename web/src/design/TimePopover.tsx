@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { clockSlots, parseClockInput } from '@/lib/clock-input';
+import { clockSlots, parseClockInput } from '@/i18n/clock-input';
 import { MENU_FOCUS } from './MenuChrome';
 import { Popover, type PopoverProps } from './Popover';
 
@@ -25,10 +25,33 @@ function nearestSlot(slots: string[], clock: string): number {
   return at === -1 ? slots.length - 1 : Math.max(0, at - 1);
 }
 
-function Picker({ value, label, step, onPick }: { value: string; label: string; step: number; onPick: (clock: string) => void }) {
+/** The typed text, the highlighted slot, and the keys that move between them. */
+function usePickerState(value: string, step: number, onPick: (clock: string) => void) {
   const slots = useMemo(() => clockSlots(step), [step]);
   const [text, setText] = useState(value);
   const [active, setActive] = useState(() => nearestSlot(slots, value));
+  const typed = parseClockInput(text);
+  const type = (next: string) => {
+    setText(next);
+    const clock = parseClockInput(next);
+    if (clock) setActive(nearestSlot(slots, clock));
+  };
+  const walk = (delta: number) => {
+    const next = Math.min(slots.length - 1, Math.max(0, active + delta));
+    setActive(next);
+    setText(slots[next]);
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    const arrow = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (arrow) { event.preventDefault(); walk(arrow); return; }
+    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    if (typed) onPick(typed);
+  };
+  return { slots, text, active, typed, type, onKeyDown };
+}
+
+function SlotList({ slots, active, value, label, onPick }: { slots: string[]; active: number; value: string; label: string; onPick: (clock: string) => void }) {
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     list.current?.querySelector(`[data-time-slot="${slots[active]}"]`)?.scrollIntoView({ block: 'nearest' });
@@ -36,38 +59,32 @@ function Picker({ value, label, step, onPick }: { value: string; label: string; 
   useEffect(() => {
     list.current?.querySelector(`[data-time-slot="${slots[active]}"]`)?.scrollIntoView({ block: 'center' });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, on open
-  const typed = parseClockInput(text);
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      const next = Math.min(slots.length - 1, Math.max(0, active + (event.key === 'ArrowDown' ? 1 : -1)));
-      setActive(next);
-      setText(slots[next]);
-    } else if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-      event.preventDefault();
-      if (typed) onPick(typed);
-    }
-  };
+  return (
+    <div ref={list} role="listbox" aria-label={label} style={{ maxHeight: 196, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
+      {slots.map((slot, i) => (
+        <button key={slot} type="button" role="option" aria-selected={slot === value} data-time-slot={slot} tabIndex={-1}
+          className={`${MENU_FOCUS} hover:bg-proto-line-2`} onClick={() => onPick(slot)}
+          style={{
+            border: 0, borderRadius: 6, padding: '4px 8px', textAlign: 'left', cursor: 'pointer', font: 'inherit', fontSize: 12.5,
+            fontVariantNumeric: 'tabular-nums', background: i === active ? 'var(--proto-line-2)' : 'transparent',
+            color: slot === value ? 'var(--proto-accent)' : 'var(--proto-ink-2)', fontWeight: slot === value ? 620 : 400,
+          }}>{slot}</button>
+      ))}
+    </div>
+  );
+}
+
+function Picker({ value, label, step, onPick }: { value: string; label: string; step: number; onPick: (clock: string) => void }) {
+  const state = usePickerState(value, step, onPick);
   return (
     <div data-time-popover style={{ width: 132, display: 'flex', flexDirection: 'column', gap: 4 }}>
-      <input autoFocus value={text} aria-label={label} aria-invalid={!typed || undefined} inputMode="text" spellCheck={false}
-        onChange={(event) => { setText(event.target.value); const clock = parseClockInput(event.target.value); if (clock) setActive(nearestSlot(slots, clock)); }}
-        onKeyDown={onKeyDown}
+      <input autoFocus value={state.text} aria-label={label} aria-invalid={!state.typed || undefined} inputMode="text" spellCheck={false}
+        onChange={(event) => state.type(event.target.value)} onKeyDown={state.onKeyDown}
         style={{
           height: 28, boxSizing: 'border-box', padding: '0 8px', borderRadius: 6, font: 'inherit', fontSize: 13, fontVariantNumeric: 'tabular-nums',
-          border: `1px solid ${typed ? 'var(--proto-line-3)' : 'var(--proto-danger)'}`, background: 'var(--proto-card)', color: 'var(--proto-ink)', outline: 'none',
+          border: `1px solid ${state.typed ? 'var(--proto-line-3)' : 'var(--proto-danger)'}`, background: 'var(--proto-card)', color: 'var(--proto-ink)', outline: 'none',
         }} />
-      <div ref={list} role="listbox" aria-label={label} style={{ maxHeight: 196, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
-        {slots.map((slot, i) => (
-          <button key={slot} type="button" role="option" aria-selected={slot === value} data-time-slot={slot} tabIndex={-1}
-            className={`${MENU_FOCUS} hover:bg-proto-line-2`} onClick={() => onPick(slot)}
-            style={{
-              border: 0, borderRadius: 6, padding: '4px 8px', textAlign: 'left', cursor: 'pointer', font: 'inherit', fontSize: 12.5,
-              fontVariantNumeric: 'tabular-nums', background: i === active ? 'var(--proto-line-2)' : 'transparent',
-              color: slot === value ? 'var(--proto-accent)' : 'var(--proto-ink-2)', fontWeight: slot === value ? 620 : 400,
-            }}>{slot}</button>
-        ))}
-      </div>
+      <SlotList slots={state.slots} active={state.active} value={value} label={label} onPick={onPick} />
     </div>
   );
 }

@@ -49,24 +49,25 @@ function clockText(fired: AgendaReminderFired, displayZone: string, L: Vocab, da
   return dated ? `${monthDay(zonedDateKey(fired.anchorAt, displayZone), L)} ${clock}` : clock;
 }
 
-/** An all-day item: today, tomorrow, or how many days off with its date. */
+/** An all-day item: today, tomorrow, or how many days off with its date (a task: due then). */
 function allDayParts(fired: AgendaReminderFired, displayZone: string, L: Vocab): string[] {
   const days = daysBetween(zonedDateKey(fired.firedAt, displayZone), fired.start);
-  if (days <= 0) return [L.timeToday];
-  if (days === 1) return [L.agTomorrow];
+  const task = fired.kind === 'task';
+  if (days <= 0) return [task ? L.agDueToday : L.timeToday];
+  if (days === 1) return [task ? L.agDueTomorrow : L.agTomorrow];
   const span = leadSpan(days * 1440, L);
   return [fired.kind === 'task' ? fmt(L.agTaskDueIn, { span }) : fmt(L.agEventInDays, { span }), monthDay(fired.start, L)];
 }
 
 /** What comes before the location: `15 分钟后 · 10:00`, `还有 3 天 · 12月20日 10:00`, `现在 · 10:00`,
- *  `还有 1 天截止 · 12月14日 23:59`, `现在截止 · 23:59`; an all-day item by its date. */
+ *  `还有 1 天截止 · 12月14日 23:59`, `现在截止`; an all-day item by its date. */
 function whenParts(fired: AgendaReminderFired, displayZone: string, L: Vocab): string[] {
   if (!fired.start.includes('T')) return allDayParts(fired, displayZone, L);
   const soon = fired.minutesBefore > 0;
   const dated = fired.minutesBefore >= 1440;
   const clock = clockText(fired, displayZone, L, dated);
   const span = leadSpan(fired.minutesBefore, L);
-  if (fired.kind === 'task') return [soon ? fmt(L.agTaskDueIn, { span }) : L.agDueNow, clock];
+  if (fired.kind === 'task') return soon ? [fmt(L.agTaskDueIn, { span }), clock] : [L.agDueNow];
   if (!soon) return [L.agNow, clock];
   return [fmt(dated ? L.agEventInDays : L.agEventIn, { span }), clock];
 }

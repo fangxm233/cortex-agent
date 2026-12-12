@@ -1,53 +1,58 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { MC } from '@/design/mobile-tokens';
 import { fmt } from '@/i18n/fmt';
 import { useVocab } from '@/i18n';
-import { dateLabel, monthTitle, type ListSection, type OverdueBar, type TimelineMonth } from './agenda-vm';
-import { ChevronGlyph } from './AgendaGlyphs';
+import { zonedDateKey } from '@/lib/zoned-time';
+import { dayHeading, monthTitle, type ListSection, type OverdueBar, type TimelineMonth } from './agenda-vm';
 import type { AgendaController } from './useAgendaController';
 import { useAgendaListScroll } from './useAgendaListScroll';
 
-// The list as one scroll through past and future months: a small sticky separator per month, the
-// days with items under it, and today's group as the list's home, with a bar above it while
-// deadlines are overdue. The desktop modal and the phone each draw a day their own way.
+// The list as one scroll through past and future months: a hairline with the month's name between
+// months, each day with items under a heading that says how far away it is, and today's group as
+// the list's home. While tasks are overdue, one red line above today counts them and leads to the
+// Tasks tab. The desktop modal and the phone each draw a day's rows their own way.
 
 export type TimelineVariant = 'desktop' | 'mobile';
 
 interface TimelineContext {
   variant: TimelineVariant;
-  renderDay: (day: ListSection) => ReactNode;
-  bar: OverdueBar | null;
-  onJumpOverdue: () => void;
+  today: string;
+  renderRows: (day: ListSection) => ReactNode;
+  overdue: OverdueBar | null;
+  onShowTasks: () => void;
 }
 
-// A separator pins over its own month's rows: on the desktop sheet a card surface that hides them at
-// every glass strength; on the phone the frosted glass the screen header takes over scrolled rows.
-const SEPARATOR: Record<TimelineVariant, CSSProperties> = {
-  desktop: { padding: '5px 10px', background: 'var(--proto-card)' },
-  mobile: { padding: '5px 14px', background: MC.glass, backdropFilter: MC.glassFilter, WebkitBackdropFilter: MC.glassFilter },
-};
-
-const FAINT_PADDING: Record<TimelineVariant, string> = { desktop: '8px 10px', mobile: '10px 14px' };
-
-const BAR: Record<TimelineVariant, CSSProperties> = {
-  desktop: { width: 'calc(100% - 12px)', margin: '8px 6px 0', padding: '5px 10px' },
-  mobile: { width: 'calc(100% - 28px)', margin: '12px 14px 0', padding: '9px 12px' },
-};
+const INSET: Record<TimelineVariant, string> = { desktop: '2px', mobile: '6px' };
 
 function FaintLine({ variant, anchor, children }: { variant: TimelineVariant; anchor?: string; children: ReactNode }) {
-  return <div data-agenda-anchor={anchor} style={{ padding: FAINT_PADDING[variant], fontSize: 12, color: 'var(--proto-faint)' }}>{children}</div>;
+  return <div data-agenda-anchor={anchor} style={{ padding: `3px ${variant === 'mobile' ? 6 : 8}px 6px`, fontSize: 12.5, color: 'var(--proto-faint)' }}>{children}</div>;
 }
 
-function OverdueBarButton({ bar, variant, onJump }: { bar: OverdueBar; variant: TimelineVariant; onJump: () => void }) {
+function OverdueLine({ overdue, variant, onShowTasks }: { overdue: OverdueBar; variant: TimelineVariant; onShowTasks: () => void }) {
   const L = useVocab();
   return (
-    <button type="button" data-agenda-overdue-bar onClick={onJump} style={{
-      display: 'flex', alignItems: 'center', gap: 6, boxSizing: 'border-box', border: 0, borderRadius: 8, cursor: 'pointer',
-      background: 'var(--proto-danger-bg)', color: 'var(--proto-danger)', fontSize: 12, fontWeight: 600, textAlign: 'left', ...BAR[variant],
+    <button type="button" data-agenda-overdue-line onClick={onShowTasks} className="hover:underline" style={{
+      display: 'flex', alignItems: 'center', gap: 6, border: 0, background: 'transparent', cursor: 'pointer', font: 'inherit',
+      padding: `8px ${INSET[variant]} 2px`, fontSize: 12.5, color: 'var(--proto-danger)', textAlign: 'left',
     }}>
-      <ChevronGlyph dir="up" size={11} />
-      {fmt(L.agOverdueBar, { n: bar.count, date: dateLabel(bar.date, L) })}
+      <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: 3, background: 'currentColor' }} />
+      {fmt(L.agOverdueLine, { n: overdue.count })}
+      <span style={{ color: 'var(--proto-faint)' }}>· {L.agSeeTasks}</span>
     </button>
+  );
+}
+
+function DayHead({ day, ctx }: { day: ListSection; ctx: TimelineContext }) {
+  const L = useVocab();
+  const { label, relative } = dayHeading(day.key, ctx.today, L);
+  const today = day.key === ctx.today;
+  return (
+    <div style={{
+      display: 'flex', alignItems: 'baseline', gap: 8, padding: `${ctx.variant === 'mobile' ? 10 : 12}px ${INSET[ctx.variant]} 3px`,
+      fontSize: 12.5, fontWeight: 600, color: today ? 'var(--proto-accent)' : 'var(--proto-ink-2)',
+    }}>
+      {label}
+      {relative && <span style={{ fontWeight: 400, fontSize: 12, color: 'var(--proto-faint)' }}>{relative}</span>}
+    </div>
   );
 }
 
@@ -55,8 +60,8 @@ function DayBlock({ day, ctx }: { day: ListSection; ctx: TimelineContext }) {
   const L = useVocab();
   return (
     <section data-agenda-section={day.key} data-agenda-anchor={`d:${day.key}`}>
-      {ctx.renderDay(day)}
-      {!day.rows.length && <FaintLine variant={ctx.variant}>{L.agEmpty}</FaintLine>}
+      <DayHead day={day} ctx={ctx} />
+      {day.rows.length ? ctx.renderRows(day) : <FaintLine variant={ctx.variant}>{L.agTodayEmpty}</FaintLine>}
     </section>
   );
 }
@@ -68,35 +73,39 @@ function MonthBody({ month, ctx }: { month: TimelineMonth; ctx: TimelineContext 
   }
   return <>{month.days.map((day) => (day.kind === 'today' ? (
     <div key={day.key} data-agenda-today>
-      {ctx.bar && <OverdueBarButton bar={ctx.bar} variant={ctx.variant} onJump={ctx.onJumpOverdue} />}
+      {ctx.overdue && <OverdueLine overdue={ctx.overdue} variant={ctx.variant} onShowTasks={ctx.onShowTasks} />}
       <DayBlock day={day} ctx={ctx} />
     </div>
   ) : <DayBlock key={day.key} day={day} ctx={ctx} />))}</>;
 }
 
+const SEPARATOR: CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, padding: '16px 2px 0', fontSize: 12, color: 'var(--proto-faint)' };
+
 export interface AgendaTimelineProps {
   agenda: AgendaController;
   variant: TimelineVariant;
-  /** A day's heading and rows; the timeline adds the empty line under today when it has none. */
-  renderDay: (day: ListSection) => ReactNode;
+  /** A day's rows; the timeline draws the heading, and the empty line under an empty today. */
+  renderRows: (day: ListSection) => ReactNode;
 }
 
-export function AgendaTimeline({ agenda, variant, renderDay }: AgendaTimelineProps): JSX.Element {
+export function AgendaTimeline({ agenda, variant, renderRows }: AgendaTimelineProps): JSX.Element {
   const L = useVocab();
   const scroll = useAgendaListScroll(agenda);
   const { months, overdue } = agenda.timeline;
   const ctx: TimelineContext = {
-    variant, renderDay, bar: overdue, onJumpOverdue: () => { if (overdue) agenda.jumpTo({ kind: 'date', date: overdue.date }); },
+    variant, renderRows, overdue, today: zonedDateKey(agenda.now, agenda.displayZone), onShowTasks: () => agenda.setView('tasks'),
   };
   return (
-    <div ref={scroll.scrollerRef} onScroll={scroll.onScroll} data-agenda-list style={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowAnchor: 'none' }}>
+    <div ref={scroll.scrollerRef} onScroll={scroll.onScroll} data-agenda-list style={{
+      flex: 1, minHeight: 0, overflowY: 'auto', overflowAnchor: 'none', padding: variant === 'mobile' ? '0 10px' : '0 18px',
+    }}>
       <div ref={scroll.beforeRef} aria-hidden="true" style={{ height: 1 }} />
       {months.map((month) => (
         <section key={month.key} data-agenda-month={month.key}>
-          <div data-agenda-separator style={{
-            position: 'sticky', top: 0, zIndex: 1, fontSize: 11.5, fontWeight: 600, color: 'var(--proto-muted)',
-            borderBottom: '1px solid var(--proto-line-2)', ...SEPARATOR[variant],
-          }}>{monthTitle(month.month, L)}</div>
+          <div data-agenda-separator style={SEPARATOR}>
+            {monthTitle(month.month, L)}
+            <span aria-hidden="true" style={{ flex: 1, height: 1, background: 'var(--proto-line)' }} />
+          </div>
           <MonthBody month={month} ctx={ctx} />
         </section>
       ))}

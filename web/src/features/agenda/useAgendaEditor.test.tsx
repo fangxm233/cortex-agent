@@ -13,11 +13,11 @@ const { useAgendaEditor } = await import('./useAgendaEditor');
 type Editor = ReturnType<typeof useAgendaEditor>;
 
 const series: AgendaItemInfo = {
-  id: 'ag_w', kind: 'deadline', title: 'Weekly report', allDay: false, start: '2026-12-01T17:00', timezone: 'UTC',
+  id: 'ag_w', kind: 'task', title: 'Weekly report', allDay: false, start: '2026-12-01T17:00', timezone: 'UTC',
   reminders: [], status: 'open', repeat: { freq: 'weekly', interval: 1 }, createdBy: { type: 'user' }, createdAt: 0, updatedAt: 0,
 };
 const occurrence: AgendaOccurrenceInfo = {
-  itemId: 'ag_w', occurrence: '2026-12-15', kind: 'deadline', title: 'Weekly report', allDay: false, timezone: 'UTC',
+  itemId: 'ag_w', occurrence: '2026-12-15', kind: 'task', title: 'Weekly report', allDay: false, timezone: 'UTC',
   start: '2026-12-15T17:00', startAt: Date.parse('2026-12-15T17:00:00Z'), status: 'open', repeating: true, overdue: false,
 };
 
@@ -43,6 +43,14 @@ describe('editor done button', () => {
     expect(editor.current!.state?.prompt).toBeNull();
     expect(editor.current!.doneSubject?.status).toBe('done');
     expect(editor.current!.state?.target).toMatchObject({ mode: 'edit', occurrence: { status: 'done' } });
+  });
+
+  it('opens a new undated task from the Tasks tab, and a dated one elsewhere', () => {
+    const { editor } = harness();
+    act(() => editor.current!.open({ mode: 'create', kind: 'task', undated: true }));
+    expect(editor.current!.state?.form).toMatchObject({ kind: 'task', undated: true });
+    act(() => editor.current!.open({ mode: 'create', date: '2026-12-20', kind: 'task' }));
+    expect(editor.current!.state?.form).toMatchObject({ kind: 'task', undated: false, startDate: '2026-12-20', startTime: '23:59' });
   });
 
   it('has no done button for an event', () => {

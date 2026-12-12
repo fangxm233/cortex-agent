@@ -1,5 +1,6 @@
 // Typed times for the time picker: what a person types ("9", "930", "9:30", "21.15", "9pm",
-// "下午3点") read as a 24-hour 'HH:mm', and the list of slots the picker offers.
+// "下午3点") read as a 24-hour 'HH:mm', and the list of slots the picker offers. It knows each
+// language's words for morning and afternoon, so it lives with the vocab.
 
 const pad = (n: number) => String(n).padStart(2, '0');
 

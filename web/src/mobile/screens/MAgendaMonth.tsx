@@ -2,19 +2,17 @@ import { useVocabOptional } from '@/i18n';
 import { MC, M_NUM } from '@/mobile/ui/kit';
 import type { AgendaOccurrenceInfo } from '@/features/agenda/agenda-types';
 import { weekdayHeaders, type GridDay, type WeekStart } from '@/features/agenda/agenda-vm';
-import { MILESTONE_COLOR } from '@/features/agenda/AgendaOccurrence';
+import { projectColor } from '@/features/agenda/agenda-color';
 
-// The phone's compact month: day numbers with up to three marks (dots for events, squares for
-// deadlines, a green ◆ for milestones, faint once done). Tapping a day filters the list under it; tapping it again clears.
+// The phone's compact month: day numbers with up to three marks in their project's colour — a dot
+// for an event, a ring for a task (red once overdue), faint once done. Tapping a day filters the
+// list under it; tapping it again clears.
 
 function dotStyle(o: AgendaOccurrenceInfo): React.CSSProperties {
   const done = o.status === 'done';
-  if (o.kind === 'milestone') return { width: 5, height: 5, borderRadius: 1, transform: 'rotate(45deg) scale(0.9)', background: MILESTONE_COLOR };
-  if (o.kind === 'deadline') {
-    const tone = done ? MC.faint : o.overdue ? 'var(--proto-danger)' : 'var(--proto-accent)';
-    return { width: 5, height: 5, borderRadius: 1.5, background: tone };
-  }
-  return { width: 5, height: 5, borderRadius: 3, background: done ? MC.faint : 'var(--proto-ink-3)' };
+  const color = done ? MC.faint : o.overdue ? 'var(--proto-danger)' : projectColor(o.projectId).solid;
+  if (o.kind === 'task') return { width: 5, height: 5, boxSizing: 'border-box', borderRadius: 3, border: `1.2px solid ${color}` };
+  return { width: 5, height: 5, borderRadius: 3, background: color };
 }
 
 function DayButton({ day, list, selected, onPick }: {

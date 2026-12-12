@@ -87,9 +87,9 @@ export function MAgendaScreen() {
   const [sheet, setSheet] = useState<Sheet>(null);
   const entries: MenuEntry[] = [
     { id: 'show-done', label: L.agShowDone, checked: agenda.showDone, run: () => agenda.setShowDone(!agenda.showDone) },
-    { id: 'settings', label: L.agSettings, run: () => setSheet('settings') },
     { id: 'import', label: L.agImportIcs, run: () => setSheet('import') },
     { id: 'export', label: L.agExportIcs, run: () => exportIcs(agenda.projectFilter || undefined) },
+    { id: 'settings', label: L.agOpenSettings, run: () => setSheet('settings') },
   ];
   return (
     <MAgendaView agenda={agenda} selectedDay={selectedDay}

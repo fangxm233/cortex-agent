@@ -26,10 +26,6 @@ export function CalendarGlyph({ size = 17 }: { size?: number }): JSX.Element {
   );
 }
 
-export function FlagGlyph({ size = 11 }: { size?: number }): JSX.Element {
-  return <Svg size={size}><path d="M3.5 14V2.5M3.5 3h8l-1.8 3 1.8 3h-8" /></Svg>;
-}
-
 export function RepeatGlyph({ size = 10 }: { size?: number }): JSX.Element {
   return (
     <Svg size={size} strokeWidth={1.7}>
@@ -45,17 +41,6 @@ const CHEVRON = {
 
 export function ChevronGlyph({ dir, size = 13 }: { dir: keyof typeof CHEVRON; size?: number }): JSX.Element {
   return <Svg size={size} strokeWidth={1.8}><path d={CHEVRON[dir]} /></Svg>;
-}
-
-/** The top bar's toothed cog, on the 24px tool frame: a ring of short strokes reads as a sun here. */
-export function GearGlyph({ size = 15 }: { size?: number }): JSX.Element {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" {...STROKE} strokeWidth={1.8}
-      style={{ display: 'block', flex: 'none' }}>
-      <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
-      <circle cx="12" cy="12" r="3" />
-    </svg>
-  );
 }
 
 export function CloseGlyph({ size = 13 }: { size?: number }): JSX.Element {
@@ -81,4 +66,38 @@ export function MoreGlyph({ size = 14 }: { size?: number }): JSX.Element {
 
 export function CheckGlyph({ size = 10 }: { size?: number }): JSX.Element {
   return <Svg size={size} strokeWidth={2.2}><path d="m3.5 8.5 3 3 6-7" /></Svg>;
+}
+
+// The editor's row icons, one per property (time, zone, repeat, reminders, place, project, notes).
+
+export function ClockGlyph({ size = 15 }: { size?: number }): JSX.Element {
+  return <Svg size={size} strokeWidth={1.4}><circle cx="8" cy="8" r="5.8" /><path d="M8 4.8V8l2.2 1.5" /></Svg>;
+}
+
+export function GlobeGlyph({ size = 15 }: { size?: number }): JSX.Element {
+  return <Svg size={size} strokeWidth={1.4}><circle cx="8" cy="8" r="5.8" /><path d="M2.4 8h11.2M8 2.2c1.7 1.6 2.4 3.6 2.4 5.8S9.7 12.2 8 13.8M8 2.2C6.3 3.8 5.6 5.8 5.6 8s.7 4.2 2.4 5.8" /></Svg>;
+}
+
+export function BellGlyph({ size = 15 }: { size?: number }): JSX.Element {
+  return <Svg size={size} strokeWidth={1.4}><path d="M4.2 11.2V7.4a3.8 3.8 0 0 1 7.6 0v3.8l1 1.3H3.2l1-1.3M6.6 14h2.8" /></Svg>;
+}
+
+export function PlaceGlyph({ size = 15 }: { size?: number }): JSX.Element {
+  return <Svg size={size} strokeWidth={1.4}><path d="M8 14s4.6-4.2 4.6-7.6a4.6 4.6 0 0 0-9.2 0C3.4 9.8 8 14 8 14Z" /><circle cx="8" cy="6.4" r="1.6" /></Svg>;
+}
+
+export function FolderGlyph({ size = 15 }: { size?: number }): JSX.Element {
+  return <Svg size={size} strokeWidth={1.4}><path d="M2.4 4.4c0-.6.5-1 1-1h3l1.4 1.5h4.8c.6 0 1 .4 1 1v6.2c0 .6-.4 1-1 1H3.4c-.5 0-1-.4-1-1Z" /></Svg>;
+}
+
+export function NotesGlyph({ size = 15 }: { size?: number }): JSX.Element {
+  return <Svg size={size} strokeWidth={1.4}><path d="M3 4h10M3 8h10M3 12h6.5" /></Svg>;
+}
+
+export function DateGlyph({ size = 13 }: { size?: number }): JSX.Element {
+  return <Svg size={size} strokeWidth={1.4}><rect x="2.5" y="3.4" width="11" height="10" rx="1.8" /><path d="M2.5 6.6h11M5.5 2v2.6M10.5 2v2.6" /></Svg>;
+}
+
+export function PlusSmallGlyph({ size = 11 }: { size?: number }): JSX.Element {
+  return <Svg size={size} strokeWidth={1.7}><path d="M8 3v10M3 8h10" /></Svg>;
 }

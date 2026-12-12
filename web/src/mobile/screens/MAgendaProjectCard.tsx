@@ -1,27 +1,21 @@
-import { useLangOptional, useVocabOptional } from '@/i18n';
+import { useVocabOptional } from '@/i18n';
 import { MC, M_NUM } from '@/mobile/ui/kit';
 import type { AgendaOccurrenceInfo } from '@/features/agenda/agenda-types';
-import { occurrenceCountdown, upcomingWhen } from '@/features/agenda/agenda-vm';
-import { KindMark, occurrenceColor } from '@/features/agenda/AgendaOccurrence';
+import { upcomingWhen } from '@/features/agenda/agenda-vm';
+import { EventDot, TaskRing } from '@/features/agenda/AgendaOccurrence';
 import type { AgendaUpcoming } from '@/features/agenda/useAgendaUpcoming';
 
-// The project page's agenda row: the next few items with their day and time; the card opens the
-// agenda, a row opens that item.
-
-function when(o: AgendaOccurrenceInfo, upcoming: AgendaUpcoming, copy: ReturnType<typeof useVocabOptional>, lang: ReturnType<typeof useLangOptional>): string {
-  if (o.overdue) return occurrenceCountdown(o, upcoming.now, copy, lang);
-  return upcomingWhen(o, upcoming.zone, upcoming.now, copy);
-}
+// The project page's agenda row: the next few items with their day and time (an overdue task's in
+// red); the card opens the agenda, a row opens that item.
 
 function Row({ o, upcoming, onOpenItem }: { o: AgendaOccurrenceInfo; upcoming: AgendaUpcoming; onOpenItem: (o: AgendaOccurrenceInfo) => void }) {
   const copy = useVocabOptional();
-  const lang = useLangOptional();
   return (
     <div data-agenda-card-row={`${o.itemId}@${o.occurrence}`} onClick={(event) => { event.stopPropagation(); onOpenItem(o); }}
       style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6, minHeight: 22 }}>
-      <span style={{ width: 13, display: 'grid', placeItems: 'center', flex: 'none' }}><KindMark o={o} /></span>
+      <span style={{ width: 13, display: 'grid', placeItems: 'center', flex: 'none' }}>{o.kind === 'task' ? <TaskRing task={o} size={10} /> : <EventDot projectId={o.projectId} />}</span>
       <span style={{ flex: 1, minWidth: 0, fontSize: 13, lineHeight: 1.5, color: MC.sub, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{o.title}</span>
-      <span style={{ flex: 'none', fontSize: 12, color: o.overdue ? occurrenceColor(o) : MC.muted, ...M_NUM }}>{when(o, upcoming, copy, lang)}</span>
+      <span style={{ flex: 'none', fontSize: 12, color: o.overdue ? 'var(--proto-danger)' : MC.muted, ...M_NUM }}>{upcomingWhen(o, upcoming.zone, upcoming.now, copy)}</span>
     </div>
   );
 }

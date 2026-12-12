@@ -42,8 +42,15 @@ describe('task reminder', () => {
     expect(reminderMessage(due, 'America/Denver', zh).body).toBe('还有 1 天截止 · 12月15日 04:59 (23:59 AoE)');
     expect(reminderMessage(due, 'America/Denver', en).body).toBe('Due in 1 day · Dec 15 04:59 (23:59 AoE)');
     expect(reminderMessage({ ...due, minutesBefore: 120 }, 'America/Denver', zh).body).toBe('还有 2 小时截止 · 04:59 (23:59 AoE)');
-    expect(reminderMessage({ ...due, minutesBefore: 0 }, 'America/Denver', zh).body).toBe('现在截止 · 04:59 (23:59 AoE)');
-    expect(reminderMessage({ ...due, minutesBefore: 0 }, 'Etc/GMT+12', en).body).toBe('Due now · 23:59');
+    expect(reminderMessage({ ...due, minutesBefore: 0 }, 'America/Denver', zh).body).toBe('现在截止');
+    expect(reminderMessage({ ...due, minutesBefore: 0, location: 'OpenReview' }, 'Etc/GMT+12', en).body).toBe('Due now · OpenReview');
+  });
+
+  it('words an all-day task by the day it is due', () => {
+    const day = fired({ kind: 'task', start: '2026-12-14', anchorAt: Date.parse('2026-12-14T16:00:00Z') });
+    expect(reminderMessage({ ...day, firedAt: Date.parse('2026-12-14T16:00:00Z') }, 'America/Denver', zh).body).toBe('今天截止');
+    expect(reminderMessage({ ...day, firedAt: Date.parse('2026-12-13T16:00:00Z') }, 'America/Denver', en).body).toBe('Due tomorrow');
+    expect(reminderMessage({ ...day, firedAt: Date.parse('2026-12-08T16:00:00Z') }, 'America/Denver', zh).body).toBe('还有 6 天截止 · 12月14日');
   });
 });
 

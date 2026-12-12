@@ -14,7 +14,7 @@ import type { AgendaMutations } from './useAgendaResource';
 // one occurrence of a repeating item.
 
 export type EditorTarget =
-  | { mode: 'create'; date?: string; kind?: AgendaKind }
+  | { mode: 'create'; date?: string; kind?: AgendaKind; undated?: boolean }
   | { mode: 'edit'; item: AgendaItemInfo; occurrence?: AgendaOccurrenceInfo };
 
 export interface ScopePrompt {
@@ -49,7 +49,7 @@ export interface AgendaEditor {
   remove: (scope?: AgendaScope) => Promise<void>;
   dismissPrompt: () => void;
   removeWake: () => Promise<void>;
-  /** The saved deadline (or its opened occurrence) the done button flips; null hides the button. */
+  /** The saved task (or its opened occurrence) the done button flips; null hides the button. */
   doneSubject: DoneSubject | null;
   toggleDone: () => Promise<void>;
 }
@@ -58,7 +58,7 @@ function formFor(target: EditorTarget, options: AgendaEditorOptions): AgendaForm
   if (target.mode === 'edit') return formFromItem(target.item, target.occurrence);
   return newAgendaForm(
     { timeZone: options.displayZone, now: Date.now(), settings: options.settings, projectId: options.projectId },
-    { date: target.date, kind: target.kind },
+    { date: target.date, kind: target.kind, undated: target.undated },
   );
 }
 
@@ -106,7 +106,7 @@ function useSave({ ref, opts, patch, finish, fail, L }: EditorContext) {
       const changed = changedFields(current.initial, current.form);
       if (!changed.length) { finish(null); return; }
       const occ = repeatingOccurrence(current.target);
-      if (occ && !scope) { patch({ prompt: { action: 'save', scopes: saveScopes(current.target.item, changed, current.form.kind) } }); return; }
+      if (occ && !scope) { patch({ prompt: { action: 'save', scopes: saveScopes(current.target.item, changed, current.form) } }); return; }
       finish(await mutations.update(updateCall(current, scope)));
     } catch (error) { fail(error, L.agSaveFailed); }
   }, [L, fail, finish, opts, patch, ref]);

@@ -1,20 +1,19 @@
-import type { CSSProperties } from 'react';
-import { DateField, FieldCell, SegmentedControl, TimeField, TimezoneSelect } from '@/design';
+import type { ReactNode } from 'react';
+import { ActionMenu, SegmentedControl } from '@/design';
 import { useVocab, type Vocab } from '@/i18n';
-import type { AgendaKind, AgendaSettings, AgendaTimedKind } from './agenda-types';
-import { changeKind, changeStart, type AgendaForm, type FormError } from './agenda-form-vm';
-import {
-  CheckField, ChoiceField, Field, TextField, useCellStyle, useFieldVariant, useInputStyle, type ChoiceOption,
-} from './agenda-field-kit';
+import type { AgendaKind, AgendaSettings } from './agenda-types';
+import { MAX_TITLE, changeKind, type AgendaForm, type FormError } from './agenda-form-vm';
+import { ChoiceField, useFieldVariant, type ChoiceOption } from './agenda-field-kit';
+import { MenuText, PropRow, RowNote, useBareInput } from './agenda-editor-kit';
+import { FolderGlyph, NotesGlyph, PlaceGlyph } from './AgendaGlyphs';
 import { AgendaReminderFields } from './AgendaReminderFields';
 import { AgendaRepeatFields } from './AgendaRepeatFields';
+import { AgendaTimeRows } from './AgendaTimeRows';
 
-/** Fits a 12-hour clock (`10:00 AM`) as well as a 24-hour one, with the picker icon. */
-const TIME_WIDTH = 122;
-
-// The editor's fields, shared by the desktop side panel and the mobile sheet (the variant context
-// picks the density). Pure: the form comes in, a new form goes out. A memo shows only its title,
-// project and notes; switching it to a timed kind brings the time fields back, already filled in.
+// The editor's body, shared by the desktop side panel and the mobile sheet (the variant context
+// picks the density): the kind switch, a large title, then one row per property — when, zone,
+// repeat, reminders, place, project, notes — each an icon and its value. An undated task keeps
+// only the text rows. Pure: the form comes in, a new form goes out.
 
 export interface AgendaEditorFieldsProps {
   form: AgendaForm;
@@ -24,6 +23,10 @@ export interface AgendaEditorFieldsProps {
   projects: ChoiceOption<string>[];
   settings?: AgendaSettings;
   onChange: (form: AgendaForm) => void;
+  /** Drawn at the kind switch's right (the desktop panel's close button). */
+  aside?: ReactNode;
+  /** Under the notes (who created the item, the session it wakes). */
+  footer?: ReactNode;
 }
 
 const ERROR_KEY: Partial<Record<FormError, keyof Vocab>> = {
@@ -39,123 +42,87 @@ function useErrorText(errors: FormError[], showRequired: boolean) {
   };
 }
 
-function KindRow({ form, settings, onChange }: Pick<AgendaEditorFieldsProps, 'form' | 'settings' | 'onChange'>) {
+type Part = Pick<AgendaEditorFieldsProps, 'form' | 'onChange'>;
+
+function KindSwitch({ form, settings, onChange, aside }: Part & Pick<AgendaEditorFieldsProps, 'settings' | 'aside'>) {
   const L = useVocab();
   const mobile = useFieldVariant() === 'mobile';
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-      <SegmentedControl<AgendaKind> ariaLabel={L.agKind} value={form.kind} optionDataAttr="data-agenda-kind" style={{ flex: 1 }} fill
-        size={mobile ? 'md' : 'sm'} onChange={(kind) => onChange(changeKind(form, kind, settings))}
-        options={[
-          { value: 'event', label: L.agKindEvent }, { value: 'deadline', label: L.agKindDeadline },
-          { value: 'milestone', label: L.agKindMilestone }, { value: 'memo', label: L.agKindMemo },
-        ]} />
-      {form.kind !== 'memo' && <CheckField field="all-day" label={L.agAllDay} checked={form.allDay} onChange={(allDay) => onChange({ ...form, allDay })} />}
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+      <SegmentedControl<AgendaKind> ariaLabel={L.agKind} value={form.kind} optionDataAttr="data-agenda-kind" size={mobile ? 'md' : 'sm'}
+        onChange={(kind) => onChange(changeKind(form, kind, settings))}
+        options={[{ value: 'event', label: L.agKindEvent }, { value: 'task', label: L.agKindTask }]} />
+      {aside && <div style={{ marginLeft: 'auto' }}>{aside}</div>}
     </div>
   );
 }
 
-const PAIR: CSSProperties = { display: 'flex', gap: 6 };
-
-/** An event starts, a deadline is due, a milestone simply happens. */
-const START_LABEL: Record<AgendaTimedKind, keyof Vocab> = { event: 'agStart', deadline: 'agDue', milestone: 'agWhen' };
-
-function StartRow({ form, kind, onChange, error }: Pick<AgendaEditorFieldsProps, 'form' | 'onChange'> & { kind: AgendaTimedKind; error: string | null }) {
+function TitleInput({ form, onChange, error }: Part & { error: string | null }) {
   const L = useVocab();
-  const cell = useCellStyle();
-  const label = L[START_LABEL[kind]];
+  const mobile = useFieldVariant() === 'mobile';
+  return <>
+    <input value={form.title} aria-label={L.agFieldTitle} placeholder={L.agTitlePh} maxLength={MAX_TITLE} data-agenda-input="title"
+      aria-invalid={!!error || undefined} autoFocus={!mobile && !form.title}
+      onChange={(event) => onChange({ ...form, title: event.target.value })}
+      style={{
+        width: '100%', boxSizing: 'border-box', border: 0, outline: 'none', background: 'transparent', padding: '6px 0 8px', margin: '4px 0 6px',
+        borderBottom: `1px solid ${error ? 'var(--proto-danger)' : 'var(--proto-line)'}`, font: 'inherit', fontSize: mobile ? 19 : 17, fontWeight: 650,
+        color: 'var(--proto-ink)',
+      }} />
+    {error && <div role="alert" style={{ margin: '-2px 0 4px', fontSize: 11.5, color: 'var(--proto-danger)' }}>{error}</div>}
+  </>;
+}
+
+function ProjectRow({ form, onChange, projects }: Part & { projects: ChoiceOption<string>[] }) {
+  const L = useVocab();
+  const mobile = useFieldVariant() === 'mobile';
+  const current = projects.find((p) => p.value === form.projectId);
+  const pick = (projectId: string) => onChange({ ...form, projectId });
+  const items = projects.map((p) => ({ key: p.value || 'none', label: p.label, checked: p.value === form.projectId, onSelect: () => pick(p.value) }));
   return (
-    <Field label={label} field="start" error={error}>
-      <div style={PAIR}>
-        <DateField aria-label={label} value={form.startDate} invalid={!!error} cellStyle={{ ...cell, flex: 1 }}
-          onValueChange={(date) => onChange(changeStart(form, date, form.startTime))} />
-        {!form.allDay && <TimeField aria-label={label} value={form.startTime} invalid={!!error} cellStyle={{ ...cell, width: TIME_WIDTH, flex: 'none' }}
-          onValueChange={(time) => onChange(changeStart(form, form.startDate, time))} />}
-      </div>
-    </Field>
+    <PropRow icon={<FolderGlyph />} field="project">
+      {mobile
+        ? <ChoiceField label={L.agProject} field="project" value={form.projectId} options={projects} onChange={pick} style={{ flex: 1 }} />
+        : <ActionMenu label={L.agProject} items={items} width={200} align="start" layer="modal"
+          trigger={<MenuText aria-label={L.agProject} data-agenda-select="project" placeholder={!form.projectId}>{current?.label ?? form.projectId}</MenuText>} />}
+    </PropRow>
   );
 }
 
-function EndRow({ form, onChange, error }: Pick<AgendaEditorFieldsProps, 'form' | 'onChange'> & { error: string | null }) {
+function NotesRow({ form, onChange, error }: Part & { error: string | null }) {
   const L = useVocab();
-  const cell = useCellStyle();
-  if (!form.hasEnd) {
-    return <button type="button" data-agenda-add-end onClick={() => onChange({ ...form, hasEnd: true })} style={LINK}>{L.agAddEnd}</button>;
-  }
-  return (
-    <Field label={L.agEnd} field="end" error={error}>
-      <div style={PAIR}>
-        <DateField aria-label={L.agEnd} value={form.endDate} invalid={!!error} cellStyle={{ ...cell, flex: 1 }}
-          onValueChange={(endDate) => onChange({ ...form, endDate })} />
-        {!form.allDay && <TimeField aria-label={L.agEnd} value={form.endTime} invalid={!!error} cellStyle={{ ...cell, width: TIME_WIDTH, flex: 'none' }}
-          onValueChange={(endTime) => onChange({ ...form, endTime })} />}
-      </div>
-      <button type="button" onClick={() => onChange({ ...form, hasEnd: false })} style={{ ...LINK, marginTop: 4 }}>{L.agRemoveEnd}</button>
-    </Field>
-  );
+  const bare = useBareInput();
+  return <>
+    <PropRow icon={<NotesGlyph />} field="notes" top>
+      <textarea value={form.notes} aria-label={L.agNotes} placeholder={L.agNotesPh} rows={3} aria-invalid={!!error || undefined}
+        onChange={(event) => onChange({ ...form, notes: event.target.value })}
+        style={{ ...bare, padding: '8px 0', resize: 'vertical', lineHeight: 1.5, minHeight: 64 }} />
+    </PropRow>
+    {error && <RowNote>{error}</RowNote>}
+  </>;
 }
 
-const LINK: CSSProperties = {
-  alignSelf: 'flex-start', border: 0, padding: 0, background: 'transparent', fontSize: 12, color: 'var(--proto-accent)', cursor: 'pointer',
-};
-
-function NotesField({ form, onChange, error }: Pick<AgendaEditorFieldsProps, 'form' | 'onChange'> & { error: string | null }) {
-  const L = useVocab();
-  const input = useInputStyle();
-  return (
-    <Field label={L.agNotes} field="notes" error={error}>
-      <FieldCell invalid={!!error} style={{ height: 'auto', minHeight: 72, padding: '8px 12px', alignItems: 'stretch' }}>
-        <textarea value={form.notes} aria-label={L.agNotes} placeholder={L.agNotesPh} rows={3}
-          onChange={(event) => onChange({ ...form, notes: event.target.value })}
-          style={{ ...input, height: 'auto', resize: 'vertical', lineHeight: 1.5 }} />
-      </FieldCell>
-    </Field>
-  );
-}
-
-type ErrorText = (field: FormError) => string | null;
-
-/** Everything about when: a timed kind's start (and an event's end), zone, repeat, reminders, place. */
-function TimedFields({ form, kind, errors, errorText, settings, onChange }: Pick<AgendaEditorFieldsProps, 'form' | 'errors' | 'settings' | 'onChange'> & {
-  kind: AgendaTimedKind; errorText: ErrorText;
-}) {
-  const L = useVocab();
-  return (
-    <>
-      <StartRow form={form} kind={kind} onChange={onChange} error={errorText('start')} />
-      {kind === 'event' && <EndRow form={form} onChange={onChange} error={errorText('end')} />}
-      <Field label={L.agTimezone} field="timezone" error={errorText('timezone')}>
-        <TimezoneSelect value={form.timezone} defaultTimeZone={settings?.defaultTimezone} cellStyle={useCellStyle()}
-          onValueChange={(timezone) => onChange({ ...form, timezone })} />
-      </Field>
-      <AgendaRepeatFields repeat={form.repeat} startDate={form.startDate} errors={errors}
-        onChange={(repeat) => onChange({ ...form, repeat })} />
-      <AgendaReminderFields reminders={form.reminders} invalid={errors.includes('reminders')}
-        onChange={(reminders) => onChange({ ...form, reminders })} />
-      <Field label={L.agLocation} field="location">
-        <TextField field="location" label={L.agLocation} placeholder={L.agLocationPh} value={form.location}
-          onChange={(location) => onChange({ ...form, location })} />
-      </Field>
-    </>
-  );
-}
-
-export function AgendaEditorFields({ form, errors, showRequired, projects, settings, onChange }: AgendaEditorFieldsProps): JSX.Element {
+export function AgendaEditorFields({ form, errors, showRequired, projects, settings, onChange, aside, footer }: AgendaEditorFieldsProps): JSX.Element {
   const L = useVocab();
   const errorText = useErrorText(errors, showRequired);
+  const bare = useBareInput();
   return (
-    <div data-agenda-editor-fields style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <KindRow form={form} settings={settings} onChange={onChange} />
-      <Field label={L.agFieldTitle} field="title" error={errorText('title')}>
-        <TextField field="title" label={L.agFieldTitle} placeholder={L.agTitlePh} value={form.title} invalid={!!errorText('title')}
-          onChange={(title) => onChange({ ...form, title })} />
-      </Field>
-      {form.kind !== 'memo' && <TimedFields form={form} kind={form.kind} errors={errors} errorText={errorText} settings={settings} onChange={onChange} />}
-      <Field label={L.agProject} field="project">
-        <ChoiceField label={L.agProject} field="project" value={form.projectId} options={projects}
-          onChange={(projectId) => onChange({ ...form, projectId })} />
-      </Field>
-      <NotesField form={form} onChange={onChange} error={errorText('notes')} />
+    <div data-agenda-editor-fields style={{ display: 'flex', flexDirection: 'column' }}>
+      <KindSwitch form={form} settings={settings} onChange={onChange} aside={aside} />
+      <TitleInput form={form} onChange={onChange} error={errorText('title')} />
+      <AgendaTimeRows form={form} settings={settings} onChange={onChange}
+        startError={errorText('start')} endError={errorText('end')} zoneError={errorText('timezone')} />
+      {!form.undated && <AgendaRepeatFields repeat={form.repeat} startDate={form.startDate} errors={errors}
+        onChange={(repeat) => onChange({ ...form, repeat })} />}
+      {!form.undated && <AgendaReminderFields reminders={form.reminders} invalid={errors.includes('reminders')}
+        onChange={(reminders) => onChange({ ...form, reminders })} />}
+      <PropRow icon={<PlaceGlyph />} field="location">
+        <input value={form.location} aria-label={L.agLocation} placeholder={L.agLocationPh} data-agenda-input="location"
+          onChange={(event) => onChange({ ...form, location: event.target.value })} style={bare} />
+      </PropRow>
+      <ProjectRow form={form} onChange={onChange} projects={projects} />
+      <NotesRow form={form} onChange={onChange} error={errorText('notes')} />
+      {footer && <div style={{ paddingLeft: 26, marginTop: 6 }}>{footer}</div>}
     </div>
   );
 }

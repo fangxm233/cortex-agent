@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTRPC } from '@/lib/trpc';
 import type {
-  AgendaItemInfo, AgendaItemInput, AgendaListResult, AgendaMemosQuery, AgendaScope, AgendaSettings, AgendaSettingsPatch, AgendaUpdateInput,
+  AgendaItemInfo, AgendaItemInput, AgendaListResult, AgendaTasksQuery, AgendaScope, AgendaSettings, AgendaSettingsPatch, AgendaUpdateInput,
 } from './agenda-types';
 
 // Every agenda read and write goes through here, so the query keys live in one place. A write
@@ -27,7 +27,7 @@ export function useInvalidateAgenda(): () => Promise<void> {
   return async () => {
     await Promise.all([
       queryClient.invalidateQueries(trpc.agenda.list.queryFilter()),
-      queryClient.invalidateQueries(trpc.agenda.memos.queryFilter()),
+      queryClient.invalidateQueries(trpc.agenda.tasks.queryFilter()),
       queryClient.invalidateQueries(trpc.agenda.get.queryFilter()),
       queryClient.invalidateQueries(trpc.agenda.settings.queryFilter()),
     ]);
@@ -45,10 +45,10 @@ export function useAgendaList(range: AgendaRange | null): {
   return { data: query.data, isLoading: query.isLoading, isError: query.isError };
 }
 
-/** The memos, open ones then done ones, as the server orders them; null disables the query. */
-export function useAgendaMemoList(query: AgendaMemosQuery | null): { data: AgendaItemInfo[] | undefined; isError: boolean } {
+/** Every task, dated or not (done ones too when asked); null disables the query. */
+export function useAgendaTaskList(query: AgendaTasksQuery | null): { data: AgendaItemInfo[] | undefined; isError: boolean } {
   const trpc = useTRPC();
-  const result = useQuery({ ...trpc.agenda.memos.queryOptions(query ?? {}), enabled: !!query, placeholderData: keepPreviousData });
+  const result = useQuery({ ...trpc.agenda.tasks.queryOptions(query ?? {}), enabled: !!query, placeholderData: keepPreviousData });
   return { data: result.data, isError: result.isError };
 }
 

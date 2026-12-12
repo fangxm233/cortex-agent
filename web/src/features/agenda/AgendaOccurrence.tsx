@@ -1,60 +1,71 @@
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { MENU_FOCUS } from '@/design/MenuChrome';
-import { useLang, useVocab } from '@/i18n';
+import { useVocab } from '@/i18n';
 import type { AgendaOccurrenceInfo } from './agenda-types';
-import { clockSpan, datedClock, occurrenceCountdown, originalZoneLabel, startClock } from './agenda-vm';
-import { CheckGlyph, FlagGlyph, PinGlyph, RepeatGlyph } from './AgendaGlyphs';
+import { projectColor } from './agenda-color';
+import { clockSpan, occurrenceKey, originalZoneLabel, startClock } from './agenda-vm';
+import { CheckGlyph } from './AgendaGlyphs';
 
-// One occurrence as a month-cell chip and as a list row. A deadline carries the accent and a flag
-// (danger once overdue); a done one is struck through in a faint tone; a repeating one shows the
-// loop mark.
+// The two kinds' marks and the rows built on them. An event is a dot (a bar in the list) in its
+// project's colour; a task is a ring in that colour that marks it done, red once overdue, struck
+// through when done. Month cells use the one-line chip; the list uses the row.
 
-/** The milestone ◆: green, apart from the accent event dot, the deadline flag and overdue red. */
-export const MILESTONE_COLOR = 'var(--proto-success)';
+const ONE_LINE: CSSProperties = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
+const DONE_TEXT: CSSProperties = { textDecoration: 'line-through', color: 'var(--proto-faint)' };
 
-export function occurrenceColor(o: AgendaOccurrenceInfo): string {
-  if (o.status === 'done') return 'var(--proto-faint)';
-  if (o.kind === 'milestone') return MILESTONE_COLOR;
-  if (o.kind !== 'deadline') return 'var(--proto-ink)';
-  return o.overdue ? 'var(--proto-danger)' : 'var(--proto-accent)';
+/** What a task's ring needs: whether it is done, overdue, and whose it is. */
+export interface RingSubject {
+  status: 'open' | 'done';
+  overdue: boolean;
+  projectId?: string;
 }
 
-const DONE_TEXT: CSSProperties = { textDecoration: 'line-through' };
-
-/** A milestone's ◆, drawn as a turned square so it sits on the text line like the event dot. */
-export function MilestoneDiamond({ size = 6, color = MILESTONE_COLOR }: { size?: number; color?: string }): JSX.Element {
-  return <span aria-hidden="true" style={{ width: size, height: size, flex: 'none', margin: '0 2px', background: color, transform: 'rotate(45deg)', borderRadius: 1 }} />;
+export function EventDot({ projectId, size = 6 }: { projectId?: string; size?: number }): JSX.Element {
+  return <span aria-hidden="true" style={{ width: size, height: size, borderRadius: size, flex: 'none', background: projectColor(projectId).solid }} />;
 }
 
-/** A memo's mark where a kind is named (the import preview): a small open box, as for a to-do. */
-export function MemoMark({ size = 8 }: { size?: number }): JSX.Element {
-  return <span aria-hidden="true" style={{ width: size, height: size, flex: 'none', boxSizing: 'border-box', border: '1.5px solid currentColor', borderRadius: 2 }} />;
+/** The list's event mark: a short upright bar. */
+export function EventBar({ projectId, height = 16 }: { projectId?: string; height?: number }): JSX.Element {
+  return <span aria-hidden="true" style={{ width: 3, height, borderRadius: 2, flex: 'none', background: projectColor(projectId).solid }} />;
 }
 
-export function KindMark({ o }: { o: AgendaOccurrenceInfo }): JSX.Element {
-  if (o.kind === 'deadline') return <span style={{ color: occurrenceColor(o), display: 'inline-flex' }}><FlagGlyph size={10} /></span>;
-  if (o.kind === 'milestone') return <MilestoneDiamond />;
-  const dot = o.status === 'done' ? 'var(--proto-line-3)' : 'var(--proto-accent)';
-  return <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: 3, background: dot, flex: 'none', margin: '0 2px' }} />;
+function ringColor(task: RingSubject): string {
+  if (task.status === 'done') return 'var(--proto-faint)';
+  return task.overdue ? 'var(--proto-danger)' : projectColor(task.projectId).solid;
 }
 
-/** A deadline chip's flag doubles as its done toggle: on hover or focus it turns into a small
- *  checkbox, and a click flips done without opening the item. */
-function ChipDoneToggle({ o, onToggle }: { o: AgendaOccurrenceInfo; onToggle: (o: AgendaOccurrenceInfo) => void }) {
+/** A task's ring. Given `onToggle` it is the done checkbox (its own click, not the row's); `hit`
+ *  grows the target past the drawn ring (44px on a phone). */
+export function TaskRing({ task, size = 10, onToggle, hit }: {
+  task: RingSubject; size?: number; onToggle?: () => void; hit?: number;
+}): JSX.Element {
   const L = useVocab();
-  const done = o.status === 'done';
+  const done = task.status === 'done';
+  const color = ringColor(task);
+  const ring = (
+    <span aria-hidden="true" className="agenda-ring" style={{
+      width: size, height: size, boxSizing: 'border-box', borderRadius: size, flex: 'none', display: 'grid', placeItems: 'center',
+      border: `1.5px solid ${color}`, background: done ? color : 'transparent', color: 'var(--proto-card)',
+    }}>{done && <CheckGlyph size={Math.max(6, size - 5)} />}</span>
+  );
+  if (!onToggle) return ring;
   const label = done ? L.agMarkOpen : L.agMarkDone;
+  const box = hit ?? size + 6;
   return (
-    <button type="button" role="checkbox" aria-checked={done} aria-label={label} title={label} data-agenda-chip-done className={MENU_FOCUS}
-      onClick={(event) => { event.stopPropagation(); onToggle(o); }}
-      style={{ flex: 'none', width: 14, height: 14, display: 'grid', placeItems: 'center', padding: 0, border: 0, borderRadius: 3, background: 'transparent', color: 'inherit', cursor: 'pointer' }}>
-      <span className="inline-flex group-hover:hidden group-focus-within:hidden"><FlagGlyph size={10} /></span>
-      <span aria-hidden="true" className="hidden place-items-center group-hover:grid group-focus-within:grid" style={{
-        width: 11, height: 11, boxSizing: 'border-box', borderRadius: 3, border: `1.3px solid ${done ? 'var(--proto-accent)' : 'currentColor'}`,
-        background: done ? 'var(--proto-accent)' : 'transparent', color: 'var(--proto-card)',
-      }}>{done && <CheckGlyph size={7} />}</span>
+    <button type="button" role="checkbox" aria-checked={done} aria-label={label} title={label} data-agenda-ring className={MENU_FOCUS}
+      onClick={(event) => { event.stopPropagation(); onToggle(); }}
+      style={{
+        width: box, height: box, margin: -(box - size) / 2, flex: 'none', display: 'grid', placeItems: 'center',
+        padding: 0, border: 0, borderRadius: box, background: 'transparent', cursor: 'pointer',
+      }}>
+      {ring}
     </button>
   );
+}
+
+function titleStyle(o: AgendaOccurrenceInfo, base: CSSProperties): CSSProperties {
+  if (o.status === 'done') return { ...base, ...DONE_TEXT };
+  return o.overdue ? { ...base, color: 'var(--proto-danger)' } : base;
 }
 
 export interface AgendaChipProps {
@@ -63,125 +74,117 @@ export interface AgendaChipProps {
   /** The chip sits on a later day of a multi-day item, so it shows no start time. */
   continued?: boolean;
   onOpen: (o: AgendaOccurrenceInfo) => void;
-  /** Given: a deadline's flag is its done toggle. */
+  /** Given: a task's ring is its done toggle. */
   onToggleDone?: (o: AgendaOccurrenceInfo) => void;
 }
 
+/** A month cell's line: dot or ring, time, title. */
 export function AgendaChip({ o, displayZone, continued = false, onOpen, onToggleDone }: AgendaChipProps): JSX.Element {
   const L = useVocab();
-  const toggle = o.kind === 'deadline' && onToggleDone;
+  const toggle = onToggleDone && (() => onToggleDone(o));
   return (
-    <div className="agenda-chip group" data-agenda-chip={`${o.itemId}@${o.occurrence}`}
+    <div role="button" tabIndex={0} className={`agenda-chip ${MENU_FOCUS} hover:bg-proto-line-2`} data-agenda-chip={occurrenceKey(o)}
       onClick={(event) => { event.stopPropagation(); onOpen(o); }}
+      onKeyDown={(event) => { if (event.key === 'Enter') { event.stopPropagation(); onOpen(o); } }}
       style={{
-        display: 'flex', alignItems: 'center', gap: 4, width: '100%', minWidth: 0, height: 19, padding: '0 4px', borderRadius: 5,
-        background: o.kind === 'deadline' && o.status === 'open' ? 'var(--proto-accent-bg)' : 'transparent',
-        color: occurrenceColor(o), fontSize: 11.5, lineHeight: '19px', cursor: 'pointer',
+        display: 'flex', alignItems: 'center', gap: 5, width: '100%', minWidth: 0, height: 19, padding: '0 4px', boxSizing: 'border-box',
+        borderRadius: 5, fontSize: 12, lineHeight: '19px', cursor: 'pointer', color: 'var(--proto-ink-2)',
       }}>
-      {toggle ? <ChipDoneToggle o={o} onToggle={toggle} /> : <KindMark o={o} />}
-      <button type="button" className={MENU_FOCUS} style={{
-        display: 'flex', alignItems: 'center', gap: 4, flex: 1, minWidth: 0, height: '100%', padding: 0, border: 0,
-        background: 'transparent', color: 'inherit', font: 'inherit', textAlign: 'left', cursor: 'pointer',
-      }}>
-        {!o.allDay && !continued && <span style={{ flex: 'none', color: 'var(--proto-muted)', fontVariantNumeric: 'tabular-nums' }}>{startClock(o, displayZone, L)}</span>}
-        <span style={{ minWidth: 0, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', ...(o.status === 'done' ? DONE_TEXT : null) }}>{o.title}</span>
-        {o.repeating && <span style={{ flex: 'none', color: 'var(--proto-faint)' }}><RepeatGlyph size={9} /></span>}
-      </button>
+      {o.kind === 'task' ? <TaskRing task={o} onToggle={toggle} /> : <EventDot projectId={o.projectId} />}
+      {!o.allDay && !continued && (
+        <span style={{ flex: 'none', fontSize: 11.5, fontVariantNumeric: 'tabular-nums', color: o.overdue && o.status === 'open' ? 'var(--proto-danger)' : 'var(--proto-muted)' }}>
+          {startClock(o, displayZone, L)}
+        </span>
+      )}
+      <span style={titleStyle(o, { ...ONE_LINE, minWidth: 0, flex: 1 })}>{o.title}</span>
     </div>
-  );
-}
-
-/** The done box of a deadline or a memo. `touch` keeps the 15px mark but grows the hit box to 44px,
- *  reaching past the row padding on the side (`edge`) it sits. */
-export function DoneBox({ done, onToggle, label, touch = false, edge = 'end' }: {
-  done: boolean; onToggle: () => void; label: string; touch?: boolean; edge?: 'start' | 'end';
-}): JSX.Element {
-  const touchMargin = edge === 'end' ? '-14px -14px -14px 0' : '-14px 0 -14px -14px';
-  return (
-    <button type="button" role="checkbox" aria-checked={done} aria-label={label} title={label} className={MENU_FOCUS}
-      onClick={(event) => { event.stopPropagation(); onToggle(); }}
-      style={{
-        width: touch ? 44 : 15, height: touch ? 44 : 15, margin: touch ? touchMargin : 0, flex: 'none',
-        display: 'grid', placeItems: 'center', padding: 0, border: 0, background: 'transparent', cursor: 'pointer',
-      }}>
-      <span style={{
-        width: 15, height: 15, boxSizing: 'border-box', display: 'grid', placeItems: 'center', borderRadius: 4,
-        border: `1.5px solid ${done ? 'var(--proto-accent)' : 'var(--proto-line-4)'}`,
-        background: done ? 'var(--proto-accent)' : 'transparent', color: 'var(--proto-card)',
-      }}>{done && <CheckGlyph size={9} />}</span>
-    </button>
-  );
-}
-
-function RowMeta({ o, projectLabel }: { o: AgendaOccurrenceInfo; projectLabel?: string }) {
-  if (!o.location && !projectLabel) return null;
-  return (
-    <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, fontSize: 11.5, color: 'var(--proto-muted)' }}>
-      {o.location && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, minWidth: 0 }}>
-        <PinGlyph size={10} /><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.location}</span>
-      </span>}
-      {projectLabel && <span data-agenda-project style={{ flex: 'none', padding: '0 6px', borderRadius: 'var(--r-chip)', background: 'var(--proto-line-2)', color: 'var(--proto-ink-2)' }}>{projectLabel}</span>}
-    </span>
   );
 }
 
 export interface AgendaRowProps {
   o: AgendaOccurrenceInfo;
   displayZone: string;
-  now: number;
   selected?: boolean;
+  /** The project's name, right-aligned (left out while the list is filtered to one). */
   projectLabel?: string;
-  /** Phone density: taller rows, larger title, 44px done box. */
+  /** Phone density: 44px rows with a second line for place or project. */
   touch?: boolean;
-  /** Show the day with the clock: the row sits outside its day's group (overdue). */
-  withDate?: boolean;
   /** The row sits on a later day of a multi-day item: it reads all day, without a start time. */
   continued?: boolean;
   onOpen: (o: AgendaOccurrenceInfo) => void;
   onToggleDone: (o: AgendaOccurrenceInfo) => void;
 }
 
-function RowClock({ o, displayZone, touch, withDate, continued }: {
-  o: AgendaOccurrenceInfo; displayZone: string; touch: boolean; withDate: boolean; continued: boolean;
-}) {
+function RowMark({ o, touch, onToggleDone }: Pick<AgendaRowProps, 'o' | 'touch' | 'onToggleDone'>) {
+  if (o.kind === 'event') return <EventBar projectId={o.projectId} height={touch ? 22 : 16} />;
+  return <TaskRing task={o} size={touch ? 15 : 13} hit={touch ? 40 : 22} onToggle={() => onToggleDone(o)} />;
+}
+
+function RowTime({ o, displayZone, touch, continued }: Pick<AgendaRowProps, 'o' | 'displayZone' | 'touch' | 'continued'>) {
   const L = useVocab();
   const original = continued ? null : originalZoneLabel(o, displayZone, L);
-  const clock = continued ? L.agAllDay : withDate ? datedClock(o, displayZone, L) : clockSpan(o, displayZone, L);
+  const overdue = o.overdue && o.status === 'open';
+  const span = continued ? L.agAllDay : clockSpan(o, displayZone, L);
+  // The phone puts an event's end under its start: `10:00` over `–11:00`.
+  const [start, end] = touch && !continued ? span.split('–') : [span];
+  const sub = touch ? (end ? `–${end}` : original) : original;
   return (
-    <span style={{ width: touch ? 84 : 92, flex: 'none', fontSize: 12, color: 'var(--proto-muted)', fontVariantNumeric: 'tabular-nums', lineHeight: 1.35 }}>
-      {clock}
-      {original && <span data-agenda-original-tz style={{ display: 'block', fontSize: 10.5, color: 'var(--proto-faint)' }}>{original}</span>}
+    <span style={{
+      width: touch ? 74 : 118, flex: 'none', fontSize: 12.5, lineHeight: 1.25, fontVariantNumeric: 'tabular-nums',
+      color: overdue ? 'var(--proto-danger)' : 'var(--proto-muted)', ...(touch ? {} : ONE_LINE),
+    }}>
+      {start}
+      {sub && <small data-agenda-original-tz={sub === original || undefined}
+        style={{ fontSize: touch ? 10.5 : 11, color: 'var(--proto-faint)', ...(touch ? { display: 'block' } : { marginLeft: 5 }) }}>{sub}</small>}
     </span>
   );
 }
 
-export function AgendaRow({
-  o, displayZone, now, selected, projectLabel, touch = false, withDate = false, continued = false, onOpen, onToggleDone,
-}: AgendaRowProps): JSX.Element {
-  const L = useVocab();
-  const lang = useLang();
-  const countdown = occurrenceCountdown(o, now, L, lang);
+function DesktopText({ o, projectLabel }: Pick<AgendaRowProps, 'o' | 'projectLabel'>) {
   return (
-    <div role="button" tabIndex={0} className={`agenda-row ${MENU_FOCUS}`} data-agenda-row={`${o.itemId}@${o.occurrence}`}
-      aria-current={selected || undefined} onClick={() => onOpen(o)}
-      onKeyDown={(event) => { if (event.key === 'Enter') onOpen(o); }}
+    <>
+      <span style={titleStyle(o, { ...ONE_LINE, minWidth: 0, flex: '0 1 auto', color: 'var(--proto-ink)' })}>{o.title}</span>
+      {o.location && <span style={{ ...ONE_LINE, minWidth: 0, flex: '0 1 auto', color: 'var(--proto-faint)' }}>· {o.location}</span>}
+      {projectLabel && <span data-agenda-project style={{ ...ONE_LINE, marginLeft: 'auto', paddingLeft: 12, flex: 'none', maxWidth: 160, fontSize: 12, color: 'var(--proto-faint)' }}>{projectLabel}</span>}
+    </>
+  );
+}
+
+function TouchText({ o, projectLabel }: Pick<AgendaRowProps, 'o' | 'projectLabel'>) {
+  const second = [o.location, projectLabel].filter(Boolean).join(' · ');
+  return (
+    <span style={{ flex: 1, minWidth: 0, lineHeight: 1.3 }}>
+      <span style={titleStyle(o, { ...ONE_LINE, display: 'block', fontSize: 14, color: 'var(--proto-ink)' })}>{o.title}</span>
+      {second && <small style={{ ...ONE_LINE, display: 'block', fontSize: 11.5, color: 'var(--proto-faint)' }}>{second}</small>}
+    </span>
+  );
+}
+
+function RowShell({ o, selected, touch, onOpen, children }: Pick<AgendaRowProps, 'o' | 'selected' | 'touch' | 'onOpen'> & { children: ReactNode }) {
+  return (
+    <div role="button" tabIndex={0} className={`agenda-row ${MENU_FOCUS} ${selected ? '' : 'hover:bg-proto-line-2'}`} data-agenda-row={occurrenceKey(o)}
+      aria-current={selected || undefined} onClick={() => onOpen(o)} onKeyDown={(event) => { if (event.key === 'Enter') onOpen(o); }}
       style={{
-        display: 'flex', alignItems: 'center', gap: 10, minHeight: touch ? 52 : 38, padding: touch ? '8px 14px' : '5px 10px',
-        borderRadius: touch ? 0 : 8, cursor: 'pointer',
-        background: selected ? 'var(--proto-line-2)' : undefined,
+        display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, cursor: 'pointer', fontSize: 13,
+        ...(touch
+          ? { minHeight: 44, padding: '4px 6px', borderBottom: '1px solid var(--proto-line-2)' }
+          : { height: 30, padding: '0 6px', borderRadius: 7 }),
+        background: selected ? 'color-mix(in srgb, var(--proto-accent) 8%, transparent)' : undefined,
       }}>
-      <RowClock o={o} displayZone={displayZone} touch={touch} withDate={withDate} continued={continued} />
-      <KindMark o={o} />
-      <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0, fontSize: touch ? 14.5 : 13, color: occurrenceColor(o) === 'var(--proto-faint)' ? 'var(--proto-muted)' : 'var(--proto-ink)' }}>
-          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', ...(o.status === 'done' ? DONE_TEXT : null) }}>{o.title}</span>
-          {o.repeating && <span title={L.agRepeats} style={{ color: 'var(--proto-faint)', flex: 'none' }}><RepeatGlyph /></span>}
-        </span>
-        <RowMeta o={o} projectLabel={projectLabel} />
-      </span>
-      {countdown && <span style={{ flex: 'none', fontSize: 11.5, color: occurrenceColor(o), fontVariantNumeric: 'tabular-nums' }}>{countdown}</span>}
-      {o.kind === 'deadline' && <DoneBox done={o.status === 'done'} label={o.status === 'done' ? L.agMarkOpen : L.agMarkDone}
-        touch={touch} onToggle={() => onToggleDone(o)} />}
+      {children}
     </div>
+  );
+}
+
+/** A list row: `time | bar or ring | title · place | project`; on a phone the place and project
+ *  move to a second line. */
+export function AgendaRow(props: AgendaRowProps): JSX.Element {
+  const { o, touch = false } = props;
+  return (
+    <RowShell o={o} selected={props.selected} touch={touch} onOpen={props.onOpen}>
+      <RowTime o={o} displayZone={props.displayZone} touch={touch} continued={props.continued} />
+      <RowMark o={o} touch={touch} onToggleDone={props.onToggleDone} />
+      {touch ? <TouchText o={o} projectLabel={props.projectLabel} /> : <DesktopText o={o} projectLabel={props.projectLabel} />}
+    </RowShell>
   );
 }

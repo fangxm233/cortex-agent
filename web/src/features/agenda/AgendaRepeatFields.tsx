@@ -1,24 +1,27 @@
-import { DateField } from '@/design';
+import { ActionMenu, DateField } from '@/design';
 import { useLang, useVocab, type Vocab } from '@/i18n';
 import type { AgendaFreq } from './agenda-types';
+import type { FormError } from './agenda-form-vm';
 import {
-  REPEAT_ENDS, REPEAT_PRESETS, REPEAT_UNITS, repeatFromForm, repeatSummary, toggleWeekday,
-  type FormError, type RepeatEnd, type RepeatForm, type RepeatPreset,
-} from './agenda-form-vm';
+  REPEAT_ENDS, REPEAT_PRESETS, REPEAT_UNITS, pickRepeat, repeatFromForm, repeatPresetLabel, repeatSummary, toggleWeekday,
+  type RepeatEnd, type RepeatForm,
+} from './agenda-rules-vm';
 import { weekStartFor } from './agenda-vm';
-import { ChoiceField, Field, NumberField, TogglePill, useCellStyle } from './agenda-field-kit';
+import { ChoiceField, NumberField, TogglePill, useCellStyle } from './agenda-field-kit';
+import { MenuText, PropRow, RowNote } from './agenda-editor-kit';
+import { RepeatGlyph } from './AgendaGlyphs';
 
-// Repeat rule controls: a preset select, "every N <unit>" for custom, weekday pills for weekly,
-// and how the rule ends. The rule reads back in words underneath.
+// The repeat row: a menu of presets named for the item's date (Every day, Every Monday, Workdays,
+// Monthly on day 14, Every year, Custom…). Custom opens "every N <unit>", the weekdays for a weekly
+// rule, and how the rule ends; a saved rule with an end shows its end too.
 
-const PRESET_KEY: Record<RepeatPreset, keyof Vocab> = {
-  none: 'agRepeatNone', daily: 'agRepeatDaily', weekly: 'agRepeatWeekly', monthly: 'agRepeatMonthly',
-  yearly: 'agRepeatYearly', custom: 'agRepeatCustom',
-};
 const UNIT_KEY: Record<AgendaFreq, keyof Vocab> = {
   daily: 'agUnitDays', weekly: 'agUnitWeeks', monthly: 'agUnitMonths', yearly: 'agUnitYears',
 };
 const END_KEY: Record<RepeatEnd, keyof Vocab> = { never: 'agEndNever', until: 'agEndUntil', count: 'agEndCount' };
+const REPEAT_ERROR_KEY: Partial<Record<FormError, keyof Vocab>> = {
+  interval: 'agErrInterval', weekdays: 'agErrWeekdays', until: 'agErrUntil', count: 'agErrCount',
+};
 
 export interface AgendaRepeatFieldsProps {
   repeat: RepeatForm;
@@ -27,7 +30,9 @@ export interface AgendaRepeatFieldsProps {
   onChange: (repeat: RepeatForm) => void;
 }
 
-function Weekdays({ repeat, onChange }: Pick<AgendaRepeatFieldsProps, 'repeat' | 'onChange'>) {
+type Part = Pick<AgendaRepeatFieldsProps, 'repeat' | 'onChange'>;
+
+function Weekdays({ repeat, onChange }: Part) {
   const L = useVocab();
   const names = L.agWeekdaysShort.split(',');
   const letters = L.agWeekdaysNarrow.split(',');
@@ -42,7 +47,7 @@ function Weekdays({ repeat, onChange }: Pick<AgendaRepeatFieldsProps, 'repeat' |
   );
 }
 
-function EveryRow({ repeat, onChange }: Pick<AgendaRepeatFieldsProps, 'repeat' | 'onChange'>) {
+function EveryRow({ repeat, onChange }: Part) {
   const L = useVocab();
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -55,7 +60,7 @@ function EveryRow({ repeat, onChange }: Pick<AgendaRepeatFieldsProps, 'repeat' |
   );
 }
 
-function EndRow({ repeat, onChange }: Pick<AgendaRepeatFieldsProps, 'repeat' | 'onChange'>) {
+function EndRow({ repeat, onChange }: Part) {
   const L = useVocab();
   const cellStyle = useCellStyle();
   return (
@@ -73,26 +78,34 @@ function EndRow({ repeat, onChange }: Pick<AgendaRepeatFieldsProps, 'repeat' | '
   );
 }
 
-const REPEAT_ERROR_KEY: Partial<Record<FormError, keyof Vocab>> = {
-  interval: 'agErrInterval', weekdays: 'agErrWeekdays', until: 'agErrUntil', count: 'agErrCount',
-};
+/** The custom rule's fields, under the row. */
+function CustomFields({ repeat, onChange }: Part) {
+  const custom = repeat.preset === 'custom';
+  const weekly = custom && repeat.unit === 'weekly';
+  return (
+    <div data-agenda-repeat-custom style={{ display: 'flex', flexDirection: 'column', gap: 7, padding: '2px 0 6px 26px' }}>
+      {custom && <EveryRow repeat={repeat} onChange={onChange} />}
+      {weekly && <Weekdays repeat={repeat} onChange={onChange} />}
+      <EndRow repeat={repeat} onChange={onChange} />
+    </div>
+  );
+}
 
 export function AgendaRepeatFields({ repeat, startDate, errors, onChange }: AgendaRepeatFieldsProps): JSX.Element {
   const L = useVocab();
-  const weekly = repeat.preset === 'weekly' || (repeat.preset === 'custom' && repeat.unit === 'weekly');
   const error = errors.map((e) => REPEAT_ERROR_KEY[e]).find(Boolean);
-  const summary = repeatSummary(repeatFromForm(repeat), startDate, L);
-  return (
-    <Field label={L.agRepeat} field="repeat" error={error ? L[error] : null}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-        <ChoiceField label={L.agRepeat} field="repeat-preset" value={repeat.preset}
-          options={REPEAT_PRESETS.map((preset) => ({ value: preset, label: L[PRESET_KEY[preset]] }))}
-          onChange={(preset) => onChange({ ...repeat, preset })} />
-        {repeat.preset === 'custom' && <EveryRow repeat={repeat} onChange={onChange} />}
-        {weekly && <Weekdays repeat={repeat} onChange={onChange} />}
-        {repeat.preset !== 'none' && <EndRow repeat={repeat} onChange={onChange} />}
-        {summary && <div data-agenda-repeat-summary style={{ fontSize: 12, color: 'var(--proto-muted)' }}>{summary}</div>}
-      </div>
-    </Field>
-  );
+  const none = repeat.preset === 'none';
+  const label = none ? L.agRepeatNone : repeatSummary(repeatFromForm(repeat), startDate, L) || repeatPresetLabel(repeat.preset, startDate, L);
+  const items = REPEAT_PRESETS.map((preset) => ({
+    key: preset, label: repeatPresetLabel(preset, startDate, L), checked: preset === repeat.preset,
+    separated: preset === 'custom', onSelect: () => onChange(pickRepeat(repeat, preset, startDate)),
+  }));
+  return <>
+    <PropRow icon={<RepeatGlyph size={14} />} field="repeat">
+      <ActionMenu label={L.agRepeat} items={items} width={230} align="start" layer="modal"
+        trigger={<MenuText aria-label={L.agRepeat} data-agenda-repeat placeholder={none}>{label}</MenuText>} />
+    </PropRow>
+    {!none && (repeat.preset === 'custom' || repeat.end !== 'never') && <CustomFields repeat={repeat} onChange={onChange} />}
+    {error && <RowNote>{L[error]}</RowNote>}
+  </>;
 }
