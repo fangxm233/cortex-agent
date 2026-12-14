@@ -56,7 +56,7 @@ function SidePanel({ props }: { props: AgendaModalProps }) {
 }
 
 const SHEET_STYLE = {
-  position: 'fixed', left: '50%', top: '50%', transform: 'translate(-50%,-50%)', width: 1080, maxWidth: '96vw',
+  position: 'fixed', left: '50%', top: '50%', transform: 'translate(-50%,-50%)', width: 'clamp(1080px, 70vw, 1600px)', maxWidth: '96vw',
   height: '80vh', minHeight: 520, maxHeight: 'calc(100dvh - 40px)', display: 'flex', flexDirection: 'column',
   background: 'var(--material-overlay-bg)', backdropFilter: 'var(--glass-filter)', WebkitBackdropFilter: 'var(--glass-filter)',
   borderRadius: 'var(--r-float)', boxShadow: 'var(--material-overlay-shadow)', overflow: 'hidden',
