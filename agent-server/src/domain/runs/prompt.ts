@@ -118,9 +118,9 @@ function buildProjectBlock(project: { id: string; contextDir: string }): string 
 }
 
 function buildTranscriptBlock(): string {
-  return '[Session Transcripts] To find or read an earlier Cortex session, run `cortex session search <query>` and '
-    + '`cortex session show <id>` (`--help` for options). To point the user to a session, write '
-    + '[title](cortex://session/<id>); it shows as a link to that session.';
+  return '[Session Transcripts] To find an earlier Cortex session by its title or by what was said in it, run '
+    + '`cortex session search <query>`; read one with `cortex session show <id>` (`--help` for options). '
+    + 'To point the user to a session, write [title](cortex://session/<id>); it shows as a link to that session.';
 }
 
 /** The lead's standing rules plus its live roster, re-sent every turn while it has workers. Unread
