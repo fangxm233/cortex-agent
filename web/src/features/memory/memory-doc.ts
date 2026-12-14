@@ -141,7 +141,13 @@ export function parseStatus(value: string | null | undefined): MemoryDocStatus |
 
 /** Plain text of a run of inline nodes — what an outline entry or a title reads as. */
 export function inlineText(nodes: InlineNode[]): string {
-  return nodes.map((node) => (node.type === 'image' ? node.alt : node.text)).join('');
+  return nodes.map(nodeText).join('');
+}
+
+function nodeText(node: InlineNode): string {
+  if (node.type === 'image') return node.alt;
+  if (node.type === 'bold' || node.type === 'italic') return inlineText(node.children);
+  return node.text;
 }
 
 function deriveKind(get: (key: string) => string | undefined): { kind: MemoryKind | null; kindRaw: string | null } {

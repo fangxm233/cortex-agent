@@ -33,8 +33,8 @@ function MathMarkup({ text, display }: { text: string; display: boolean }): JSX.
 
 const INLINE_RENDERERS: InlineRenderers = {
   text: (node, key) => <Fragment key={key}>{node.text}</Fragment>,
-  bold: (node, key) => <strong key={key} style={{ fontWeight: 600, color: 'var(--proto-ink)' }}>{node.text}</strong>,
-  italic: (node, key) => <em key={key}>{node.text}</em>,
+  bold: (node, key) => <strong key={key} style={{ fontWeight: 600, color: 'var(--proto-ink)' }}><Inline nodes={node.children} /></strong>,
+  italic: (node, key) => <em key={key}><Inline nodes={node.children} /></em>,
   code: (node, key) => (
     // A light tint, not a chip: prose that names a lot of paths and flags should not read as spotted.
     <code key={key} style={{ font: `500 0.88em ${mono}`, background: 'var(--proto-rail)', borderRadius: 4, padding: '1px 4px' }}>

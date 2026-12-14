@@ -93,6 +93,18 @@ describe('ChatMarkdown session links', () => {
     expect(html).toContain(' and x.');
   });
 
+  it('renders a session link wrapped in bold or italics', () => {
+    const Chip = ({ sessionId, title }: ChatSessionLinkProps) => <b data-chip={sessionId}>{title}</b>;
+    const html = renderToStaticMarkup(
+      <ChatSessionLinkContext.Provider value={Chip}>
+        <ChatMarkdown text={'1. **[Quota gate](cortex://session/0f3c2a1e)**（09-27）\n2. *[Rate limit](cortex://session/aa11bb22)*'} />
+      </ChatSessionLinkContext.Provider>,
+    );
+    expect(html).toMatch(/<strong[^>]*><b data-chip="0f3c2a1e">Quota gate<\/b><\/strong>（09-27）/);
+    expect(html).toContain('<em><b data-chip="aa11bb22">Rate limit</b></em>');
+    expect(html).not.toContain('cortex://');
+  });
+
   it('reads as the plain title without a host', () => {
     const html = renderToStaticMarkup(<ChatMarkdown text={text} />);
     expect(html).toContain('See Quota gate and x.');

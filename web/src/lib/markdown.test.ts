@@ -50,7 +50,7 @@ describe('parseInline', () => {
   it('parses bold, italic, code and links as spans', () => {
     expect(parseInline('a **b** c')).toEqual([
       { type: 'text', text: 'a ' },
-      { type: 'bold', text: 'b' },
+      { type: 'bold', children: [{ type: 'text', text: 'b' }] },
       { type: 'text', text: ' c' },
     ]);
     expect(parseInline('use `code` here')).toEqual([
@@ -62,7 +62,32 @@ describe('parseInline', () => {
       { type: 'text', text: 'see ' },
       { type: 'link', text: 'docs', href: 'https://x.y' },
     ]);
-    expect(parseInline('_em_')).toEqual([{ type: 'italic', text: 'em' }]);
+    expect(parseInline('_em_')).toEqual([{ type: 'italic', children: [{ type: 'text', text: 'em' }] }]);
+  });
+
+  it('parses links, code and math inside bold and italic', () => {
+    expect(parseInline('1. **[Quota gate](cortex://session/0f3c2a1e)**（09-27）')).toEqual([
+      { type: 'text', text: '1. ' },
+      { type: 'bold', children: [{ type: 'sessionLink', text: 'Quota gate', sessionId: '0f3c2a1e' }] },
+      { type: 'text', text: '（09-27）' },
+    ]);
+    expect(parseInline('**see [docs](https://x.y) and `cfg`**')).toEqual([
+      {
+        type: 'bold',
+        children: [
+          { type: 'text', text: 'see ' },
+          { type: 'link', text: 'docs', href: 'https://x.y' },
+          { type: 'text', text: ' and ' },
+          { type: 'code', text: 'cfg' },
+        ],
+      },
+    ]);
+    expect(parseInline('*[docs](https://x.y)*')).toEqual([
+      { type: 'italic', children: [{ type: 'link', text: 'docs', href: 'https://x.y' }] },
+    ]);
+    expect(parseInline('**_both_**')).toEqual([{ type: 'bold', children: [{ type: 'italic', children: [{ type: 'text', text: 'both' }] }] }]);
+    expect(parseInline('**$x$**', { math: true })).toEqual([{ type: 'bold', children: [{ type: 'math', text: 'x' }] }]);
+    expect(parseInline('**$x$**')).toEqual([{ type: 'bold', children: [{ type: 'text', text: '$x$' }] }]);
   });
 
   it('keeps intraword underscores literal and italicizes only flanking pairs', () => {
@@ -73,12 +98,12 @@ describe('parseInline', () => {
     literal('a _ b _ c');
     expect(parseInline('this is _real italics_.')).toEqual([
       { type: 'text', text: 'this is ' },
-      { type: 'italic', text: 'real italics' },
+      { type: 'italic', children: [{ type: 'text', text: 'real italics' }] },
       { type: 'text', text: '.' },
     ]);
     expect(parseInline('tune random_state, _then_ base_lr')).toEqual([
       { type: 'text', text: 'tune random_state, ' },
-      { type: 'italic', text: 'then' },
+      { type: 'italic', children: [{ type: 'text', text: 'then' }] },
       { type: 'text', text: ' base_lr' },
     ]);
     expect(parseInline('中文_斜体_中文')).toEqual([{ type: 'text', text: '中文_斜体_中文' }]);

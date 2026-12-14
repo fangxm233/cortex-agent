@@ -64,13 +64,13 @@ function renderInline(nodes: InlineNode[]): ReactNode {
       case 'bold':
         return (
           <strong key={i} style={{ fontWeight: 650, color: 'var(--proto-ink)' }}>
-            {n.text}
+            {renderInline(n.children)}
           </strong>
         );
       case 'italic':
         return (
           <em key={i} style={{ fontStyle: 'italic' }}>
-            {n.text}
+            {renderInline(n.children)}
           </em>
         );
       case 'code':

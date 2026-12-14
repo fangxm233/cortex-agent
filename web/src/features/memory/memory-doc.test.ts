@@ -105,6 +105,12 @@ describe('deriveMemoryDoc — title and outline', () => {
     expect(anchors.length).toBe(doc.outline.length + 1);
   });
 
+  it('reads a heading through its bold and italic spans as plain text', () => {
+    const doc = deriveMemoryDoc('# **[Quota gate](https://x.y)** _design_\n\n## See **`gate.ts`**\n');
+    expect(doc.title).toBe('Quota gate design');
+    expect(doc.outline.map((e) => e.text)).toEqual(['See gate.ts']);
+  });
+
   it('returns an empty outline for a document without section headings', () => {
     expect(deriveMemoryDoc('# Only a title\n\nBody.').outline).toEqual([]);
   });

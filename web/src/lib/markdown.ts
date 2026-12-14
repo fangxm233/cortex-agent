@@ -18,8 +18,9 @@ export interface ParseOptions {
 
 export type InlineNode =
   | { type: 'text'; text: string }
-  | { type: 'bold'; text: string }
-  | { type: 'italic'; text: string }
+  /** Emphasis holds parsed spans, so a link or code span inside it stays one. */
+  | { type: 'bold'; children: InlineNode[] }
+  | { type: 'italic'; children: InlineNode[] }
   | { type: 'code'; text: string }
   | { type: 'math'; text: string }
   | { type: 'link'; text: string; href: string }
@@ -99,7 +100,7 @@ const INLINE_KINDS = ['bold', 'code', 'image', 'link', 'italicStar', 'italicUnde
 
 type InlineKind = (typeof INLINE_KINDS)[number];
 type InlineGroups = Record<string, string | undefined>;
-type InlineFactory = (groups: InlineGroups) => InlineNode;
+type InlineFactory = (groups: InlineGroups, options: ParseOptions) => InlineNode;
 interface InlineSpan { index: number; length: number; node: InlineNode }
 
 const SAFE_LINK_SCHEMES = new Set(['http', 'https', 'mailto']);
@@ -135,12 +136,12 @@ function linkNode(text: string, rawHref: string): InlineNode {
 }
 
 const INLINE_FACTORIES: Record<InlineKind, InlineFactory> = {
-  bold: (groups) => ({ type: 'bold', text: groups.bold!.slice(2, -2) }),
+  bold: (groups, options) => ({ type: 'bold', children: parseInline(groups.bold!.slice(2, -2), options) }),
   code: (groups) => ({ type: 'code', text: groups.codeText! }),
   image: (groups) => ({ type: 'image', alt: groups.alt ?? '', src: groups.src! }),
   link: (groups) => linkNode(groups.linkText!, groups.href!),
-  italicStar: (groups) => ({ type: 'italic', text: groups.italicStar!.slice(1, -1) }),
-  italicUnderscore: (groups) => ({ type: 'italic', text: groups.italicUnderscore!.slice(1, -1) }),
+  italicStar: (groups, options) => ({ type: 'italic', children: parseInline(groups.italicStar!.slice(1, -1), options) }),
+  italicUnderscore: (groups, options) => ({ type: 'italic', children: parseInline(groups.italicUnderscore!.slice(1, -1), options) }),
 };
 
 function isEscaped(text: string, index: number): boolean {
@@ -191,12 +192,12 @@ function nextMathSpan(text: string): InlineSpan | null {
   return earlierSpan(findDollarMath(text), findParenMath(text));
 }
 
-function nextMarkdownSpan(text: string): InlineSpan | null {
+function nextMarkdownSpan(text: string, options: ParseOptions): InlineSpan | null {
   const match = INLINE_RE.exec(text);
   if (!match) return null;
   const groups = match.groups as InlineGroups;
   const kind = INLINE_KINDS.find((candidate) => groups[candidate] != null);
-  const node = kind ? INLINE_FACTORIES[kind](groups) : { type: 'text' as const, text: match[0] };
+  const node = kind ? INLINE_FACTORIES[kind](groups, options) : { type: 'text' as const, text: match[0] };
   return { index: match.index, length: match[0].length, node };
 }
 
@@ -206,13 +207,13 @@ function appendInline(nodes: InlineNode[], node: InlineNode): void {
   else nodes.push(node);
 }
 
-/** Tokenizes a line into non-nesting Markdown spans and optional math. */
+/** Tokenizes a line into Markdown spans and optional math; bold and italic spans hold their own. */
 export function parseInline(text: string, options: ParseOptions = {}): InlineNode[] {
   const nodes: InlineNode[] = [];
   let rest = text;
   while (rest.length) {
     const math = options.math ? nextMathSpan(rest) : null;
-    const span = earlierSpan(math, nextMarkdownSpan(rest));
+    const span = earlierSpan(math, nextMarkdownSpan(rest, options));
     if (!span) {
       appendInline(nodes, { type: 'text', text: rest });
       break;
