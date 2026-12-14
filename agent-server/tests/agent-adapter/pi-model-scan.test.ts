@@ -51,7 +51,7 @@ test('an agent dir scan reads that dir\'s auth and catalog with its runtime keys
 });
 
 test.each([openaiProvider, azureProvider, openaiCodexProvider].flatMap(createProvider =>
-  ['gpt-6.2-astra', 'gpt-6.2-sol'].map(id => ({ createProvider, id }))))(
+  ['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.3-astra'].map(id => ({ createProvider, id }))))(
   'published $createProvider.name/$id thinking levels agree with the SDK', ({ createProvider, id }) => {
     const model = createProvider().getModels().find(model => model.id === id);
     assert.ok(model, `published catalog must contain ${id}`);

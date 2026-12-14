@@ -82,11 +82,57 @@ async function handleRequest(
   sendCompletion(response, requests.length);
 }
 
-export async function startProvider() {
+export const CODEX_PARTIAL_HEADERS = {
+  'x-codex-plan-type': 'smoke',
+  'x-codex-primary-window-minutes': '300',
+  'x-codex-primary-used-percent': '40',
+  'x-codex-primary-reset-at': '2000000000',
+};
+
+/** What the provider answers to each attempt of one prompt: a non-Codex rate limit, a server error
+ *  that still carries Codex quota headers, then success. `retry-after-ms` keeps PI's retry quick. */
+export const ERROR_ATTEMPTS: Array<{ status: number; headers: Record<string, string> }> = [
+  { status: 429, headers: {
+    'retry-after-ms': '1', 'x-ratelimit-limit-requests': '60', 'x-ratelimit-remaining-requests': '0',
+    'anthropic-ratelimit-requests-remaining': '0',
+  } },
+  { status: 500, headers: { 'retry-after-ms': '1', ...CODEX_PARTIAL_HEADERS } },
+];
+
+function sendErrorAttempt(response: ServerResponse, index: number): void {
+  const attempt = ERROR_ATTEMPTS[index - 1];
+  if (attempt) {
+    response.writeHead(attempt.status, { 'content-type': 'application/json', ...attempt.headers });
+    response.end(JSON.stringify({ error: { message: `smoke attempt ${index}`, type: 'smoke_error' } }));
+    return;
+  }
+  response.writeHead(200, { 'content-type': 'text/event-stream', ...CODEX_PARTIAL_HEADERS });
+  const base = { id: `smoke-${index}`, object: 'chat.completion.chunk', created: 1, model: MODEL };
+  const chunk = (data: unknown) => response.write(`data: ${JSON.stringify(data)}\n\n`);
+  chunk({ ...base, choices: [{ index: 0, delta: { role: 'assistant', content: 'recovered' }, finish_reason: null }] });
+  chunk({ ...base, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+    usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } });
+  response.end('data: [DONE]\n\n');
+}
+
+async function handleErrorRequest(
+  request: IncomingMessage, response: ServerResponse, requests: CapturedRequest[],
+): Promise<void> {
+  assert.equal(request.method, 'POST');
+  assert.equal(request.url, '/v1/chat/completions');
+  assert.ok(requests.length <= ERROR_ATTEMPTS.length, 'unexpected extra attempt');
+  let body = '';
+  for await (const chunk of request) body += chunk;
+  requests.push({ url: request.url, authorization: request.headers.authorization, body: JSON.parse(body) });
+  sendErrorAttempt(response, requests.length);
+}
+
+export async function startProvider(mode: 'tools' | 'errors' = 'tools') {
   const requests: CapturedRequest[] = [];
   const errors: unknown[] = [];
+  const handle = mode === 'errors' ? handleErrorRequest : handleRequest;
   const server = createServer((request, response) => {
-    void handleRequest(request, response, requests).catch(error => {
+    void handle(request, response, requests).catch(error => {
       errors.push(error);
       response.writeHead(400).end('Invalid smoke request');
     });
@@ -145,7 +191,7 @@ export function mcpFixture() {
   return { open, calls, counts: () => ({ opened, closed }) };
 }
 
-async function writeConfig(agentDir: string, baseUrl: string): Promise<void> {
+async function writeConfig(agentDir: string, baseUrl: string, providerRetries: number): Promise<void> {
   const provider = {
     baseUrl, api: 'openai-completions', apiKey: DUMMY_KEY,
     models: [{ id: MODEL, reasoning: false, contextWindow: 128000, maxTokens: 1024 }],
@@ -153,7 +199,9 @@ async function writeConfig(agentDir: string, baseUrl: string): Promise<void> {
   await writeFile(join(agentDir, 'models.json'), JSON.stringify({ providers: { [PROVIDER]: provider } }));
   await writeFile(join(agentDir, 'auth.json'), '{}');
   await writeFile(join(agentDir, 'settings.json'), JSON.stringify({
-    compaction: { enabled: false }, retry: { enabled: false },
+    compaction: { enabled: false },
+    // Agent-level retry stays off; only the provider request retry is opted in when asked for.
+    retry: providerRetries > 0 ? { enabled: false, provider: { maxRetries: providerRetries } } : { enabled: false },
     packages: [], extensions: [], skills: [], prompts: [],
   }));
 }
@@ -168,12 +216,14 @@ async function writeStartupHook(home: string): Promise<void> {
   }));
 }
 
-export async function sessionRequest(home: string, baseUrl: string): Promise<PiSessionRequest> {
+export async function sessionRequest(
+  home: string, baseUrl: string, providerRetries = 0,
+): Promise<PiSessionRequest> {
   const cwd = join(home, 'workspace');
   const agentDir = join(home, 'agent');
   const sessionDir = join(home, 'sessions');
   for (const dir of [cwd, agentDir, sessionDir]) await mkdir(dir, { recursive: true });
-  await writeConfig(agentDir, baseUrl);
+  await writeConfig(agentDir, baseUrl, providerRetries);
   await writeStartupHook(home);
   return {
     sessionKey: 'sdk-smoke', cwd, agentDir, sessionDir, sessionPath: null,

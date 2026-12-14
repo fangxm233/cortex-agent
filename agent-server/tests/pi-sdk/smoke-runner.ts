@@ -3,11 +3,12 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { loadPiDefaultModels, loadPiSdk } from '../../src/core/pi-sdk.js';
 import type { CodexQuotaReading } from '../../src/core/codex-quota.js';
+import { reportCodexQuota, resolveQuotaSource } from '../../src/agent-adapter/pi/quota-sink.js';
 import {
   createPiRuntime, type PiRuntimeHandle, type PiRawEvent,
 } from '../../src/agent-adapter/pi/runtime.js';
 import {
-  APPEND, HOOK, MODEL, PROVIDER, SYSTEM, TODO_RESULT, mcpFixture, restrictFetch,
+  APPEND, ERROR_ATTEMPTS, HOOK, MODEL, PROVIDER, SYSTEM, TODO_RESULT, mcpFixture, restrictFetch,
   sessionRequest, startProvider, type CapturedRequest, type ChatRequest,
 } from './fixtures.js';
 
@@ -19,7 +20,12 @@ function assertSurface(body: ChatRequest): void {
   assert.match(String(system.content), new RegExp(SYSTEM));
   assert.match(String(system.content), new RegExp(APPEND));
   assert.match(String(system.content), new RegExp(HOOK));
+  // PI's own model section survives Cortex's replaced prompt plus the hook's returned prompt.
+  assert.match(String(system.content), new RegExp(`<model>\\n[^<]*\\b${MODEL}\\b`));
+  // Cortex wires MCP through its own bridge; PI's codemode extension is never loaded.
+  assert.doesNotMatch(String(system.content), /<codemode>/);
   const tools = body.tools.map(tool => tool.function.name);
+  assert.ok(!tools.includes('codemode'), 'codemode stays off in Cortex sessions');
   assert.equal(new Set(tools).size, tools.length, 'no duplicate tools after discovery');
   for (const name of ['todo_write', 'smoke_echo', 'read']) assert.ok(tools.includes(name), name);
   assert.ok(body.tools.find(tool => tool.function.name === 'todo_write')?.function.parameters);
@@ -84,6 +90,13 @@ async function assertTranscript(runtime: PiRuntimeHandle): Promise<string> {
   return file;
 }
 
+function assertSessionDir(runtime: PiRuntimeHandle, request: { sessionDir: string }): void {
+  // New sessions (fresh or resumed) keep Cortex's directory, never PI's per-cwd default.
+  const manager = runtime.session.sessionManager;
+  assert.equal(manager.getSessionDir(), request.sessionDir);
+  assert.equal(manager.usesDefaultSessionDir(), false);
+}
+
 async function exercise(provider: Awaited<ReturnType<typeof startProvider>>): Promise<void> {
   const sdk = await loadPiSdk(); // Deliberately never mocked: same import as production.
   const request = await sessionRequest(process.env.HOME!, provider.baseUrl);
@@ -96,12 +109,14 @@ async function exercise(provider: Awaited<ReturnType<typeof startProvider>>): Pr
   try {
     assert.ok(runtime.session instanceof sdk.AgentSession);
     assert.equal(runtime.session.agent?.state.model?.provider, PROVIDER);
+    assertSessionDir(runtime, request);
     await runTurns(runtime, provider.requests);
     const sessionPath = await assertTranscript(runtime);
     const sessionId = runtime.session.sessionId;
     await runtime.dispose();
     runtime = await createPiRuntime({ ...request, sessionPath }, callbacks, { openBundledMcpServer: mcp.open });
     assert.equal(runtime.session.sessionId, sessionId);
+    assertSessionDir(runtime, request);
     await runtime.session.prompt('smoke user sentinel 3: resume persisted history');
     assertRequests(provider.requests, 3);
     assertFinished(runtime, 3);
@@ -163,7 +178,61 @@ async function assertFindPaths(): Promise<void> {
   assert.deepEqual(await find('*.ts'), ['pkg/src/nested.ts', 'src/root.ts']);
 }
 
+/**
+ * Provider error responses reach `after_provider_response` once per attempt, retries included.
+ * Only Codex quota headers are a reading: a non-Codex 429 stays silent, and a retried 500 below
+ * 100% is a utilization update, never a quota rejection.
+ */
+async function exerciseErrorResponses(provider: Awaited<ReturnType<typeof startProvider>>): Promise<void> {
+  const request = await sessionRequest(process.env.HOME!, provider.baseUrl, ERROR_ATTEMPTS.length);
+  const events: PiRawEvent[] = [];
+  const quotas: CodexQuotaReading[] = [];
+  const runtime = await createPiRuntime({ ...request, sessionKey: 'sdk-smoke-errors' }, {
+    onEvent: (event: PiRawEvent) => events.push(event),
+    onProviderQuota: (reading: CodexQuotaReading) => quotas.push(reading),
+  }, { openBundledMcpServer: mcpFixture().open });
+  try {
+    await runtime.session.prompt('smoke user sentinel: survive provider errors');
+    assert.equal(provider.requests.length, ERROR_ATTEMPTS.length + 1, 'each error attempt was retried');
+    const last = runtime.session.agent?.state.messages.at(-1);
+    assert.ok(last?.role === 'assistant');
+    assert.equal(last.stopReason, 'stop');
+    assert.deepEqual(last.content, [{ type: 'text', text: 'recovered' }]);
+    assert.deepEqual(events.filter(event => event.type === 'extension_error'), []);
+    const windows = [{ type: 'codex_primary', utilization: 0.4, resetsAt: 2000000000 }];
+    assert.deepEqual(quotas, [
+      { provider: 'openai-codex', planType: 'smoke', status: 500, windows },
+      { provider: 'openai-codex', planType: 'smoke', status: 200, windows },
+    ]);
+    const submitted: Array<Record<string, unknown>> = [];
+    for (const reading of quotas) {
+      await reportCodexQuota(reading, resolveQuotaSource({ provider: 'openai-codex', connection: null }), {
+        submit: async (info) => { submitted.push(info); },
+        usageStore: { update: async () => {} },
+      });
+    }
+    assert.equal(submitted.length, 2);
+    assert.ok(submitted.every(info => info.status === undefined), 'no quota rejection from retried errors');
+  } finally {
+    await runtime.dispose();
+  }
+}
+
 async function main(): Promise<void> {
+  if (process.argv.includes('--error-responses')) {
+    const provider = await startProvider('errors');
+    const network = restrictFetch(provider.baseUrl);
+    try {
+      await exerciseErrorResponses(provider);
+      assert.deepEqual(provider.errors, []);
+      assert.deepEqual(network.blocked, []);
+      console.log(`PI_SDK_ERROR_RESPONSES_OK attempts=${provider.requests.length} quota=2 rejected=0`);
+    } finally {
+      network.restore();
+      await provider.close();
+    }
+    return;
+  }
   if (process.argv.includes('--find')) {
     await assertFindPaths();
     console.log('PI_SDK_FIND_OK relative=anchored globstar=nested basename=recursive');

@@ -44,6 +44,23 @@ test('real SDK preserves Cortex tools, system, history and quota across turns/re
   }
 });
 
+test('real SDK provider error responses and retries yield only Codex readings, never a rejection', {
+  timeout: 45_000,
+}, async () => {
+  const home = await mkdtemp(join(tmpdir(), 'pi-sdk-errors-'));
+  try {
+    await mkdir(join(home, 'cortex', 'config'), { recursive: true });
+    const { stdout, stderr } = await run(process.execPath, ['--import', 'tsx', runner, '--error-responses'], {
+      cwd: serverDir, env: isolatedEnv(home), timeout: 40_000, maxBuffer: 1024 * 1024,
+    });
+    expect(stderr).toBe('');
+    expect(stdout).toContain('PI_SDK_ERROR_RESPONSES_OK attempts=3 quota=2 rejected=0');
+    console.log(stdout.trim());
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
 test('real SDK find anchors path patterns to the requested search directory', {
   timeout: 30_000, skip: !hasFd, // Never download fd or substitute a mocked glob implementation.
 }, async () => {
