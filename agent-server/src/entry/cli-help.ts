@@ -197,25 +197,32 @@ export function getSessionHelp(): string {
   return formatHelp({
     name: 'cortex session',
     description: 'Find earlier Cortex sessions and read them as a digest: each turn\'s user message, the agent\'s replies,\n'
-      + 'a count of its tool calls and the files it sent. Reads the session store directly; nothing is changed.',
+      + 'its tool calls and the files it sent. Reads the session store directly; nothing is changed. Times are UTC.',
     usage: 'cortex session <command> [<query>|<id>] [options]',
     commands: [
-      { name: 'search [query]', description: 'Sessions whose title contains the query or whose id starts with it, most recent first' },
+      { name: 'search [query]', description: 'Sessions whose title or turns (user messages and agent replies) contain the query, or whose\n'
+        + 'id starts with it, most recent first; each lists the most recent turns that matched' },
       { name: 'show <id>', description: 'Print one session\'s digest; an id prefix works when it is unique' },
     ],
     options: [
       { flag: '--project <id>', description: 'search: only this project\'s sessions' },
       { flag: '--limit <n>', description: 'search: at most this many sessions', default: '10' },
+      { flag: '--since <time>', description: 'search: only sessions active since, and turns from: 7d, 12h, 2026-12-01 or an ISO time' },
+      { flag: '--until <time>', description: 'search: the same, up to this time; a bare date includes the whole day' },
+      { flag: '--origin <kind>', description: 'search: only direct, worker, scheduled or thread sessions' },
       { flag: '--turns <range>', description: 'show: only these turns, numbered from 1: 3-7, 3, 3- or -7' },
       { flag: '--tools', description: 'show: list each tool call instead of counting them' },
+      { flag: '--output', description: 'show: list each tool call with its output, clipped to its head and tail; needs --turns' },
       { flag: '--json', description: 'Print JSON (with a ready-made [title](cortex://session/<id>) link)' },
       { flag: '--help, -h', description: 'Show this help' },
     ],
     examples: [
-      { description: 'Find sessions about a topic', command: 'cortex session search "quota"' },
+      { description: 'Find sessions that discussed a topic, with the turns that mention it', command: 'cortex session search "quota"' },
+      { description: 'What was said about it in the last week, in your own sessions', command: 'cortex session search "reward" --since 7d --origin direct' },
       { description: 'Most recent sessions of a project, as JSON', command: 'cortex session search --project nimbus --limit 5 --json' },
       { description: 'Read a session by id prefix', command: 'cortex session show 0f3c9a12' },
       { description: 'Turns 10 to the end, each tool call listed', command: 'cortex session show 0f3c9a12 --turns 10- --tools' },
+      { description: 'What the tools returned in turn 12', command: 'cortex session show 0f3c9a12 --turns 12 --output' },
     ],
   });
 }

@@ -60,10 +60,14 @@ session 0f3c9a12-… · project nimbus · claude/opus · created … · 14 turns
 当用户提到一个之前的对话却没有附上链接（"上次讨论配额闸门的那个会话"），智能体用 `cortex session` 命令行查找，它输出的是同一份摘录。会话的第一轮会告诉智能体这个命令行，以及可以用 `[标题](cortex://session/<id>)` 把会话指给用户。
 
 ```bash
-cortex session search "quota gate"                   # 按标题或 id 前缀，最近的在前
+cortex session search "quota gate"                   # 按标题、id 前缀或某一轮说过的话查找，列出命中的轮
+cortex session search "reward" --since 7d            # 只看最近一周说过的
 cortex session search --project nimbus --limit 5     # 某个项目的最近会话
 cortex session show 0f3c9a12                         # 用唯一的 id 前缀查看一个会话的摘录
 cortex session show 0f3c9a12 --turns 10- --tools     # 第 10 轮起，逐条列出工具调用
+cortex session show 0f3c9a12 --turns 12 --output     # 第 12 轮，附上每个工具调用的返回内容
 ```
+
+搜索结果会给出命中的轮次，长会话里智能体只需用 `--turns` 读这几轮。
 
 全部选项见 [CLI 参考](./cli-reference.md)。

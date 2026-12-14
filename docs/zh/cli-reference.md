@@ -266,24 +266,30 @@ cortex schedule remove a1b2c3d4 --dry-run
 
 **`cortex session <search|show> [<query>|<id>] [options]`**
 
-查找之前的 Cortex 会话，并以摘录形式查看——与[引用会话](./session-references.md)时智能体收到的摘录相同：每一轮的用户消息、智能体的回复、一行工具调用计数，以及发送过的文件。命令直接读取会话存储，不做任何修改，因此服务器运行与否都能用。智能体在 Bash 里用它查找用户提到但没有附上链接的对话。
+查找之前的 Cortex 会话，并以摘录形式查看——与[引用会话](./session-references.md)时智能体收到的摘录相同：每一轮的用户消息、智能体的回复、一行工具调用计数，以及发送过的文件。命令直接读取会话存储，不做任何修改，因此服务器运行与否都能用。智能体在 Bash 里用它查找用户提到但没有附上链接的对话。时间均为 UTC。
 
-- `search [query]` — 标题（会话名称，没有名称时取第一条消息）包含查询词（不区分大小写）或 id 以它开头的会话，最近的在前。不带查询词时列出最近的会话。每行显示 id、最近使用时间、项目、轮数和标题。
+- `search [query]` — 标题（会话名称，没有名称时取第一条消息）或某一轮内容包含查询词（不区分大小写）、或 id 以它开头的会话，最近的在前。一轮的内容指用户消息和主智能体的回复，不搜索工具输入、工具输出和思考过程。不带查询词时列出最近的会话。每行显示 id、最近使用时间、项目（来源不是 `direct` 时附上来源）、轮数和标题；下面列出最近的命中轮次（最多 10 条），每条带轮号、发言方、时间和一段上下文，更早的命中只给条数。搜索会读取所有可能命中的历史文件，前面没有命中时要几秒钟。
 - `show <id>` — 一个会话的摘录；只有一个会话匹配时，id 前缀即可。前缀有歧义时以 1 退出，并列出匹配到的会话。
 
 选项：
 - `--project <id>` — `search`：只看这个项目的会话；项目下没有会话时以 1 退出，并列出有会话的项目
 - `--limit <n>` — `search`：最多显示多少个会话（默认：10）
+- `--since <time>` — `search`：只看这个时间及之后活跃过的会话，且只算这之后的轮次。可以是相对时长（`7d`、`12h`）、UTC 日期（`2026-12-01`）或 ISO 时间
+- `--until <time>` — `search`：另一侧的时间界限；只写日期时包含当天
+- `--origin <kind>` — `search`：只看 `direct`（人直接开的）、`worker`（团队 worker）、`scheduled` 或 `thread` 会话
 - `--turns <range>` — `show`：只显示这些轮，从 1 开始编号：`3-7`、`3`、`3-`（到最后）或 `-7`（从开头）。开头信息里的轮数仍是全部轮数
 - `--tools` — `show`：逐条列出工具调用及其输入摘要，而不是计数
-- `--json` — `search` 输出 `{ ok, query, count, sessions }`，每个会话带一个现成的 `link`（`[标题](cortex://session/<id>)`）；`show` 输出 `{ ok, session, link, turns }`
+- `--output` — `show`：逐条列出工具调用及其返回内容，保留前 1500 和后 500 个字符；历史里没有记录时显示 `(no output recorded)`。必须同时给 `--turns`
+- `--json` — `search` 输出 `{ ok, query, count, sessions }`，每个会话带一个现成的 `link`（`[标题](cortex://session/<id>)`）和 `origin`，有查询词时还带 `hitCount` 和 `hits`（`{ turn, role, ts, snippet }`）；`show` 输出 `{ ok, session, link, turns }`
 - `--help`、`-h` — 显示 session 帮助
 
 ```bash
 cortex session search "quota gate"
+cortex session search "reward" --since 7d --origin direct
 cortex session search --project nimbus --limit 5 --json
 cortex session show 0f3c9a12
 cortex session show 0f3c9a12 --turns 10- --tools
+cortex session show 0f3c9a12 --turns 12 --output
 ```
 
 **`cortex feishu <login|status|logout> [--scope <scopes>] [--manual] [--redirect-uri <url>]`**

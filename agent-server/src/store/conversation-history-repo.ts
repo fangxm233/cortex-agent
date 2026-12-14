@@ -586,6 +586,11 @@ export class ConversationHistoryRepo {
     return next;
   }
 
+  /** The file a session's history is appended to, for a reader that scans it without folding it. */
+  historyFilePath(sessionId: string): string {
+    return sessionFilePath(this.historyDir, sessionId);
+  }
+
   private async readHistoryFile(sessionId: string): Promise<string | null> {
     try {
       return await fs.readFile(sessionFilePath(this.historyDir, sessionId), 'utf8');

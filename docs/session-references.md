@@ -89,10 +89,15 @@ session's first turn tells the agent about the CLI and that it may cite a sessio
 `[title](cortex://session/<id>)`.
 
 ```bash
-cortex session search "quota gate"                   # title or id prefix, most recent first
+cortex session search "quota gate"                   # title, id prefix or what a turn said; matching turns listed
+cortex session search "reward" --since 7d            # only what was said in the last week
 cortex session search --project nimbus --limit 5     # a project's recent sessions
 cortex session show 0f3c9a12                         # one session's digest by unique id prefix
 cortex session show 0f3c9a12 --turns 10- --tools     # turns 10 onward, each tool call listed
+cortex session show 0f3c9a12 --turns 12 --output     # turn 12 with what each tool call returned
 ```
+
+A search hit names the turns that matched, so in a long session the agent reads only those turns
+with `--turns`.
 
 See the [CLI reference](./cli-reference.md) for every option.

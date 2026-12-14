@@ -447,12 +447,18 @@ Find earlier Cortex sessions and read them as digests — the same digest a
 message, the agent's replies, one line counting its tool calls, and the files it
 sent. The command reads the session store directly and changes nothing, so it
 works whether or not the server is running. Agents use it from Bash to find a
-conversation the user mentions without linking it.
+conversation the user mentions without linking it. Times are UTC.
 
 - `search [query]` — sessions whose title (the label, else the first message)
-  contains the query, case-insensitively, or whose id starts with it; most
-  recent first. Without a query it lists the most recent sessions. Each line
-  shows the id, last-used time, project, turn count and title.
+  or turns contain the query, case-insensitively, or whose id starts with it;
+  most recent first. A turn matches on the user's message or the main agent's
+  replies — tool input, tool output and thinking are not searched. Without a
+  query it lists the most recent sessions. Each line shows the id, last-used
+  time, project (with the origin when it is not `direct`), turn count and
+  title; under it come the most recent matching turns (up to 10), each with its
+  number, side, time and a snippet, and a count of any earlier ones. A search
+  reads every history file that might match, so one with no early hits takes a
+  few seconds.
 - `show <id>` — one session's digest; a prefix of the id works when only one
   session matches it. An ambiguous prefix exits 1 and lists the sessions it
   matched.
@@ -460,16 +466,22 @@ conversation the user mentions without linking it.
 Options:
 - `--project <id>` — `search`: only this project's sessions; a project with no sessions exits 1 with the projects that have some
 - `--limit <n>` — `search`: at most this many sessions (default: 10)
+- `--since <time>` — `search`: only sessions active at or after this time, and only their turns from then on. Takes a relative span (`7d`, `12h`), a UTC date (`2026-12-01`) or an ISO time
+- `--until <time>` — `search`: the same bound from the other side; a bare date includes the whole day
+- `--origin <kind>` — `search`: only `direct` (opened by a person), `worker` (a team worker), `scheduled` or `thread` sessions
 - `--turns <range>` — `show`: only these turns, numbered from 1: `3-7`, `3`, `3-` (to the end) or `-7` (from the start). The header still counts every turn
 - `--tools` — `show`: list each tool call with its input summary instead of counting them
-- `--json` — `search` prints `{ ok, query, count, sessions }`, each session with a ready-made `link` (`[title](cortex://session/<id>)`); `show` prints `{ ok, session, link, turns }`
+- `--output` — `show`: list each tool call with what it returned, cut to the first 1500 and last 500 characters, or `(no output recorded)` when the history holds none. Requires `--turns`
+- `--json` — `search` prints `{ ok, query, count, sessions }`, each session with a ready-made `link` (`[title](cortex://session/<id>)`), its `origin`, and with a query its `hitCount` and `hits` (`{ turn, role, ts, snippet }`); `show` prints `{ ok, session, link, turns }`
 - `--help`, `-h` — show session help
 
 ```bash
 cortex session search "quota gate"
+cortex session search "reward" --since 7d --origin direct
 cortex session search --project nimbus --limit 5 --json
 cortex session show 0f3c9a12
 cortex session show 0f3c9a12 --turns 10- --tools
+cortex session show 0f3c9a12 --turns 12 --output
 ```
 
 **`cortex feishu <login|status|logout> [--scope <scopes>] [--manual] [--redirect-uri <url>]`**

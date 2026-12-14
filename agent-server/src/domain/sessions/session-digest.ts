@@ -29,9 +29,17 @@ export interface DigestUser {
   files: string[];
 }
 
+export interface DigestToolOutput {
+  /** Clipped to its head and tail; see {@link clipToolOutput}. */
+  text: string;
+  isError: boolean;
+}
+
 export interface DigestToolCall {
   name: string;
   input: string;
+  /** Present only when the history was read with tool output and the call has a recorded result. */
+  output?: DigestToolOutput;
 }
 
 /** One user turn: the message that opened it and everything the main agent did in it. */
@@ -56,11 +64,15 @@ export interface DigestRange {
 export interface DigestRenderOptions {
   /** List each tool call (name and input summary) instead of one line of counts. */
   tools?: boolean;
+  /** Under each listed call, its recorded output (or a note that none was recorded). */
+  output?: boolean;
 }
 
 const TITLE_CHARS = 80;
 const TOOL_INPUT_CHARS = 200;
 const NOTE_CHARS = 600;
+const OUTPUT_HEAD_CHARS = 1500;
+const OUTPUT_TAIL_CHARS = 500;
 
 function oneLine(text: string, max: number): string {
   const flat = text.replace(/\s+/g, ' ').trim();
@@ -117,12 +129,13 @@ export interface DigestSource {
   events: readonly HistoryEvent[];
 }
 
-/** Read the folded history without tool DEBUG payloads — the model the transcript view shares. */
+/** Read the folded history. Without `toolOutput` it skips the tool DEBUG payloads — the model the
+ *  transcript view shares; with it, every recorded tool result is read too. */
 export async function loadDigestSource(
   session: Session,
-  deps: { history: Pick<ConversationHistoryRepo, 'getHistory'>; running: boolean; now: Date },
+  deps: { history: Pick<ConversationHistoryRepo, 'getHistory'>; running: boolean; now: Date; toolOutput?: boolean },
 ): Promise<DigestSource> {
-  const history = await deps.history.getHistory(session.sessionId, { includeToolDebug: false });
+  const history = await deps.history.getHistory(session.sessionId, { includeToolDebug: !!deps.toolOutput });
   const events = history?.events ?? [];
   return { meta: digestMeta(session, events, { running: deps.running, now: deps.now }), events };
 }
@@ -148,6 +161,14 @@ function interactionNote(event: HistoryEvent): string | null {
   return `> [${kind}] ${oneLine(text, NOTE_CHARS)}`;
 }
 
+/** A tool result cut to its head and tail, which hold the command's echo and its verdict. */
+export function clipToolOutput(text: string): string {
+  const trimmed = text.trimEnd();
+  const omitted = trimmed.length - OUTPUT_HEAD_CHARS - OUTPUT_TAIL_CHARS;
+  if (omitted <= 0) return trimmed;
+  return `${trimmed.slice(0, OUTPUT_HEAD_CHARS)}\n… [${omitted} chars omitted] …\n${trimmed.slice(-OUTPUT_TAIL_CHARS)}`;
+}
+
 type RowFolder = (turn: DigestTurn, event: HistoryEvent) => void;
 
 const FOLD_ROW: Partial<Record<HistoryEvent['type'], RowFolder>> = {
@@ -165,7 +186,12 @@ const FOLD_ROW: Partial<Record<HistoryEvent['type'], RowFolder>> = {
     turn.files.push(...(event.attachments ?? []).map(filePath));
   },
   tool: (turn, event) => {
-    turn.tools.push({ name: toolName(event.toolName ?? ''), input: event.toolInput ?? '' });
+    const result = event.debug?.toolResult;
+    turn.tools.push({
+      name: toolName(event.toolName ?? ''),
+      input: event.toolInput ?? '',
+      ...(result ? { output: { text: clipToolOutput(result.content), isError: result.isError } } : {}),
+    });
   },
   interaction: (turn, event) => {
     const note = interactionNote(event);
@@ -234,17 +260,32 @@ function toolCounts(tools: readonly DigestToolCall[]): string {
   return [...counts].map(([name, n]) => (n > 1 ? `${name}×${n}` : name)).join(', ');
 }
 
-function toolLines(tools: readonly DigestToolCall[], list: boolean): string {
+/** Text in a fence longer than any backtick run inside it, indented under its list item. */
+function fenced(text: string): string {
+  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map(run => run.length));
+  const fence = '`'.repeat(Math.max(3, longest + 1));
+  return [fence, ...text.split('\n'), fence].map(line => `  ${line}`).join('\n');
+}
+
+function toolLine(tool: DigestToolCall, withOutput: boolean): string {
+  const call = `- ${tool.name}: ${oneLine(tool.input, TOOL_INPUT_CHARS)}`;
+  if (!withOutput) return call;
+  if (!tool.output) return `${call}\n  (no output recorded)`;
+  if (!tool.output.text) return `${call}\n  ${tool.output.isError ? 'error' : 'output'}: (empty)`;
+  return `${call}\n  ${tool.output.isError ? 'error' : 'output'}:\n${fenced(tool.output.text)}`;
+}
+
+function toolLines(tools: readonly DigestToolCall[], opts: DigestRenderOptions): string {
   if (tools.length === 0) return '';
-  if (!list) return `_tools: ${toolCounts(tools)}_`;
-  return `Tools:\n${tools.map(t => `- ${t.name}: ${oneLine(t.input, TOOL_INPUT_CHARS)}`).join('\n')}`;
+  if (!opts.tools && !opts.output) return `_tools: ${toolCounts(tools)}_`;
+  return `Tools:\n${tools.map(t => toolLine(t, !!opts.output)).join('\n')}`;
 }
 
 /** The agent half of a turn. Empty when the agent neither said nor did anything. */
 export function renderDigestReplies(turn: DigestTurn, opts: DigestRenderOptions = {}): string {
   const parts = [
     turn.replies.join('\n\n'),
-    toolLines(turn.tools, !!opts.tools),
+    toolLines(turn.tools, opts),
     turn.files.length ? `_files: ${turn.files.join(', ')}_` : '',
   ].filter(Boolean);
   if (parts.length === 0) return '';
