@@ -115,7 +115,7 @@ function useNavigation(initialView: AgendaView, zone: string) {
   const [view, setViewState] = useState<AgendaView>(initialView);
   const [cursor, setCursor] = useState<MonthCursor>(() => monthOf(Date.now(), zone));
   const [projectFilter, setProjectFilter] = useState('');
-  const [showDone, setShowDone] = useState(false);
+  const [showDone, setShowDone] = useState(true);
   const { request, jumpTo } = useListRequest();
   const thisMonth = () => monthOf(Date.now(), zone);
   const showMonth = (month: MonthCursor) => {
