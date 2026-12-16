@@ -119,8 +119,8 @@ minutes.
 ### Desktop and Web UI
 
 The calendar button at the top right, next to Usage and Settings, opens the **Agenda** window; so
-does **View → Agenda**. The button's badge counts today's events, the tasks due today, and overdue
-tasks.
+does **View → Agenda**. The button's badge counts today's events that have not ended yet, the open
+tasks due today, and overdue tasks; an event drops out of the count once it ends.
 
 The window opens on the current month. Its header is one row: the previous and next month,
 **Today** and the month's name on the left; a **Month** / **List** / **Tasks** switch, the project

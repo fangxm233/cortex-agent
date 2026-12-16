@@ -91,7 +91,7 @@ describe('grouping', () => {
     const soon = occ({ itemId: 's', startAt: at('2026-12-11T23:00:00Z') });
     const later = occ({ itemId: 'l', startAt: at('2026-12-13T23:00:00Z') });
     const result = { occurrences: [past, done, soon, later], overdue: [overdue] };
-    expect(badgeCount(result, DENVER, now)).toBe(3);
+    expect(badgeCount(result, DENVER, now)).toBe(2);
     expect(upcoming(result, now, 3).map((o) => o.itemId)).toEqual(['due', 's', 'l']);
   });
 });
@@ -205,6 +205,14 @@ describe('events and tasks', () => {
     const sections = listSections(result, DENVER, now);
     expect(sections.map((s) => [s.kind, s.rows.map((o) => o.itemId)])).toEqual([['overdue', ['due']], ['today', ['ev']]]);
     expect(badgeCount(result, DENVER, now)).toBe(2);
+  });
+
+  it('drops an event from the badge once it ends but keeps an open task due today', () => {
+    const standup = occ({ itemId: 'su', startAt: at('2026-12-11T16:00:00Z'), endAt: at('2026-12-11T16:30:00Z') });
+    const lunch = occ({ itemId: 'lu', startAt: at('2026-12-11T19:30:00Z'), endAt: at('2026-12-11T20:30:00Z') });
+    const holiday = occ({ itemId: 'ho', allDay: true, start: '2026-12-11', startAt: at('2026-12-11T07:00:00Z') });
+    const report = occ({ itemId: 'rp', kind: 'task', startAt: at('2026-12-11T17:00:00Z') });
+    expect(badgeCount({ occurrences: [standup, lunch, holiday, report], overdue: [] }, DENVER, now)).toBe(3);
   });
 
   it('leaves a done task out of the badge', () => {

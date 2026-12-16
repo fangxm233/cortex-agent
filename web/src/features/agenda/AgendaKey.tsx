@@ -4,7 +4,7 @@ import { CalendarGlyph } from './AgendaGlyphs';
 import { useAgendaBadge } from './useAgendaBadge';
 import { useAgendaModal } from './useAgendaModal';
 
-// The top bar's agenda key. Its badge counts today's open items plus overdue deadlines.
+// The top bar's agenda key. Its badge counts today's open items still ahead plus overdue deadlines.
 
 export function AgendaKey(): JSX.Element {
   const L = useVocab();

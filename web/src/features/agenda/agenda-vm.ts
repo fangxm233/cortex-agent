@@ -370,13 +370,13 @@ export function originalZoneLabel(o: AgendaOccurrenceInfo, displayZone: string, 
   return fmt(L.agOtherZoneDay, { zone, month: L.timeMonths.split(',')[Number(date.slice(5, 7)) - 1], day: Number(date.slice(8, 10)), clock });
 }
 
-/** Today's events and open tasks due today, plus overdue tasks, for the top-bar badge. */
+/** Today's events not yet over and open tasks due today, plus overdue tasks, for the top-bar badge. */
 export function badgeCount(result: Pick<AgendaListResult, 'occurrences' | 'overdue'> | undefined, timeZone: string, now: number): number {
   if (!result) return 0;
   const today = zonedDateKey(now, timeZone);
   const overdue = new Set(overdueTasks(result).map(occurrenceKey));
   const todays = result.occurrences.filter((o) => o.status === 'open' && !overdue.has(occurrenceKey(o))
-    && coversDay(o, today, timeZone));
+    && coversDay(o, today, timeZone) && (o.kind === 'task' || stillAhead(o, now)));
   return todays.length + overdue.size;
 }
 
