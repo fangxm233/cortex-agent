@@ -62,6 +62,7 @@ export class ProjectStore {
   private initialized = false;
   private watchMonitor: WatchMonitor | null = null;
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly changeListeners = new Set<() => void>();
 
   constructor(opts: ProjectStoreOptions = {}) {
     this.projectsDir = opts.projectsDir ?? PROJECTS_DIR;
@@ -140,6 +141,14 @@ export class ProjectStore {
 
     // 3. Fallback
     return bestMatch ?? this.getDefault();
+  }
+
+  /** Call `listener` whenever the set of projects changes after initialize(), from any cause:
+   *  a create or delete here, or a directory added, removed or renamed outside the server.
+   *  Returns the unsubscribe function. */
+  onChange(listener: () => void): () => void {
+    this.changeListeners.add(listener);
+    return () => this.changeListeners.delete(listener);
   }
 
   /** Force a rescan of PROJECTS_DIR (e.g. after watcher event or manual trigger). */
@@ -241,7 +250,20 @@ export class ProjectStore {
       result.push({ id: name, name, kind: 'user', contextDir: path.join(this.projectsDir, name) });
     }
 
+    const idsOf = (projects: Project[]) => projects.map((p) => p.id).sort().join('\n');
+    const changed = idsOf(result) !== idsOf(this.projects);
     this.projects = result;
+    if (changed && this.initialized) this.notifyChange();
+  }
+
+  private notifyChange(): void {
+    for (const listener of this.changeListeners) {
+      try {
+        listener();
+      } catch (err) {
+        log.error(`Project change listener failed: ${String(err)}`);
+      }
+    }
   }
 
   /** Visible subdirectory names of PROJECTS_DIR, or null when it cannot be read. */

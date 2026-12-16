@@ -78,6 +78,9 @@ export type CortexEvent =
   // clients refetch the session and project lists.
   | { type: 'session.deleted';        ts: string; sessionIds: string[]; projectId: string }
   | { type: 'project.deleted';        ts: string; projectId: string }
+  // The set of projects changed — created or deleted here, or a project directory added, removed or
+  // renamed outside the server. Content-free: clients refetch the project list.
+  | { type: 'projects.changed';       ts: string }
   | { type: 'plan.submitted';         ts: string; requestId: string; channel: string; sessionId: string; planContent: string; toolInput: any; dryRun?: boolean }
   | { type: 'plan.approved';          ts: string; channel: string; executionId: string }
   | { type: 'ask-user.requested';     ts: string; requestId: string; channel: string; sessionId: string; questions: any[]; level?: 'info' | 'warning' | 'error'; dryRun?: boolean; extensionUiId?: string; blocking?: boolean }

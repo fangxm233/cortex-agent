@@ -20,7 +20,7 @@ import {
  */
 const RAIL_EVENTS = [
   'session.status', 'session.interaction', 'session.context-usage', 'session.context-compacted',
-  'session.todos', 'session.deleted', 'project.deleted',
+  'session.todos', 'session.deleted', 'project.deleted', 'projects.changed',
 ];
 
 const LIST_REFRESH_MS = 2_000;
@@ -89,7 +89,9 @@ export function useSessionsLiveSync(): void {
   useLiveEvents(RAIL_EVENTS, (event) => {
     const payload = event.payload && typeof event.payload === 'object' ? event.payload as Payload : {};
     HANDLERS[event.type]?.(payload, actions);
-    if (event.type === 'project.deleted') void queryClient.invalidateQueries(trpc.projects.list.queryFilter());
+    if (event.type === 'project.deleted' || event.type === 'projects.changed') {
+      void queryClient.invalidateQueries(trpc.projects.list.queryFilter());
+    }
   });
 }
 

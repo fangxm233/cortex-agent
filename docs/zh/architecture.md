@@ -408,7 +408,7 @@ session registry 是一个仅追加的日志，而非可变的 JSON 文件。`se
 
 会话保留与注册表变更分开协调。`session-retention-controller.ts` 在 app 启动时于后台启动一轮 `session-retention.ts` 清理——启动流程不等待它，session registry 自身的锁把它与其他会话变更串行化——之后每 6 小时运行一次，`sessionRetentionDays` 热重载时还会经去抖立即重跑。启动时的这一轮在任何已就绪的提供商恢复分派之后开始，排队中的直接恢复会保留其稳定的追踪 id 作为存活保护。协调器会重试待处理的 delete commit，用一次追加为所有过期的空闲会话写入注册表 delete intent，然后按每批 100 个处理：每批用一次追加释放它们的频道绑定与对话，删除它们的文件，再用一次追加提交清理成功的会话。停止控制器会在批次之间中止清理，未提交的删除保持 pending，留待下一轮。它还会清理孤儿 `conversation-history`、清理孤儿 PI transcript bundle、清理不活跃的 Claude capture 日志、清理孤儿 `tmp/tool-images/` 会话目录，并同步 Claude 用户的 `cleanupPeriodDays`。
 
-用户在 Web UI 中删除的会话走同样的 intent、释放、清理、提交步骤（`domain/sessions/session-delete.ts`），会话或它的某个 worker 正在使用时拒绝删除。删除项目（`domain/projects/project-delete.ts`）先移除它的定时任务和频道绑定，再删除它的会话、看板与机器目录记录、预算覆盖，最后删除 context 目录。两者都会发布不带内容的 `session.deleted` / `project.deleted` 事件，让所有打开的客户端重新拉取列表。
+用户在 Web UI 中删除的会话走同样的 intent、释放、清理、提交步骤（`domain/sessions/session-delete.ts`），会话或它的某个 worker 正在使用时拒绝删除。删除项目（`domain/projects/project-delete.ts`）先移除它的定时任务和频道绑定，再删除它的会话、看板与机器目录记录、预算覆盖，最后删除 context 目录。两者都会发布不带内容的 `session.deleted` / `project.deleted` 事件，让所有打开的客户端重新拉取列表。项目注册表监视项目目录，项目集合一有变化（任一客户端新建或删除项目，或在服务器之外新增、删除、重命名目录），就发布不带内容的 `projects.changed` 事件，让打开的客户端重新拉取项目列表。
 
 ## 命名约定 {#naming-conventions}
 

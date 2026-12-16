@@ -85,8 +85,9 @@ export const RATE_LIMIT_LIVE_EVENTS = ['rate-limit.changed'] as const;
  *  binding (`session.board`), and the user's override stylesheet (`board.style-updated`). */
 export const BOARD_LIVE_EVENTS = ['board.updated', 'session.board', 'board.style-updated'] as const;
 
-/** Sessions or a whole project were deleted (possibly on another device): refetch the lists. */
-export const CATALOG_LIVE_EVENTS = ['session.deleted', 'project.deleted'] as const;
+/** Sessions or a whole project were deleted (possibly on another device), or the set of projects
+ *  changed (created from any client, or a project directory added outside the server): refetch the lists. */
+export const CATALOG_LIVE_EVENTS = ['session.deleted', 'project.deleted', 'projects.changed'] as const;
 
 /** Agenda: `agenda.changed` is a content-free hint (refetch agenda queries); `agenda.reminder`
  *  carries the reminder that fired, for the toast / OS notification. */

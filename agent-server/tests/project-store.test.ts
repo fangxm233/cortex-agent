@@ -356,3 +356,32 @@ test('ProjectStore - fs.watch event triggers cache refresh', async (t) => {
   ids = store.list().map(p => p.id).sort();
   assert.deepEqual(ids, ['existing', 'general', 'new-project-from-watch']);
 });
+
+test('ProjectStore - onChange fires when the set of projects changes, not on an unchanged rescan', async (t) => {
+  const { baseDir, cleanup } = makeTempProjectsDir(['existing']);
+  t.onTestFinished(cleanup);
+
+  const { store } = await makeStore(baseDir);
+  t.onTestFinished(() => store.destroy());
+
+  let calls = 0;
+  const off = store.onChange(() => { calls++; });
+
+  store.refresh();
+  assert.equal(calls, 0);
+
+  fs.mkdirSync(path.join(baseDir, 'added-outside'));
+  store.refresh();
+  assert.equal(calls, 1);
+
+  assert.equal(store.createProject('created-here').ok, true);
+  assert.equal(calls, 2);
+
+  assert.equal(await store.removeProject('existing'), true);
+  assert.equal(calls, 3);
+
+  off();
+  fs.mkdirSync(path.join(baseDir, 'after-unsubscribe'));
+  store.refresh();
+  assert.equal(calls, 3);
+});

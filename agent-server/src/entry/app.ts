@@ -635,6 +635,7 @@ let quotaRecoveryReady = false;
 
   // M1: Initialize project registry (scaffolds general/, scans PROJECTS_DIR, starts fs.watch watcher)
   await projectStore.initialize();
+  projectStore.onChange(() => bus.publish({ type: 'projects.changed' }));
   markBootPhase('projects');
 
   prewarmPiBackend();

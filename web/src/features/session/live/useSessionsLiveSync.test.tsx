@@ -118,6 +118,12 @@ describe('useSessionsLiveSync', () => {
     expect(invalidated).toEqual(expect.arrayContaining(['sessions.window', 'projects.list']));
   });
 
+  it('refetches only the projects when the set of projects changes', () => {
+    expect(harness.eventTypes).toContain('projects.changed');
+    emit('projects.changed', {});
+    expect(invalidated).toEqual(['projects.list']);
+  });
+
   it('takes a fresh snapshot after the live stream reconnects', () => {
     harness.reconnectEpoch = 1;
     act(() => {
