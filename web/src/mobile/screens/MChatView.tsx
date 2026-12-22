@@ -54,6 +54,8 @@ interface MChatHeaderProps {
   clean?: { onOpen: (() => void) | null } | null;
 }
 
+const IN_TURN_GAP = 6;
+
 const CLEAN_LABEL: CSSProperties = {
   flex: 'none', padding: '1px 6px', border: '1px solid var(--proto-line-3)', borderRadius: 'var(--r-chip)',
   background: 'transparent', fontFamily: 'var(--font-ui)', fontSize: 11.5, lineHeight: 1.4, color: MC.muted, cursor: 'pointer',
@@ -153,8 +155,8 @@ function MChatStatusLine({ status }: { status: ChatHeaderStatus }): JSX.Element 
  * could no longer tell which calls belonged to which step. Rows the mobile block has no form for
  * (nested subagents, notices, interactions) are still skipped.
  */
-function MSubagentRows({ rows, sessionId }: { rows: ChatRow[]; sessionId?: string }): JSX.Element {
-  return <>{rows.map((row, index) => {
+function MSubagentRows({ rows, sessionId }: { rows: ChatRow[]; sessionId?: string }): JSX.Element | null {
+  const items = rows.map((row, index) => {
     if (row.kind === 'tools' && row.count > 0) {
       return <MToolCallsRow key={index} row={row} sessionId={sessionId} />;
     }
@@ -165,7 +167,10 @@ function MSubagentRows({ rows, sessionId }: { rows: ChatRow[]; sessionId?: strin
       </div>;
     }
     return null;
-  })}</>;
+  });
+  return items.some(Boolean)
+    ? <div style={{ display: 'flex', flexDirection: 'column', gap: IN_TURN_GAP }}>{items}</div>
+    : null;
 }
 
 function MSubagentDetail({ row, sessionId }: {
@@ -538,7 +543,7 @@ function itemGap(item: TurnItem, prev: TurnItem | undefined, rows: ChatRow[]): n
   if (!prev) return 0;
   if (item.kind === 'row' && rows[item.index].kind === 'divider') return 24;
   if (prev.kind === 'row' && rows[prev.index].kind === 'divider') return 16;
-  return item.segment !== prev.segment ? 26 : 6;
+  return item.segment !== prev.segment ? 26 : IN_TURN_GAP;
 }
 
 export function MChatStream({ rows, start = 0, interactions, editing, onLongPress, onShowOriginal, onOpenBoard, streamKey, group = false, live = false }: {

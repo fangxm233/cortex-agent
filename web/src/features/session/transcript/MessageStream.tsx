@@ -45,6 +45,7 @@ import { copyHosts, itemIndexes, layoutTurns, type TurnItem } from './turn-layou
  *  breathing room a pane-wide block keeps, so a wide table lines up with the column's own padding. */
 const COLUMN_W = 760;
 const GUTTER = 32;
+const IN_TURN_GAP = 8;
 
 /** Where a jump parks its target — the column's own top padding, so the message lands where a fresh
  *  screen of transcript would start. */
@@ -510,7 +511,7 @@ function itemGap(item: TurnItem, prev: TurnItem | undefined, rows: ChatRow[]): n
   if (!prev) return 0;
   if (item.kind === 'row' && rows[item.index].kind === 'divider') return 28;
   if (prev.kind === 'row' && rows[prev.index].kind === 'divider') return 20;
-  return item.segment !== prev.segment ? 30 : 8;
+  return item.segment !== prev.segment ? 30 : IN_TURN_GAP;
 }
 
 /** Presentational transcript column — the ordered chat rows (divider / user / tools / assistant) laid
@@ -606,12 +607,12 @@ export function ChatRows({ rows, interactionActions, edit, streamKey, turnCopy =
   if (editingValid) {
     return (
       <EditingRows rows={rows} editingIdx={editingIdx!} from={Math.min(start, editingIdx!)} edit={edit!}
-        range={(from, to) => range(from, to ?? rows.length, false)} gap={items ? 0 : 18} onDone={() => setEditingIdx(null)} />
+        range={(from, to) => range(from, to ?? rows.length, false)} gap={items ? 0 : IN_TURN_GAP} onDone={() => setEditingIdx(null)} />
     );
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: items ? 0 : 18 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: items ? 0 : IN_TURN_GAP }}>
       {range(start, rows.length, true)}
     </div>
   );
