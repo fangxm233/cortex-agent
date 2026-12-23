@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useTRPC } from '@/lib/trpc';
 import { patchSessionRows } from '@/features/projects/session-list-refresh';
+import { useScreenActive } from '@/design/screen-active';
 
 const MARK_READ_DEBOUNCE_MS = 800;
 
@@ -35,9 +36,11 @@ export function useMarkSessionRead(sessionId: string, activitySignal: unknown): 
   const mutateRef = useRef(markRead.mutate);
   mutateRef.current = markRead.mutate;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // A chat kept mounted behind another phone screen is not being read; coming back to it is.
+  const onScreen = useScreenActive();
 
   useEffect(() => {
-    if (!sessionId) return;
+    if (!sessionId || !onScreen) return;
 
     const fire = () => {
       if (document.visibilityState !== 'visible') return;
@@ -57,7 +60,7 @@ export function useMarkSessionRead(sessionId: string, activitySignal: unknown): 
       if (timer.current) clearTimeout(timer.current);
     };
     // activitySignal re-arms the debounce on live events while viewing.
-  }, [sessionId, activitySignal]);
+  }, [sessionId, activitySignal, onScreen]);
 }
 
 /**

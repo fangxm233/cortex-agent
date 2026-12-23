@@ -2,6 +2,7 @@ import { mobileHeaderBack } from '@/mobile/mobile-navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SessionCacheRequest, SessionInfo } from '@cortex-agent/ui-contract';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useScreenActive } from '@/design/screen-active';
 import { fmt, useLang, useVocab } from '@/i18n';
 import { useCurrentProject } from '@/features/projects/CurrentProjectProvider';
 import { useAllSessions, useSessionLoaders } from '@/features/projects/useProjectSessions';
@@ -195,9 +196,10 @@ export function MChatScreen(): JSX.Element {
   };
 
   // Follow a created session only while this screen is still the draft on screen: a user who has
-  // already gone back stays where they went.
+  // already gone back (or on, the draft kept behind the screen they opened) stays where they went.
   const onDraftScreen = useRef(false);
-  onDraftScreen.current = isDraft && normalizeMobilePath(location.pathname) === DRAFT_PATH;
+  const screenActive = useScreenActive();
+  onDraftScreen.current = isDraft && screenActive && normalizeMobilePath(location.pathname) === DRAFT_PATH;
   const composer = useComposerSend({
     sessionId, isDraft, projectId: route.projectId ?? 'general',
     optimistic: chat.optimistic, running: chat.running, compactAction: chat.compactAction,
