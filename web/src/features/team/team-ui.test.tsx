@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import type { SessionInfo } from '@cortex-agent/ui-contract';
 import { en, LangProvider, zh } from '@/i18n';
-import { TeamCapsule, workerDotStyle } from './TeamRoster';
+import { TeamCapsule, TeamRosterList, workerDotStyle } from './TeamRoster';
 import { HeaderCapsuleFitContext } from '@/features/session/rail/ActivityChip';
 import { teamContext } from './worker-groups';
 import {
@@ -234,6 +234,16 @@ describe('TeamCapsule', () => {
     const visible = (n: typeof el): string => n.children.map((c) => (typeof c === 'string' ? c : visible(c))).join('');
     expect(visible(el)).toBe('2');
     expect(el.props.title).toBe('Workers · 2 workers · 1 running');
+    act(() => r.unmount());
+  });
+
+  it('opens the inactive fold and counts it in the title when no worker is active', () => {
+    const r = render(<TeamRosterList roster={teamRoster([gone])} questions={{}} touch onOpen={vi.fn()} />);
+    const toggle = r.root.findByProps({ 'data-team-inactive': '' });
+    expect(toggle.props['aria-expanded']).toBe(true);
+    expect(toggle.props.style.minHeight).toBe(44);
+    expect(text(r)).toContain('Team · 1');
+    expect(rows(r).map((n) => n.props['data-worker-row'])).toEqual(['w3']);
     act(() => r.unmount());
   });
 

@@ -518,9 +518,27 @@ describe('MChatView team context', () => {
     const r = mount({ workers: [], parent: null, onOpenWorker: vi.fn() });
     expect(teamRows(r)).toHaveLength(0);
     expect(crumbs(r)).toHaveLength(0);
-    const inactiveOnly = mount({ workers: [worker('w0', true)], onOpenWorker: vi.fn() });
-    expect(teamRows(inactiveOnly)).toHaveLength(0);
-    act(() => { r.unmount(); inactiveOnly.unmount(); });
+    act(() => r.unmount());
+  });
+
+  it('keeps the team capsule once every worker is inactive, and opens the sheet on all of them', () => {
+    const onOpenWorker = vi.fn();
+    const r = mount({ workers: [worker('w0', true), worker('w9', true)], onOpenWorker });
+    const chip = teamRows(r);
+    expect(chip).toHaveLength(1);
+    expect(chip[0].props['aria-label']).toBe('Workers · Inactive 2');
+    // Quieter ink, still words, so the user can tell the team is dormant at a glance.
+    expect(chip[0].findByProps({ 'data-team-dormant': '' }).children.join('')).toBe('Inactive 2');
+    act(() => chip[0].props.onClick({ stopPropagation: vi.fn() }));
+    const sheet = r.root.findByProps({ 'data-team-sheet': '' });
+    const text = (n: typeof sheet): string => n.children.map((c) => (typeof c === 'string' ? c : text(c))).join('');
+    expect(text(sheet)).toContain('Team · 2');
+    expect(sheet.findByProps({ 'data-team-inactive': '' }).props['aria-expanded']).toBe(true);
+    const workerRows = sheet.findAll((n) => n.type === 'button' && n.props['data-worker-row'] !== undefined);
+    expect(workerRows.map((n) => n.props['data-worker-row'])).toEqual(['w0', 'w9']);
+    act(() => workerRows[1].props.onClick());
+    expect(onOpenWorker).toHaveBeenCalledWith('w9');
+    act(() => r.unmount());
   });
 
   it('puts the team in a capsule above the composer, not under the header, and opens the team sheet from it', () => {
