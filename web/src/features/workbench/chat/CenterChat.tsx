@@ -188,6 +188,11 @@ export function CenterChat({ grow = 1, onOpenSettings, onOpenUsage }: {
   // A New Session is only a draft until its first optimistic row is enqueued. Keep this derived from
   // rendered evidence so a rejected create-and-send naturally returns to the centered start state.
   const preFirstMessage = isDraft && rows.length === 0;
+  // An element made once per change of what it shows, so the memoized composer is not handed a new
+  // one with every streamed delta.
+  const contextControl = useMemo(() => ((chat.compactAction || chat.contextUsage !== null) ? (
+    <ContextUsageControl usage={chat.contextUsage} compactAction={chat.compactAction} cacheHeat={chat.cacheHeat} />
+  ) : undefined), [chat.compactAction, chat.contextUsage, chat.cacheHeat]);
   // Whole-session wall-clock lifetime, which the totals DTO deliberately does not carry: it is a
   // property of the session record (createdAt → lastUsedAt), not of its runs.
   const sessionSpan = useMemo(
@@ -318,9 +323,7 @@ export function CenterChat({ grow = 1, onOpenSettings, onOpenUsage }: {
           onOpenUsage={onOpenUsage}
           quote={turnQuote.quote}
           onClearQuote={turnQuote.clear}
-          contextControl={(chat.compactAction || chat.contextUsage !== null) ? (
-            <ContextUsageControl usage={chat.contextUsage} compactAction={chat.compactAction} cacheHeat={chat.cacheHeat} />
-          ) : undefined}
+          contextControl={contextControl}
         />
         <div aria-hidden="true" style={{ minHeight: 0 }} />
       </div>

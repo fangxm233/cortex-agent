@@ -6,7 +6,7 @@
 // A request that fails says so: a toast carries the server's reason, and each action resolves
 // false so the caller keeps what the user typed (and leaves the card actionable) for a retry.
 
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useToastOptional } from '@/design/Toast';
 import { useVocab } from '@/i18n';
@@ -56,33 +56,43 @@ export function useInteractionActions(sessionId: string): InteractionActions {
     }
   }, [refresh, toast]);
 
+  // The mutation results are new objects on every render; the actions read them through refs so
+  // they — and the actions object — stay the same between renders, and memoized transcript rows
+  // that receive them are not re-rendered by every streamed delta.
+  const mutations = useRef({ answerMut, respondMut, cancelResumeMut });
+  mutations.current = { answerMut, respondMut, cancelResumeMut };
+
   const answerQuestion = useCallback((requestId: string, answers: Record<string, string>) => {
-    if (answerMut.isPending) return Promise.resolve(false);
-    return settle(answerMut.mutateAsync({ requestId, answers, sessionId }), L.ixAnswerFailed);
-  }, [answerMut, settle, sessionId, L]);
+    const { answerMut: m } = mutations.current;
+    if (m.isPending) return Promise.resolve(false);
+    return settle(m.mutateAsync({ requestId, answers, sessionId }), L.ixAnswerFailed);
+  }, [settle, sessionId, L]);
 
   const approvePlan = useCallback((requestId: string) => {
-    if (respondMut.isPending) return Promise.resolve(false);
-    return settle(respondMut.mutateAsync({ requestId, approved: true }), L.ixApproveFailed);
-  }, [respondMut, settle, L]);
+    const { respondMut: m } = mutations.current;
+    if (m.isPending) return Promise.resolve(false);
+    return settle(m.mutateAsync({ requestId, approved: true }), L.ixApproveFailed);
+  }, [settle, L]);
 
   const rejectPlan = useCallback((requestId: string, feedback: string) => {
-    if (respondMut.isPending) return Promise.resolve(false);
-    return settle(respondMut.mutateAsync({ requestId, approved: false, feedback }), L.ixRejectFailed);
-  }, [respondMut, settle, L]);
+    const { respondMut: m } = mutations.current;
+    if (m.isPending) return Promise.resolve(false);
+    return settle(m.mutateAsync({ requestId, approved: false, feedback }), L.ixRejectFailed);
+  }, [settle, L]);
 
   const cancelResume = useCallback(() => {
-    if (cancelResumeMut.isPending) return;
-    cancelResumeMut.mutate({ sessionId }, {
+    const { cancelResumeMut: m } = mutations.current;
+    if (m.isPending) return;
+    m.mutate({ sessionId }, {
       // Settled either way: a resume that already fired reports cancelled:false, and the control
       // is spent regardless.
       onSettled: () => { setCancelledFor(sessionId); refresh(); },
     });
-  }, [cancelResumeMut, refresh, sessionId]);
+  }, [refresh, sessionId]);
 
-  return {
-    answerQuestion, approvePlan, rejectPlan, cancelResume,
-    resumeCancelled: cancelledFor === sessionId,
-    busy: answerMut.isPending || respondMut.isPending,
-  };
+  const resumeCancelled = cancelledFor === sessionId;
+  const busy = answerMut.isPending || respondMut.isPending;
+  return useMemo(() => ({
+    answerQuestion, approvePlan, rejectPlan, cancelResume, resumeCancelled, busy,
+  }), [answerQuestion, approvePlan, rejectPlan, cancelResume, resumeCancelled, busy]);
 }

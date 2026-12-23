@@ -1,6 +1,6 @@
 import { MENU_FOCUS, MENU_SURFACE, useDismissMenu } from '@/design/MenuChrome';
 import {
-  useRef, useState, useCallback, useEffect, useLayoutEffect, useMemo,
+  memo, useRef, useState, useCallback, useEffect, useLayoutEffect, useMemo,
   type ReactNode, type RefObject,
 } from 'react';
 import { useLang, useVocab } from '@/i18n';
@@ -105,7 +105,7 @@ export interface ComposerProps {
   onClearQuote?: () => void;
 }
 
-export function Composer({
+function ComposerView({
   sessionId,
   running,
   backgroundRunning = false,
@@ -568,3 +568,7 @@ export function Composer({
     </div>
   );
 }
+
+/** Memoized: the chat re-renders with every streamed delta, and a composer whose props did not
+ *  change (the host keeps them stable where it can) has nothing new to draw. */
+export const Composer = memo(ComposerView);

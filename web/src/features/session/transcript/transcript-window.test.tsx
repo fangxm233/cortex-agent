@@ -134,8 +134,8 @@ describe('MessageStream transcript window', () => {
   it('edits a mounted prompt without mounting the rows above the window', async () => {
     const h = harness();
     h.render('a', userRows(100));
-    const row = h.tree().root.find((n) => typeof n.props.onStartEdit === 'function' && n.props.row?.text === 'u80');
-    act(() => row.props.onStartEdit());
+    const row = h.tree().root.find((n) => typeof n.props.onEditRow === 'function' && n.props.editIndex !== undefined && n.props.row?.text === 'u80');
+    act(() => row.props.onEditRow(row.props.editIndex));
     const box = h.tree().root.findByType(EditBox);
     expect(box.props.initialText).toBe('u80');
     expect(h.anchors()).toEqual([...Array.from({ length: 20 }, (_, i) => 60 + i), ...Array.from({ length: 19 }, (_, i) => 81 + i)]);
@@ -199,5 +199,28 @@ describe('MessageStream older pages', () => {
     done.render('a', keyedRows(0, 10), false, { hasMore: false, onLoadOlder: never });
     done.scrollTo(0);
     expect(never).not.toHaveBeenCalled();
+  });
+});
+
+describe('MessageStream window back at the latest message', () => {
+  it('lets go of the rows mounted on the way up once the reader is back at the bottom', () => {
+    const h = harness();
+    h.render('s', userRows(300));
+    // Read far up: every scroll near the top mounts another chunk.
+    for (let i = 0; i < 3; i++) h.scrollTo(100);
+    expect(h.anchors().length).toBeGreaterThanOrEqual(WINDOW_TAIL_ROWS + 80);
+    // Back at the bottom of what is mounted: the window returns to the tail.
+    h.scrollTo(h.scroller.scrollHeight - h.scroller.clientHeight);
+    expect(h.range()).toEqual([300 - WINDOW_TAIL_ROWS, 299, WINDOW_TAIL_ROWS]);
+  });
+
+  it('keeps a small excursion above the tail mounted', () => {
+    const h = harness();
+    h.render('s', userRows(300));
+    h.scrollTo(100);
+    const mounted = h.anchors().length;
+    expect(mounted).toBeGreaterThan(WINDOW_TAIL_ROWS);
+    h.scrollTo(h.scroller.scrollHeight - h.scroller.clientHeight);
+    expect(h.anchors().length).toBe(mounted);
   });
 });

@@ -1,5 +1,5 @@
 import { ChatMediaProvider } from '@/features/media/ChatMediaProvider';
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { fmt, useVocab } from '@/i18n';
 import { MENU_FOCUS } from '@/design/MenuChrome';
 import type { ChatRow } from './transcript-vm';
@@ -365,7 +365,7 @@ export function InteractionRowCard({ row, actions }: {
   return <InteractionSummaryRow tone={v.tone} label={v.label} text={v.text} />;
 }
 
-function Row({ row, interactionActions, actions = false, turn, onStartEdit, editDisabled, regen, streamKey, anchor, inWork = false, background = false, liveTools = false }: {
+function Row({ row, interactionActions, actions = false, turn, editIndex, onEditRow, editDisabled, regen, streamKey, anchor, inWork = false, background = false, liveTools = false }: {
   row: ChatRow;
   /** A tool run that is what the agent is doing right now (see liveToolsIndex). */
   liveTools?: boolean;
@@ -378,7 +378,10 @@ function Row({ row, interactionActions, actions = false, turn, onStartEdit, edit
   actions?: boolean;
   /** The turn this row closes: its hover row copies / quotes the reply and shows when it landed. */
   turn?: TurnTarget;
-  onStartEdit?: () => void;
+  /** Set on a user row that can be edited: its index, handed back to `onEditRow`. An index plus one
+   *  stable callback (not a fresh closure per row) keeps a memoized row from re-rendering. */
+  editIndex?: number;
+  onEditRow?: (index: number) => void;
   editDisabled?: boolean;
   regen?: boolean;
   /** Identity of the live stream these rows belong to — see AssistantBlock. */
@@ -390,6 +393,7 @@ function Row({ row, interactionActions, actions = false, turn, onStartEdit, edit
   const L = useVocab();
   const team = useTeamRowSlot();
   const board = useBoardRowSlot();
+  const onStartEdit = editIndex !== undefined && onEditRow ? () => onEditRow(editIndex) : undefined;
   switch (row.kind) {
     case 'board-action':
       // Drawn by the board feature (it knows the board's live state and opens it); see board-row-slot.
@@ -444,7 +448,7 @@ function Row({ row, interactionActions, actions = false, turn, onStartEdit, edit
         </div>
       );
     case 'assistant':
-      return <AssistantBlock text={row.text} attachments={row.attachments} decisions={row.decisions} turn={turn} regen={regen} preview={row.preview} streamKey={streamKey} ts={row.ts} anchor={anchor} narration={inWork} />;
+      return <MemoAssistantBlock text={row.text} attachments={row.attachments} decisions={row.decisions} turn={turn} regen={regen} preview={row.preview} streamKey={streamKey} ts={row.ts} anchor={anchor} narration={inWork} />;
     case 'waitpoint':
       return (
         <div className="group" data-row={row.kind}>
@@ -522,6 +526,25 @@ function itemGap(item: TurnItem, prev: TurnItem | undefined, rows: ChatRow[]): n
  *  transcript does. Owns the sec-23 message-edit state when an `edit` context is passed (the
  *  workbench center chat): the edited bubble becomes an in-place EditBox, later rows dim under a
  *  「将被回退」badge, and submit fires the rewind. */
+/** A turn's copy target is rebuilt with every row list; equal text and time are the same target. */
+function sameTurn(a: TurnTarget | undefined, b: TurnTarget | undefined): boolean {
+  return a === b || (!!a && !!b && a.text === b.text && a.ts === b.ts);
+}
+
+/** Shallow prop equality, with `turn` compared by value. While a reply streams only its own row
+ *  object changes (see fillPreviews), so every other row skips its render — and its markdown. */
+function sameRowProps<P extends { turn?: TurnTarget }>(prev: P, next: P): boolean {
+  const keys = new Set([...Object.keys(prev), ...Object.keys(next)]) as Set<keyof P>;
+  for (const key of keys) {
+    if (key === 'turn') { if (!sameTurn(prev.turn, next.turn)) return false; continue; }
+    if (!Object.is(prev[key], next[key])) return false;
+  }
+  return true;
+}
+
+const MemoRow = memo(Row, sameRowProps);
+const MemoAssistantBlock = memo(AssistantBlock, sameRowProps);
+
 export function ChatRows({ rows, interactionActions, edit, streamKey, turnCopy = true, anchors = false, start = 0, group = false, live = false }: { rows: ChatRow[]; interactionActions?: InteractionActions; edit?: MessageEditCtx; streamKey?: string; turnCopy?: boolean;
   /** True → user rows publish their index as a `data-chat-anchor`, which is what the nav rail
    *  scrolls to, and replies theirs as a `data-chat-row`, where the jump to an unseen reply lands.
@@ -556,14 +579,15 @@ export function ChatRows({ rows, interactionActions, edit, streamKey, turnCopy =
   const rowEl = (i: number, withActions: boolean, opts: { turn?: TurnTarget; inWork?: boolean; background?: boolean } = {}): JSX.Element => {
     const row = rows[i];
     return (
-      <Row
+      <MemoRow
         key={chatRowKey(row, i)}
         row={row}
         interactionActions={interactionActions}
         actions={withActions}
         turn={opts.turn}
         regen={withActions && regenIdx.has(i)}
-        onStartEdit={withActions && edit && row.kind === 'user' && !row.systemOrigin && row.turnIndex !== undefined ? () => setEditingIdx(i) : undefined}
+        editIndex={withActions && edit && row.kind === 'user' && !row.systemOrigin && row.turnIndex !== undefined ? i : undefined}
+        onEditRow={setEditingIdx}
         editDisabled={edit?.running || edit?.busy}
         streamKey={streamKey}
         anchor={anchorOf(row, i)}
