@@ -1,9 +1,14 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, existsSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   compactSessionContext,
+  onContextAutoCompacted,
   type CompactSessionDeps,
 } from '../../src/orchestration/session-compact.js';
+import { forgetInjectedContext } from '../../src/domain/memory/context-caches.js';
 
 const BASE_SESSION = {
   sessionId: 'track-1',
@@ -197,4 +202,52 @@ test('a real compaction forgets that the [Board] block was already delivered', a
     }),
   }));
   assert.equal(noopLog.boardBlockCleared, undefined, 'nothing was rewritten, so nothing is forgotten');
+});
+
+test('a real compaction also forgets the rules and AGENTS.md the hooks injected', async () => {
+  const log = freshLog();
+  const forgotten: Array<Array<string | null>> = [];
+  await compactSessionContext('track-1', makeDeps(log, { forgetHookCaches: (ids) => { forgotten.push(ids); } }));
+  assert.deepEqual(forgotten, [['track-1', 'backend-1']]);
+});
+
+test('an automatic compaction forgets the same delivered context as /compact', async () => {
+  const log = freshLog();
+  const forgotten: Array<Array<string | null>> = [];
+  const { sessions } = makeDeps(log);
+  await onContextAutoCompacted('track-1', 'backend-run', { sessions, forgetHookCaches: (ids) => { forgotten.push(ids); } });
+  assert.deepEqual(log.boardBlockCleared, ['track-1']);
+  assert.deepEqual(log.allowedPathsCleared, ['track-1']);
+  assert.deepEqual(log.workerBlockCleared, ['track-1']);
+  assert.deepEqual(forgotten, [['track-1', 'backend-run', 'backend-1']], 'both the run\'s and the registry\'s backend id');
+  assert.deepEqual(log.events, [], 'the engine already announced its own compaction');
+
+  // A session the registry no longer has, or a failing store, is ignored rather than thrown.
+  const missing = freshLog();
+  await onContextAutoCompacted('gone', null, { sessions: { ...makeDeps(missing).sessions, getById: async () => null } });
+  assert.equal(missing.boardBlockCleared, undefined);
+  await onContextAutoCompacted('track-1', null, {
+    sessions: { ...makeDeps(freshLog()).sessions, clearBoardBlockDelivery: async () => { throw new Error('disk'); } },
+  });
+});
+
+test('forgetInjectedContext removes only the session\'s rules and AGENTS.md dedup caches', () => {
+  const home = mkdtempSync(join(tmpdir(), 'cortex-ctx-cache-'));
+  try {
+    const rules = join(home, 'tmp', 'rules-cache');
+    const agents = join(home, 'tmp', 'cortexmd-cache');
+    mkdirSync(rules, { recursive: true });
+    mkdirSync(agents, { recursive: true });
+    for (const dir of [rules, agents]) {
+      for (const id of ['track-1', 'backend-1', 'other']) writeFileSync(join(dir, `${id}.json`), '[]');
+    }
+    forgetInjectedContext(['track-1', 'backend-1', null, '../escape'], home);
+    for (const dir of [rules, agents]) {
+      assert.equal(existsSync(join(dir, 'track-1.json')), false);
+      assert.equal(existsSync(join(dir, 'backend-1.json')), false);
+      assert.equal(existsSync(join(dir, 'other.json')), true);
+    }
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 });

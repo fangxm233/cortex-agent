@@ -1,10 +1,12 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { DownloadedFile } from '@platform/index.js';
 import type { AttachmentFailure } from './routing/file-handler.js';
 import { getDefaultAgent } from '@domain/agents/index.js';
 import { resolveRunSelection } from '@domain/runs/config-resolver.js';
 import { FALLBACK_ENVIRONMENT, resolveEnvironmentByName } from '@domain/agents/environments/index.js';
-import { composeUserPrompt, userProfileBlock, WORKER_BLOCK_VERSION } from '@domain/runs/prompt.js';
+import {
+  composeUserPrompt, TEAM_BLOCK_VERSION, userProfileBlock, WORKER_BLOCK_VERSION, type TeamPromptBlock,
+} from '@domain/runs/prompt.js';
 import { resolveSystemVars } from '@core/prompt-template.js';
 import { shortSessionId } from '@core/short-session-id.js';
 import { sessionEvidenceContext } from '@domain/benchmark/session-evidence.js';
@@ -256,7 +258,8 @@ type TeamSessionFields = Pick<Session, 'sessionId' | 'teamLeadId' | 'workerName'
 
 interface TeamBlockDeps {
   getSession?: (id: string) => Promise<Pick<Session, 'sessionId' | 'label'> | null>;
-  /** Record that this version of the [Worker] rules is now in the worker's history. */
+  /** Record that this version of the [Worker] rules (or, for a lead, of the [Team] rules and
+   *  roster) is now in the session's history. */
   markWorkerBlock?: (sessionId: string, version: string) => Promise<unknown>;
   describeTeam?: (leadSessionId: string) => Promise<WorkerView[]>;
   /** The lead's unread routine updates section, now marked read ('' when none). */
@@ -264,36 +267,74 @@ interface TeamBlockDeps {
   now?: () => number;
 }
 
-/** The lead's roster: its active workers, then one line counting the inactive ones. Null when it has
- *  neither an active worker nor unread updates. */
-async function leadTeam(leadId: string, deps: TeamBlockDeps): Promise<{ roster: string[]; unread?: string } | null> {
+/**
+ * The lead's delivery marker: which [Team] rules version and which roster its history holds, as
+ * `<version>#<roster key>`. It lives in `workerBlockFor`, which a lead never uses for anything else
+ * (a lead is never a worker), and compaction clears it with the worker marker — so the rules come
+ * back once the delivered copy is dropped.
+ */
+function leadMarker(rosterKey: string): string {
+  return `${TEAM_BLOCK_VERSION}#${rosterKey}`;
+}
+
+function parseLeadMarker(marker: string | null | undefined): { version: string | null; rosterKey: string | null } {
+  if (!marker) return { version: null, rosterKey: null };
+  const at = marker.indexOf('#');
+  return at < 0 ? { version: marker, rosterKey: null } : { version: marker.slice(0, at), rosterKey: marker.slice(at + 1) };
+}
+
+/** What the roster says, ignoring the report ages that tick between turns: a report counts as
+ *  news when its timestamp changes, not when it grows a minute older. */
+function rosterKeyOf(active: WorkerView[], folded: string | null): string {
+  const stable = [...active.map(v => [rosterLine(v, v.lastReport?.at ?? 0), v.lastReport?.at ?? null]), folded];
+  return createHash('sha1').update(JSON.stringify(stable)).digest('hex').slice(0, 12);
+}
+
+/** What the lead's turn owes it: the standing rules once (per session, rules version and
+ *  compaction), the roster when it changed since it was sent, and any unread routine updates.
+ *  Null when there is nothing to say — in particular for a lead that has never had an active
+ *  worker or unread news. */
+async function leadTeam(
+  session: TeamSessionFields, args: { isFreshSession?: boolean }, deps: TeamBlockDeps,
+): Promise<TeamPromptBlock | null> {
+  const leadId = session.sessionId;
   const team = await (deps.describeTeam ?? describeTeam)(leadId);
   const active = team.filter(v => !v.inactive);
   const unread = await (deps.takeUnread ?? (async (id: string) => (await takeUnreadDigest(id)).text))(leadId);
-  if (active.length === 0 && !unread) return null;
-  const now = (deps.now ?? Date.now)();
+  const delivered = parseLeadMarker(args.isFreshSession ? null : session.workerBlockFor);
+  const rules = delivered.version !== TEAM_BLOCK_VERSION;
+  // No worker and no news: a lead that was never told about a team is told nothing.
+  if (rules && active.length === 0 && !unread) return null;
   const folded = inactiveLine(team, 'count');
-  const roster = [...active.map(v => rosterLine(v, now)), ...(folded ? [folded] : [])];
-  return { roster, ...(unread ? { unread } : {}) };
+  const rosterKey = rosterKeyOf(active, folded);
+  const rosterChanged = rules || delivered.rosterKey !== rosterKey;
+  if (!rosterChanged && !unread) return null;
+  if (rosterChanged) {
+    const mark = deps.markWorkerBlock ?? ((id: string, value: string) => sessionStore.markWorkerBlockDelivered(id, value));
+    await mark(leadId, leadMarker(rosterKey));
+  }
+  const now = (deps.now ?? Date.now)();
+  const roster = rosterChanged ? [...active.map(v => rosterLine(v, now)), ...(folded ? [folded] : [])] : null;
+  return { roster, ...(unread ? { unread } : {}), ...(rules ? {} : { rules: false }) };
 }
 
 /**
- * The team-mode blocks for this turn. A lead with at least one active worker, or with unread routine
- * updates, gets the [Team] block on every turn (its state changes between turns, and a lead with no
- * workers sees nothing new); the unread updates it carries are read from then on. A worker gets the
- * [Worker] orientation on its first turn and whenever its history lacks the current rules (an
- * upgrade changed them, or compaction dropped them); resume keeps it otherwise. Best-effort: a
- * failure injects nothing.
+ * The team-mode blocks for this turn. A lead gets the [Team] rules with its roster once — on its
+ * first turn with an active worker or unread routine updates, and again after compaction or a
+ * change of the rules — then only the roster when it changes and the unread updates when there are
+ * any (they are read from then on). A worker gets the [Worker] orientation on its first turn and
+ * whenever its history lacks the current rules (an upgrade changed them, or compaction dropped
+ * them); resume keeps it otherwise. Best-effort: a failure injects nothing.
  */
 export async function resolveConversationTeam(
   session: TeamSessionFields | null,
   args: { teamLead?: boolean; isFreshSession?: boolean },
   deps: TeamBlockDeps = {},
-): Promise<{ team: { roster: string[]; unread?: string } | null; worker: { name: string; lead: string } | null }> {
+): Promise<{ team: TeamPromptBlock | null; worker: { name: string; lead: string } | null }> {
   const none = { team: null, worker: null };
   try {
     if (!session) return none;
-    if (args.teamLead) return { team: await leadTeam(session.sessionId, deps), worker: null };
+    if (args.teamLead) return { team: await leadTeam(session, args, deps), worker: null };
     if (!isTeamWorker(session)) return none;
     return { team: null, worker: await workerOrientation(session, args, deps) };
   } catch {
@@ -335,7 +376,7 @@ async function composeConversationPrompt(
     transcriptDir: isFreshSession && !clean ? CONVERSATION_HISTORY_DIR : null,
     // Once per board binding rather than once per session (see resolveConversationBoard).
     board: clean ? null : await resolveConversationBoard(opts.session, { isFreshSession }),
-    // Team mode: the lead's roster every turn while it has workers, a worker's orientation once.
+    // Team mode: the lead's rules once and its roster when it changes, a worker's orientation once.
     ...(await resolveConversationTeam(opts.session, { teamLead: state.teamLead, isFreshSession })),
     // A clean session's authorized paths, on the turns the list changes.
     authorizedPaths: await resolveConversationAllowedPaths(opts.session, { isFreshSession }),

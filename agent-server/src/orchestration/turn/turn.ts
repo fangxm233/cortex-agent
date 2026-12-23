@@ -34,6 +34,7 @@ import {
   publishSessionStatus, publishSessionTurn, publishSessionTurnCompleted,
 } from '../session-events.js';
 import { createTranscriptSink, isBackgroundRowEvent, recordHistory } from '../transcript-sink.js';
+import { onContextAutoCompacted } from '../session-compact.js';
 import { createSessionDeltaStream } from '../delta-coalescer.js';
 import { tryInjectIntoLiveTurn, type MidTurnInjectDeps } from '../mid-turn-inject.js';
 import { commitPendingInjection } from '../pending-injection-recovery.js';
@@ -323,10 +324,13 @@ export class Turn {
               { num_turns: event.numTurns },
             );
             return;
+          // The engine compacted on its own: forget the context it dropped, as /compact does.
+          case 'context_compacted':
+            if (sessionId) void onContextAutoCompacted(sessionId);
+            return;
           // The run synthesizes the chat notices for compaction and model fallback and
           // delivers them as assistant_text, so the sink already has them; these events are the
           // machine-readable twin, for observers that want the fact rather than the prose.
-          case 'context_compacted':
           case 'model_fallback':
           case 'api_retry':
           case 'phase':

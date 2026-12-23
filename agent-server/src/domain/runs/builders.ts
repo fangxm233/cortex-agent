@@ -1,7 +1,9 @@
-// A continuation run forwards one prompt into a session whose live engine it does not share: the
-// onNew hook's pre-close turn, which resumes the old session on its own isolated pool key. It runs
-// on a bare spec (`bareSpec()` — no agent identity), the direct-run policy and a machine-driven
-// context; only the session ids, the selection and the trigger differ.
+// A continuation run forwards one prompt into a session whose live engine it does not share. It
+// runs on a bare spec (`bareSpec()` — no agent identity), the direct-run policy and a
+// machine-driven context; only the session ids, the selection and the trigger differ. The onNew
+// hook's pre-close turn falls back to it only when it was not handed the session's own request
+// (see `orchestration/session-new-hook.ts`): a bare spec shares no prompt-cache prefix with the
+// conversation it resumes.
 //
 // A turn on a session's LIVE engine must not use it: the pool compares the spec identity and would
 // respawn the process. Those turns build their request the way a user turn does

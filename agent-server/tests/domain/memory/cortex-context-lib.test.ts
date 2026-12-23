@@ -5,7 +5,8 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import {
-  BUILTIN_RULES_DIR, loadLayeredRules, loadRules, parseRuleFrontmatter, MAX_CONTEXT_CHARS,
+  BUILTIN_RULES_DIR, loadLayeredRules, loadRules, parseRuleFrontmatter, MAX_CONTEXT_CHARS, ruleGlobToRegex,
+  ruleMatchesPath,
 } from '../../../defaults/hooks/cortex-context-lib.mjs';
 import { loadCortexRules } from '../../../src/domain/memory/rules-loader.js';
 import { AgentsMDInjector } from '../../../src/domain/memory/agents-md-injector.js';
@@ -79,7 +80,7 @@ test('rules-loader hook applies a scoped rule once per session and ignores non-p
     fs.writeFileSync(path.join(home, 'rules', 'tagged.md'), '---\ntags:\n  - "proj/**"\n---\nTAGGED GLOBAL\n');
     const run = () => {
       const result = spawnSync(process.execPath, [RULES_HOOK], {
-        input: JSON.stringify({ session_id: 'rules-s1', tool_name: 'Read', tool_input: { file_path: '/w/proj/a.md' } }),
+        input: JSON.stringify({ session_id: 'rules-s1', tool_name: 'Read', tool_input: { file_path: path.join(home, 'proj', 'a.md') } }),
         encoding: 'utf8',
         env: { ...process.env, CORTEX_HOME: home },
       });
@@ -92,6 +93,48 @@ test('rules-loader hook applies a scoped rule once per session and ignores non-p
     assert.equal(run(), '', 'deduped within the session');
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home, 'tmp', 'rules-cache', 'rules-s1.json'), 'utf8')), ['scoped.md']);
     assert.match(first, new RegExp(`Applied rule from ${path.join(home, 'rules', 'scoped.md').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('rule globs match whole paths: * within a segment, ** across them, {a,b} either', () => {
+  const re = (glob: string, p: string) => ruleGlobToRegex(glob).test(p);
+  assert.ok(re('context/**', 'context/projects/x/STATUS.md'));
+  assert.ok(!re('context/**', 'src/context/Theme.tsx'), 'anchored at the start');
+  assert.ok(!re('context/*.md', 'context/a.md.bak'), 'anchored at the end');
+  assert.ok(re('context/**/AGENTS.md', 'context/AGENTS.md'), 'a ** segment may stand for none');
+  assert.ok(re('context/**/AGENTS.md', 'context/a/b/AGENTS.md'));
+  assert.ok(!re('context/projects/*/STATUS.md', 'context/projects/a/b/STATUS.md'), '* stays in one segment');
+  assert.ok(re('src/{a,b}/*.ts', 'src/b/x.ts') && !re('src/{a,b}/*.ts', 'src/c/x.ts'));
+  assert.ok(re('notes/?.md', 'notes/x.md') && !re('notes/?.md', 'notes/xy.md'));
+  assert.ok(re('a+b(c).md', 'a+b(c).md'), 'regex characters are literal');
+});
+
+test('relative rule globs are anchored at the Cortex home; absolute ones match the absolute path', () => {
+  const home = '/home/u/.cortex';
+  assert.ok(ruleMatchesPath('context/**', '/home/u/.cortex/context/OVERVIEW.md', { home }));
+  assert.ok(!ruleMatchesPath('context/**', '/home/u/code/web/src/context/Theme.tsx', { home }),
+    "a repository's context/ folder is not the home's");
+  assert.ok(!ruleMatchesPath('context/**', '/home/u/.cortex-old/context/x.md', { home }));
+  assert.ok(ruleMatchesPath('context/*.md', 'context/x.md', { home, cwd: home }), 'a relative path is taken against cwd');
+  assert.ok(!ruleMatchesPath('context/*.md', 'context/x.md', { home, cwd: '/home/u/code' }));
+  assert.ok(ruleMatchesPath('/srv/data/**', '/srv/data/run/log.txt', { home }));
+  assert.ok(!ruleMatchesPath('/srv/data/**', '/home/u/srv/data/x', { home }));
+});
+
+test('rules-loader hook leaves files outside the Cortex home alone', () => {
+  const home = tmp('rules-hook-anchor-');
+  try {
+    fs.mkdirSync(path.join(home, 'rules'));
+    fs.writeFileSync(path.join(home, 'rules', 'meta.md'), '---\npaths:\n  - "context/**"\n---\nMETA RULE\n');
+    const read = (file: string, sessionId: string) => spawnSync(process.execPath, [RULES_HOOK], {
+      input: JSON.stringify({ session_id: sessionId, tool_name: 'Read', tool_input: { file_path: file } }),
+      encoding: 'utf8',
+      env: { ...process.env, CORTEX_HOME: home },
+    }).stdout;
+    assert.equal(read('/repo/web/src/context/Theme.tsx', 'anchor-1'), '');
+    assert.match(read(path.join(home, 'context', 'OVERVIEW.md'), 'anchor-2'), /META RULE/);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }

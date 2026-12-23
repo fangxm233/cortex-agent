@@ -16,7 +16,7 @@ import { sessionStore } from '@store/session-registry-repo.js';
 import { conversationLedger } from '@store/conversation-ledger-repo.js';
 import { resolveRunSelection } from '@domain/runs/config-resolver.js';
 import { engines } from '@domain/runs/engines.js';
-import { fireAndForgetPreCloseHook } from '@domain/sessions/session-hooks.js';
+import { firePreCloseHook } from '../session-new-hook.js';
 import { attachExistingSession } from '@domain/sessions/session-lifecycle.js';
 import { Icons } from '../../core/icons.js';
 import { t } from '../../core/i18n.js';
@@ -278,7 +278,7 @@ async function resetChannelFromStatusButton(ctx: ActionContext, opts: { skipHook
 
   // Fire-and-forget: hook starts, session closes immediately without waiting.
   // The quiet variant (!newq) skips the hook entirely.
-  if (!opts.skipHook) void fireAndForgetPreCloseHook(channel, _adapter, threadAnchorId);
+  if (!opts.skipHook) void firePreCloseHook(channel, _adapter, threadAnchorId);
 
   void engines.close(channel);
   const conv = await conversationLedger.getConversation(channel);

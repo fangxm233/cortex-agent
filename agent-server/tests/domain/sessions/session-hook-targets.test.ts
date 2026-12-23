@@ -25,7 +25,12 @@ import { CONFIG_DIR, HOOKS_DIR } from '../../../src/core/paths.js';
 import * as hookBus from '../../../src/core/hook-bus.js';
 import { loadHookRegistry, type HookEntry, type HookEvent } from '../../../src/store/hook-registry.js';
 import { sessionStore } from '../../../src/store/session-registry-repo.js';
-import { fireAndForgetPreCloseHook } from '../../../src/domain/sessions/session-hooks.js';
+import {
+  fireAndForgetPreCloseHook, MIN_PRE_CLOSE_CONTEXT_TOKENS, MIN_PRE_CLOSE_USER_TURNS, onNewInjectSessionKey,
+} from '../../../src/domain/sessions/session-hooks.js';
+import { firePreCloseHook } from '../../../src/orchestration/session-new-hook.js';
+import { conversationEngineRequest } from '../../../src/orchestration/conversation-request.js';
+import { conversationLedger } from '../../../src/store/conversation-ledger-repo.js';
 import { handleDefaultAgentResult } from '../../../src/orchestration/turn/terminal.js';
 import { MockAdapter, MockOutputStream } from '../../../src/platform/testing.js';
 import { runRequestFixture } from '../../run-request-fixture.js';
@@ -65,6 +70,16 @@ async function register(s: ReturnType<typeof freshSession>, backendSessionId: st
   });
   await sessionStore.bindChannel(s.channel, s.trackId);
   setChannelSelection(s.channel, { ...selection, model: 'wrong-channel-model', thinking: 'low', connection: 'wrong-route' });
+}
+
+/** Give the channel's conversation `count` user turns, so `!new` has something worth flushing. */
+async function seedTurns(s: ReturnType<typeof freshSession>, count = MIN_PRE_CLOSE_USER_TURNS): Promise<void> {
+  for (let i = 0; i < count; i++) {
+    await conversationLedger.initAndBeginTurn(s.channel, {
+      sessionId: s.backendId, backend: 'claude', selection,
+      userMessageTs: `ts-${i}`, userMessageText: `message ${i}`, statusMessageTs: `status-${i}`,
+    });
+  }
 }
 
 function writeHooks(entries: HookEntry[]): void {
@@ -108,6 +123,7 @@ beforeEach(() => {
 test('the onNew follow-up turn resumes the session\'s backend id, not its track id', async () => {
   const s = freshSession();
   await register(s, s.backendId);
+  await seedTurns(s);
   writeHooks([hook('cortex:session.new', { command: "node -e 'process.stdout.write(\"recall\")'" })]);
   await fireAndForgetPreCloseHook(s.channel, new MockAdapter());
   await vi.waitFor(() => expect(started).toHaveLength(1));
@@ -119,10 +135,61 @@ test('the onNew follow-up turn resumes the session\'s backend id, not its track 
 test('a session with no backend conversation yet runs the onNew hook but injects nothing', async () => {
   const s = freshSession();
   await register(s, null);
+  await seedTurns(s);
   writeHooks([hook('cortex:session.new', { script: 'capture.mjs' })]);
   await fireAndForgetPreCloseHook(s.channel, new MockAdapter());
   await vi.waitFor(() => expect(readFileSync(CAPTURE, 'utf8')).toContain(s.trackId));
   expect(started).toHaveLength(0);
+});
+
+test('the onNew memory flush runs on the session\'s own request, on the isolated pool key', async () => {
+  const s = freshSession();
+  await register(s, s.backendId);
+  await seedTurns(s);
+  writeHooks([hook('cortex:session.new', { command: "node -e 'process.stdout.write(\"recall\")'" })]);
+  await firePreCloseHook(s.channel, new MockAdapter());
+  await vi.waitFor(() => expect(started).toHaveLength(1));
+  const session = (await sessionStore.getById(s.trackId))!;
+  const own = conversationEngineRequest({
+    ids: { sessionId: s.trackId, backendSessionId: s.backendId, projectId: session.projectId ?? 'general' },
+    channel: s.channel, session,
+  });
+  const injected = started[0];
+  // The same agent prompt, tools, plugins and policy as the session's own turns: the old
+  // conversation goes out behind the prefix it was cached under.
+  expect(injected.spec).toEqual(own.spec);
+  expect(injected.selection).toEqual(own.selection);
+  expect({ ...injected.policy, background: own.policy.background }).toEqual(own.policy);
+  expect(injected.context.isUserInitiated).toBe(own.context.isUserInitiated);
+  // Only the pool key, the prompt and the attribution are the hook's own.
+  expect(injected.session).toEqual({ ...own.session, engineKey: onNewInjectSessionKey(s.channel) });
+  expect(injected.prompt.text).toBe('recall');
+  expect(injected.context.trigger).toBe('hook:onNew');
+  expect(injected.context.quotaPurpose).toBe('automatic');
+});
+
+test('a session too short to be worth a memory flush skips the onNew hook', async () => {
+  const s = freshSession();
+  await register(s, s.backendId);
+  await seedTurns(s, MIN_PRE_CLOSE_USER_TURNS - 1);
+  writeHooks([hook('cortex:session.new', { script: 'capture.mjs' })]);
+  await firePreCloseHook(s.channel, new MockAdapter());
+  await new Promise(resolve => setTimeout(resolve, 300));
+  expect(() => readFileSync(CAPTURE, 'utf8')).toThrow();
+  expect(started).toHaveLength(0);
+});
+
+test('a short session whose context is already large still gets its memory flush', async () => {
+  const s = freshSession();
+  await register(s, s.backendId);
+  await seedTurns(s, 1);
+  await sessionStore.updateContextUsage(s.trackId, {
+    usedTokens: MIN_PRE_CLOSE_CONTEXT_TOKENS, contextWindow: 200_000, percent: 40, accuracy: 'exact',
+    updatedAt: new Date().toISOString(),
+  });
+  writeHooks([hook('cortex:session.new', { command: "node -e 'process.stdout.write(\"recall\")'" })]);
+  await firePreCloseHook(s.channel, new MockAdapter());
+  await vi.waitFor(() => expect(started).toHaveLength(1));
 });
 
 test('onMessageEnd hands the hook the track id, the registry selection and the backend id', async () => {

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, test } from 'vitest';
 import assert from 'node:assert/strict';
 import { resetSettingsForTests } from '../../src/core/settings.js';
-import { composeUserPrompt, WORKER_BLOCK_VERSION } from '../../src/domain/runs/prompt.js';
+import { composeUserPrompt, TEAM_BLOCK_VERSION, WORKER_BLOCK_VERSION } from '../../src/domain/runs/prompt.js';
 import { resolveConversationTeam } from '../../src/orchestration/conversation-request.js';
 import type { WorkerView } from '../../src/orchestration/team-state.js';
 
@@ -24,6 +24,7 @@ beforeEach(() => { process.env.CORTEX_TEAM_ENABLED = '1'; resetSettingsForTests(
 afterEach(() => { delete process.env.CORTEX_TEAM_ENABLED; resetSettingsForTests(); });
 
 test('a lead gets the [Team] roster only while it has active workers', async () => {
+  const markWorkerBlock = async () => {};
   const none = await resolveConversationTeam(SESSIONS.lead, { teamLead: true }, { describeTeam: async () => [], takeUnread: async () => '' });
   assert.deepEqual(none, { team: null, worker: null });
   const inactiveOnly = await resolveConversationTeam(SESSIONS.lead, { teamLead: true }, {
@@ -78,6 +79,49 @@ test('unread routine updates close the [Team] block, and are taken once per turn
     describeTeam: async () => [view('old', { inactive: true })], takeUnread: async () => digest,
   });
   assert.deepEqual(inactiveWithNews.team!.roster, ['- 1 inactive (idle over 3h): worker_list names them, worker_send still reaches them']);
+});
+
+test('a lead gets the [Team] rules once, then only a changed roster, and the rules again once the marker is cleared', async () => {
+  let lead: any = { ...SESSIONS.lead, workerBlockFor: null };
+  const markWorkerBlock = async (_id: string, value: string) => { lead = { ...lead, workerBlockFor: value }; };
+  let workers = [view('alpha', { lastReport: { status: 'completed', text: 'done', at: 1_000 } })];
+  let now = 60_000;
+  const deps = { describeTeam: async () => workers, takeUnread: async () => '', markWorkerBlock, now: () => now };
+
+  const first = await resolveConversationTeam(lead, { teamLead: true }, deps);
+  assert.match(composeUserPrompt({}, 'hi', first), /^\[Team\] You lead these workers[\s\S]*Rules:/);
+  assert.ok(lead.workerBlockFor.startsWith(`${TEAM_BLOCK_VERSION}#`));
+
+  // A minute later nothing changed but the report's age: nothing is sent.
+  now = 120_000;
+  assert.deepEqual(await resolveConversationTeam(lead, { teamLead: true }, deps), { team: null, worker: null });
+  assert.equal(composeUserPrompt({}, 'hi', await resolveConversationTeam(lead, { teamLead: true }, deps)), 'hi');
+
+  // A new report changes the roster: the roster goes out, without the rules.
+  workers = [view('alpha', { lastReport: { status: 'completed', text: 'more', at: 100_000 } })];
+  const changed = await resolveConversationTeam(lead, { teamLead: true }, deps);
+  const changedPrompt = composeUserPrompt({}, 'hi', changed);
+  assert.match(changedPrompt, /^\[Team\] Your workers now/);
+  assert.match(changedPrompt, /- alpha · idle · last report 20s ago/);
+  assert.ok(!changedPrompt.includes('Rules:'));
+
+  // Unread news alone goes out by itself.
+  const digest = '[Unread routine updates]\nalpha:\n- 09:05 Download at 40%';
+  const news = await resolveConversationTeam(lead, { teamLead: true }, { ...deps, takeUnread: async () => digest });
+  assert.equal(composeUserPrompt({}, 'hi', news), `${digest}\n\nhi`);
+
+  // Workers all going inactive is a roster change too.
+  workers = [view('alpha', { inactive: true })];
+  assert.match(composeUserPrompt({}, 'hi', await resolveConversationTeam(lead, { teamLead: true }, deps)), /1 inactive/);
+
+  // Compaction clears the marker: the rules come back.
+  workers = [view('alpha')];
+  lead = { ...lead, workerBlockFor: null };
+  assert.match(composeUserPrompt({}, 'hi', await resolveConversationTeam(lead, { teamLead: true }, deps)), /Rules:/);
+  // So does an older rules version, and a fresh backend conversation.
+  lead = { ...lead, workerBlockFor: 'lead-rules-0#abc' };
+  assert.match(composeUserPrompt({}, 'hi', await resolveConversationTeam(lead, { teamLead: true }, deps)), /Rules:/);
+  assert.match(composeUserPrompt({}, 'hi', await resolveConversationTeam(lead, { teamLead: true, isFreshSession: true }, deps)), /Rules:/);
 });
 
 test('a worker gets the [Worker] block on its first turn and whenever its history lacks the current rules', async () => {

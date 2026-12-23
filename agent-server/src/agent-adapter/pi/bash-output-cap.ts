@@ -46,6 +46,12 @@ function tailOf(text: string): string {
   return cut >= 0 && cut < EDGE_CHARS / 2 ? tail.slice(cut + 1) : tail;
 }
 
+/** Save a tool's complete text output as `<dir>/<toolCallId>.txt`, for a tool that shows the model
+ *  only part of it. Shared by bash and web_fetch. */
+export async function saveToolOutput(text: string, dir: string, toolCallId: string): Promise<string> {
+  return (await saveText(text, dir, toolCallId)).file;
+}
+
 async function saveText(text: string, dir: string, toolCallId: string): Promise<SavedOutput> {
   const file = path.join(dir, `${toolCallId.replace(/[^A-Za-z0-9_-]/g, '_')}.txt`);
   await fs.mkdir(dir, { recursive: true });

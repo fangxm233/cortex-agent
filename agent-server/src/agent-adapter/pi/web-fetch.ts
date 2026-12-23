@@ -2,11 +2,15 @@ import { Type } from '@sinclair/typebox';
 import TurndownService from 'turndown';
 import { gfm } from 'turndown-plugin-gfm';
 import type { ToolDefinition } from '@earendil-works/pi-coding-agent';
+import { saveToolOutput } from './bash-output-cap.js';
 
 export const WEB_FETCH_MAX_REDIRECTS = 5;
 export const WEB_FETCH_TIMEOUT_MS = 30_000;
 export const WEB_FETCH_MAX_BYTES = 5 * 1024 * 1024;
-export const WEB_FETCH_MAX_CHARACTERS = 100_000;
+/** The most characters of a page the model is shown inline. A longer page is saved whole to the
+ *  session's tool-results folder and the model gets its start and the file's path: every later step
+ *  re-reads what stays in the context. */
+export const WEB_FETCH_INLINE_CHARACTERS = 20_000;
 export const WEB_FETCH_TRUNCATION_MARKER =
   '\n\n[Content truncated: WebFetch size limit exceeded.]';
 
@@ -173,21 +177,53 @@ function htmlToMarkdown(html: string): string {
   return converter.turndown(html);
 }
 
-function capOutput(text: string, sourceTruncated: boolean): string {
-  const characters = Array.from(text);
-  const outputTruncated = characters.length > WEB_FETCH_MAX_CHARACTERS;
-  const content = outputTruncated
-    ? characters.slice(0, WEB_FETCH_MAX_CHARACTERS).join('')
-    : text;
-  return sourceTruncated || outputTruncated
-    ? content + WEB_FETCH_TRUNCATION_MARKER
-    : content;
+/** The first `max` UTF-16 units of `text`, never splitting a surrogate pair. */
+function sliceChars(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const end = /[\uD800-\uDBFF]/.test(text[max - 1]) ? max - 1 : max;
+  return text.slice(0, end);
+}
+
+/** The inline part of a long page: its start, cut back to a line end when one is near. */
+function inlineHead(text: string): string {
+  const head = sliceChars(text, WEB_FETCH_INLINE_CHARACTERS);
+  const cut = head.lastIndexOf('\n');
+  return cut > WEB_FETCH_INLINE_CHARACTERS * 0.8 ? head.slice(0, cut) : head;
+}
+
+export interface FetchedWebContent {
+  /** The page as Markdown (HTML) or as sent (JSON / text). */
+  text: string;
+  /** The body was cut at {@link WEB_FETCH_MAX_BYTES}. */
+  sourceTruncated: boolean;
+}
+
+/** What the model is shown: a short page whole; a long one as its start plus where the rest is. */
+export async function webFetchOutput(
+  page: FetchedWebContent,
+  outputDir: string,
+  toolCallId: string,
+): Promise<string> {
+  if (page.text.length <= WEB_FETCH_INLINE_CHARACTERS) {
+    return page.sourceTruncated ? page.text + WEB_FETCH_TRUNCATION_MARKER : page.text;
+  }
+  const head = inlineHead(page.text);
+  let file: string;
+  try {
+    file = await saveToolOutput(page.text, outputDir, toolCallId);
+  } catch {
+    return head + WEB_FETCH_TRUNCATION_MARKER;
+  }
+  const total = page.text.length.toLocaleString('en-US');
+  const source = page.sourceTruncated ? ' (the download itself stopped at the 5MB limit)' : '';
+  return `${head}\n\n[Content truncated: showing the first ${head.length.toLocaleString('en-US')} of ${total} characters${source}. `
+    + `Full text saved to: ${file} — read that file (with an offset) for the rest.]`;
 }
 
 export async function fetchWebContent(
   inputUrl: string,
   parentSignal?: AbortSignal,
-): Promise<string> {
+): Promise<FetchedWebContent> {
   const url = parseHttpUrl(inputUrl);
   const abortScope = createAbortScope(parentSignal);
   try {
@@ -198,8 +234,8 @@ export async function fetchWebContent(
     }
     const kind = classifyResponse(response);
     const body = await readResponseBody(response);
-    const content = kind === 'html' ? htmlToMarkdown(body.text) : body.text;
-    return capOutput(content, body.truncated);
+    const text = kind === 'html' ? htmlToMarkdown(body.text) : body.text;
+    return { text, sourceTruncated: body.truncated };
   } catch (error) {
     if (abortScope.didTimeout()) {
       throw new Error(`WebFetch timed out after ${WEB_FETCH_TIMEOUT_MS} ms.`);
@@ -210,14 +246,21 @@ export async function fetchWebContent(
   }
 }
 
-export const webFetchTool: ToolDefinition<typeof WebFetchParameters> = {
-  name: 'web_fetch',
-  label: 'WebFetch',
-  description:
-    'Fetch HTTP(S) content locally: HTML as Markdown, JSON/text unchanged. No summarization.',
-  parameters: WebFetchParameters,
-  async execute(_toolCallId, params, signal, _onUpdate, _ctx) {
-    const text = await fetchWebContent(params.url, signal);
-    return { content: [{ type: 'text', text }], details: undefined };
-  },
-};
+/** PI's web_fetch, saving a long page's full text under `outputDir` (the session's tool-results
+ *  folder, as for bash) instead of returning it inline. */
+export function createWebFetchTool(outputDir: string): ToolDefinition<typeof WebFetchParameters> {
+  return {
+    name: 'web_fetch',
+    label: 'WebFetch',
+    description:
+      'Fetch HTTP(S) content locally: HTML as Markdown, JSON/text unchanged. No summarization. '
+      + `A page longer than ${WEB_FETCH_INLINE_CHARACTERS.toLocaleString('en-US')} characters is saved to a file; `
+      + 'you get its start and the file path.',
+    parameters: WebFetchParameters,
+    async execute(toolCallId, params, signal, _onUpdate, _ctx) {
+      const page = await fetchWebContent(params.url, signal);
+      const text = await webFetchOutput(page, outputDir, toolCallId);
+      return { content: [{ type: 'text', text }], details: undefined };
+    },
+  };
+}

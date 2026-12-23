@@ -720,7 +720,7 @@ Cortex 的插件、钩子、规则、子智能体角色与系统提示词随安�
 | 系统提示词 | `defaults/prompts/systemPrompts/*.md` | `prompts/systemPrompts/*.md` | 同名文件：替换内置提示词 |
 | 干净模式工作区提示词 | `defaults/prompts/clean-workspace.md` | `prompts/clean-workspace.md` | 替换内置文字；见[干净模式](#clean-mode) |
 
-规则是给智能体会话用的 Markdown 文件。没有 `paths` frontmatter 的规则会前置到每个其执行环境加载规则（`loadRules`）的会话中；`paths` glob 与会话读取的文件匹配的规则，会在那时由 `rules-loader` 钩子注入，每会话一次。
+规则是给智能体会话用的 Markdown 文件。没有 `paths` frontmatter 的规则会前置到每个其执行环境加载规则（`loadRules`）的会话中；`paths` glob 与会话读取的文件匹配的规则，会在那时由 `rules-loader` 钩子注入，每会话一次。glob 匹配整条路径：`context/**` 这类相对 glob 相对于 `$CORTEX_HOME`，因此不会匹配它之外的文件（比如某个代码仓库自己的 `src/context/`）；绝对 glob（`/srv/data/**`、`~/notes/*.md`）匹配绝对路径。`*` 和 `?` 不跨越路径分段，`**` 可跨任意多段，`{a,b}` 匹配其一。
 
 在设置中做的修改——一个 skill、一个钩子开关、一段系统提示词——同样写入 `$CORTEX_HOME`，Cortex 从不写入安装目录。Sealed home（`CORTEX_CONFIG_IMMUTABLE=1`，例如 benchmark trial）自行声明完整的能力面，不使用任何内置插件、钩子或规则。
 
