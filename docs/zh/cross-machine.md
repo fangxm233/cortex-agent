@@ -370,7 +370,7 @@ Windows（PowerShell）：
 
 ### read {#read}
 
-从磁盘读取文件。路径必须是绝对路径，超过 10 MB 的文件会被拒绝。文本带行号返回，默认 2,000 行；请求范围超过约 25,000 词时会被拒绝，并给出建议的 `limit`。图片文件（PNG、JPEG、WebP、GIF、BMP）和 PDF 以 base64 整体返回；如果 `sharp` 可用，服务器的 `remote_read` 工具会对大图做缩小处理。
+从磁盘读取文件。路径必须是绝对路径，超过 10 MB 的文件会被拒绝。文本带行号返回，默认 2,000 行；请求范围超过约 25,000 词时会被拒绝，并给出建议的 `limit`。图片文件（PNG、JPEG、WebP、GIF、BMP）和 PDF 以 base64 整体返回；如果 `sharp` 可用，服务器的 `remote_read` 工具会把超出模型可见尺寸的图片（长边超过 1568 px 或约 115 万像素）缩小。
 
 ### file.stat {#filestat}
 

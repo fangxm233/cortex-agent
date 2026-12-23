@@ -598,7 +598,9 @@ Reads a file from disk. Paths must be absolute, and files over 10 MB are
 refused. Text is returned with line numbers, 2,000 lines by default, and a
 range over about 25,000 words is refused with a suggested `limit`. Image files
 (PNG, JPEG, WebP, GIF, BMP) and PDFs come back whole as base64; the server's
-`remote_read` tool then downscales large images when `sharp` is available.
+`remote_read` tool then scales down images larger than the model would see
+(over 1568 px on the long edge or about 1.15 megapixels) when `sharp` is
+available.
 
 ### file.stat
 
