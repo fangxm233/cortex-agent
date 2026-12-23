@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import * as atomic from '../../src/core/atomic-write.js';
 import {
-  DeferredDeliveryRepo,
+  DeferredDeliveryRepo, DONE_BATCH_RETENTION_MS, DONE_ID_RETENTION_MS,
   type DeferredDeliveryItem,
   type DeferredDeliveryTarget,
 } from '../../src/store/deferred-delivery-repo.js';
@@ -379,4 +379,96 @@ test('discarding a session closes its held items as done, so a producer retry is
   assert.deepEqual(await repo.pendingTargets(), []);
   assert.equal(await repo.putIfAbsent(item('a')), false);
   assert.ok((await repo.listBatches()).every((row) => row.state === 'done' && row.reason === 'Discarded by user'));
+});
+
+test('a claim with nothing claimable neither copies nor writes the store', async () => {
+  await repo.putIfAbsent(item());
+  const before = await fs.stat(filePath);
+  const write = vi.spyOn(atomic, 'atomicWrite');
+  assert.equal(await repo.claimBatch('session-without-work'), null);
+  const batch = await claim();
+  write.mockClear();
+  assert.equal(await repo.claimBatch(target.sessionId), null, 'in flight: nothing more to claim');
+  assert.equal(await repo.putIfAbsent(item()), false, 'a duplicate is refused without a write');
+  assert.equal(await repo.markUncertainNotified(batch.id), false);
+  assert.equal(write.mock.calls.length, 0);
+  assert.ok(before.size > 0);
+});
+
+test('the store is written as compact JSON', async () => {
+  await repo.putIfAbsent(item());
+  const raw = await fs.readFile(filePath, 'utf8');
+  assert.equal(raw.includes('\n'), false);
+  assert.equal(JSON.parse(raw).items[0].id, item().id);
+});
+
+test('reads a store written with indentation by an older server', async () => {
+  await fs.writeFile(filePath, JSON.stringify({ items: [item()], batches: [] }, null, 2));
+  const reopened = new DeferredDeliveryRepo(filePath);
+  assert.equal(await reopened.hasItem(item().id), true);
+  assert.deepEqual((await reopened.claimBatch(target.sessionId))?.itemIds, [item().id]);
+});
+
+test('done batches are pruned after their retention, and their ids still refuse a duplicate', async () => {
+  let now = 1_000_000_000_000;
+  const clocked = new DeferredDeliveryRepo(filePath, { now: () => now });
+  await clocked.putIfAbsent(item('old'));
+  const first = await clocked.claimBatch(target.sessionId);
+  await clocked.finishBatch(first!.id, first!.attemptId!);
+  await clocked.putIfAbsent(item('kept'));
+  now += DONE_BATCH_RETENTION_MS - 1;
+  await clocked.putIfAbsent(item('later'));
+  assert.equal((await clocked.listBatches()).length, 1, 'still inside the retention');
+
+  now += 2;
+  await clocked.putIfAbsent(item('trigger'));
+  assert.deepEqual(await clocked.listBatches(), [], 'the done batch is gone');
+  const disk = JSON.parse(await fs.readFile(filePath, 'utf8'));
+  assert.deepEqual(disk.items.map((row: DeferredDeliveryItem) => row.id), ['kept', 'later', 'trigger']);
+  assert.equal(await clocked.hasItem('old'), true, 'the pruned id is still known');
+  assert.equal(await clocked.putIfAbsent(item('old')), false, 'a producer retry is still refused');
+  assert.equal(await new DeferredDeliveryRepo(filePath).hasItem('old'), true, 'the index survives a restart');
+
+  now += DONE_ID_RETENTION_MS;
+  await clocked.putIfAbsent(item('much-later'));
+  assert.equal(await clocked.hasItem('old'), false, 'the id is forgotten after the dedupe window');
+});
+
+test('pruning keeps uncertain, pending and in-flight batches and their items', async () => {
+  let now = 1_000_000_000_000;
+  const clocked = new DeferredDeliveryRepo(filePath, { now: () => now });
+  const other = { ...target, sessionId: 'session-b' };
+  const third = { ...target, sessionId: 'session-c' };
+  await clocked.putIfAbsent(item('u'));
+  await clocked.putIfAbsent(item('p', other));
+  await clocked.putIfAbsent(item('i', third));
+  const u = await clocked.claimBatch(target.sessionId);
+  await clocked.markUncertain(u!.id, u!.attemptId!, 'unknown');
+  const p = await clocked.claimBatch(other.sessionId);
+  await clocked.retryBatch(p!.id, p!.attemptId!, 'quota');
+  await clocked.claimBatch(third.sessionId);
+  now += DONE_ID_RETENTION_MS * 2;
+  await clocked.putIfAbsent(item('trigger'));
+  assert.deepEqual((await clocked.listBatches()).map(batch => batch.state).sort(), ['inflight', 'pending', 'uncertain']);
+  assert.deepEqual((await clocked.listBatches()).flatMap(batch => batch.itemIds).sort(), ['i', 'p', 'u']);
+});
+
+test('a done batch from before doneAt was kept ages by its newest item', async () => {
+  const now = 1_000_000_000_000;
+  const legacyDone = { id: 'legacy', target, itemIds: ['x'], attemptId: 'a', state: 'done', consumed: false, uncertainNotified: false };
+  await fs.writeFile(filePath, JSON.stringify({ items: [{ ...item('x'), createdAt: now - DONE_BATCH_RETENTION_MS - 1 }], batches: [legacyDone] }));
+  const clocked = new DeferredDeliveryRepo(filePath, { now: () => now });
+  await clocked.putIfAbsent(item('trigger'));
+  assert.deepEqual(await clocked.listBatches(), []);
+  assert.equal(await clocked.hasItem('x'), true);
+});
+
+test('hasOpenWork sees unbatched items and pending or in-flight batches only', async () => {
+  assert.equal(await repo.hasOpenWork(target.sessionId), false);
+  await repo.putIfAbsent(item());
+  assert.equal(await repo.hasOpenWork(target.sessionId), true);
+  const batch = await claim();
+  assert.equal(await repo.hasOpenWork(target.sessionId), true, 'in flight');
+  await repo.markUncertain(batch.id, batch.attemptId, 'unknown');
+  assert.equal(await repo.hasOpenWork(target.sessionId), false, 'uncertain is retained, not owed');
 });

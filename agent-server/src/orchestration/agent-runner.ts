@@ -340,8 +340,7 @@ async function claimQueuedDelivery(ctx: AgentRunnerCtx): Promise<boolean> {
  *  events that queued behind it can be drained now rather than at the next unrelated wake. */
 async function announceCompletedDelivery(ctx: AgentRunnerCtx): Promise<void> {
   if (!ctx.deferredBatch) return;
-  const batches = await deferredDeliveries.repo.listBatches();
-  const state = batches.find(batch => batch.id === ctx.deferredBatch!.id)?.state;
+  const state = (await deferredDeliveries.repo.getBatch(ctx.deferredBatch.id))?.state;
   if (state === 'done' || state === 'uncertain') {
     orchestrationBus()?.publish({ type: 'rate-limit.changed' });
   }

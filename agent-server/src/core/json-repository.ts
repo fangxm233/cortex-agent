@@ -159,15 +159,17 @@ export class JsonRepository<T> {
   /**
    * Mutex-serialized read-modify-write.
    * `fn` receives the current value and must return `{ next, result }`.
-   * Returns the `result` value from `fn`.
+   * Returns the `result` value from `fn`. `skipWrite: true` says nothing changed: `next` is then
+   * ignored and the file is left alone (the cached value must not have been edited in place).
    * A sharedFile repo also holds the file's cross-process lock for the whole cycle and re-reads the
    * file inside it, so a concurrent writer in another process is neither overwritten nor lost.
    */
-  async mutate<R>(fn: (cur: T) => { next: T; result: R }): Promise<R> {
+  async mutate<R>(fn: (cur: T) => { next: T; result: R; skipWrite?: boolean }): Promise<R> {
     return this.mutex.run(() => this.underFileLock(async () => {
       await this.ensureSwept();
       const cur = this.cache !== null && !this.opts.sharedFile ? this.cache : (await this.load()).value;
-      const { next, result } = fn(cur);
+      const { next, result, skipWrite } = fn(cur);
+      if (skipWrite) return result;
       await this.write(next);
       return result;
     }));
