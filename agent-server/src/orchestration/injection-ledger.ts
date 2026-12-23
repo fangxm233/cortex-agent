@@ -5,8 +5,10 @@
 // background-phase continuation events.
 //
 // `AgentRun` installs the backend `InjectionAckSink` and owns the process's single
-// `BackgroundTurnSink`; the ledger never touches either. It is only fed RunEvents. Continuation rows
-// are written through a `createTranscriptSink` instance, the same writer every other row uses.
+// `BackgroundTurnSink`; the ledger never touches either. It is only fed RunEvents. It writes no
+// transcript rows: the reply to an injected message is a turn of the run it was injected into, and
+// that run's one transcript recorder (`AgentRun.transcriptRecorded`) writes it like any other turn.
+// The ledger only streams a spontaneous reply to the platform and marks the session running for it.
 
 import { createLogger } from '@core/log.js';
 import { getSettings } from '@core/settings.js';
@@ -16,7 +18,6 @@ import type { RunEvent } from '../domain/runs/events.js';
 import type { RunObserver } from '../domain/runs/request.js';
 import type { AgentRun } from '../domain/runs/run.js';
 import type { publishSessionMessage } from './session-events.js';
-import { createTranscriptSink, isBackgroundRowEvent, type TranscriptSinkDeps } from './transcript-sink.js';
 
 const log = createLogger('injection-ledger');
 
@@ -44,18 +45,17 @@ export interface InjectionLedgerDeps {
   now: () => string;
   captureDebug?: boolean;
   maxWaitMs?: number;
-  /** Test seam for the continuation's transcript sink; production omits it. */
-  transcript?: Partial<TranscriptSinkDeps>;
 }
 
-/** Leak guard: a wedged process must not hold the daemon restart gate forever. */
+/** Leak guard: a wedged process must not hold the daemon restart gate forever. It bounds the busy
+ *  gate and the provisional row, never what is recorded: the run's subscription outlives it. */
 function defaultMaxWaitMs(): number {
   return getSettings().injectWaitMaxS * 1000;
 }
 
 /** The run an injection was steered into; it is also the key its ledger subscription is kept under.
  *  Absent in tests that drive the ledger without one. */
-type InjectRun = Partial<Pick<AgentRun, 'backgroundTranscriptOwned' | 'status'>>;
+type InjectRun = Partial<Pick<AgentRun, 'backgroundRendered' | 'status'>>;
 
 /** An injected message written to the backend but not yet read by the model. */
 interface PendingInjection {
@@ -84,18 +84,20 @@ interface ChannelInjectState {
   live: Set<PendingInjection>;
   /** True once the spontaneous turn has been marked running, so we publish that edge only once. */
   continuationRunning: boolean;
-  /** One run-event subscription per run injected into, driving phase two while this channel has
-   *  live injections. Keyed by run: a later turn on the channel runs on a new run whose acks an
-   *  earlier run's subscription never sees. */
-  subscriptions: Map<object, () => void>;
 }
+
+/** One run-event subscription per run injected into. Keyed by run: a later turn on the channel runs
+ *  on a new run whose acks an earlier run's subscription never sees. Each lasts until its run
+ *  closes, not until the channel's injections settle: a spontaneous reply still streaming past the
+ *  wait cap is still this run's, and so are a late ack and its result. */
+const runSubscriptions = new Map<object, () => void>();
 
 const channelStates = new Map<string, ChannelInjectState>();
 
 function stateFor(channel: string): ChannelInjectState {
   let s = channelStates.get(channel);
   if (!s) {
-    s = { pending: [], live: new Set(), continuationRunning: false, subscriptions: new Map() };
+    s = { pending: [], live: new Set(), continuationRunning: false };
     channelStates.set(channel, s);
   }
   return s;
@@ -103,10 +105,7 @@ function stateFor(channel: string): ChannelInjectState {
 
 function disposeIfIdle(channel: string): void {
   const s = channelStates.get(channel);
-  if (s && s.pending.length === 0 && s.live.size === 0) {
-    for (const unsubscribe of s.subscriptions.values()) unsubscribe();
-    channelStates.delete(channel);
-  }
+  if (s && s.pending.length === 0 && s.live.size === 0) channelStates.delete(channel);
 }
 
 class PendingLifecycle implements PendingInjection {
@@ -340,63 +339,44 @@ async function handleRunClosed(channel: string, run: InjectRun | undefined): Pro
   await Promise.all(ended.map(settle));
 }
 
-interface ContinuationWriter {
+interface ContinuationStream {
   deps: InjectionLedgerDeps;
   sessionId: string;
   channel: string;
   stream: ((text: string) => void) | null;
-  transcript: RunObserver;
 }
 
 /** The spontaneous turn's prose: marks the session running on its first words and streams it to the
- *  channel. Its row is the transcript sink's job. */
-function streamContinuationText(w: ContinuationWriter, text: string, fromSubagent: boolean): void {
+ *  channel. Its row is the run's transcript recorder's job. */
+function streamContinuationText(w: ContinuationStream, text: string, fromSubagent: boolean): void {
   const state = stateFor(w.channel);
   if (!state.continuationRunning) {
     state.continuationRunning = true;
     w.deps.publishStatus({ sessionId: w.sessionId, channel: w.channel, running: true });
   }
   // Streamed text is the reply the user reads, so a subagent's working notes stay out of it; the
-  // sink still records them, tagged, so the transcript folds them into that subagent's block.
+  // recorder still writes them, tagged, so the transcript folds them into that subagent's block.
   if (fromSubagent) return;
   try { w.stream?.(text); }
   catch (error) { log.warn('injection stream callback threw:', (error as Error).message); }
 }
 
-function writeContinuationRow(w: ContinuationWriter, event: RunEvent): void | Promise<void> {
-  if (event.type === 'assistant_text') {
-    if (!event.text) return;
-    streamContinuationText(w, event.text, !!event.subagent);
-  }
-  if (event.type === 'context_usage' && !w.sessionId) return;
-  return w.transcript.onEvent(event);
-}
-
 /**
- * Adapt a run's `RunEvent` fan-out onto the ledger: injection acks drive phase two, background
- * continuation events become transcript rows for the injected turn. Foreground events are ignored —
- * they belong to the surface's own sink.
+ * Adapt a run's `RunEvent` fan-out onto the ledger: injection acks drive phase two, and a
+ * spontaneous reply's prose is streamed to the channel. Rows are not the ledger's — the run's one
+ * transcript recorder writes every turn of the run, this one included.
  */
 export function createInjectionObserver(
   deps: InjectionLedgerDeps,
   channel: string,
   sessionId: string,
-  /** The run whose background rows a hold may already own — see `AgentRun.backgroundTranscriptOwned`.
-   *  Absent (tests, or an injection with no live run) means the ledger is the only writer. */
+  /** The run injected into. A hold that shows its background phase (`AgentRun.backgroundRendered`)
+   *  streams that prose itself. Absent in tests that drive the ledger without one. */
   run?: InjectRun,
 ): RunObserver {
-  const writer: ContinuationWriter = {
-    deps, sessionId, channel,
-    stream: deps.getStreamingCallback(channel),
-    transcript: createTranscriptSink({
-      sessionId, channel, debug: deps.captureDebug ?? false,
-      ...(deps.transcript ? { deps: deps.transcript } : {}),
-    }),
+  const stream: ContinuationStream = {
+    deps, sessionId, channel, stream: deps.getStreamingCallback(channel),
   };
-  /** Exactly one observer persists the background turn. When a background hold has claimed it, the
-   *  ledger still commits its injections but writes no transcript rows — otherwise a session that is
-   *  both held and injected into would append every continuation row twice. */
-  const ownsRows = (): boolean => run?.backgroundTranscriptOwned !== true;
   return {
     onEvent(event: RunEvent): void | Promise<void> {
       switch (event.type) {
@@ -406,28 +386,42 @@ export function createInjectionObserver(
           return handleUndelivered(channel, event.injectionId);
         case 'background_result':
           return handleContinuationResult(deps, stateFor(channel), sessionId, channel, run);
+        case 'assistant_text':
+          if (event.phase !== 'background' || !event.text || run?.backgroundRendered === true) return;
+          streamContinuationText(stream, event.text, !!event.subagent);
+          return;
         default:
-          if (!isBackgroundRowEvent(event) || !ownsRows()) return;
-          return writeContinuationRow(writer, event);
+          return;
       }
     },
     onClose: () => handleRunClosed(channel, run),
   };
 }
 
-/** Subscribe the ledger to `run` once per run; the subscriptions are released when the channel idles. */
+/** Subscribe the ledger to `run` once per run, until the run closes. */
 export function ensureInjectionObserver(
   deps: InjectionLedgerDeps,
   channel: string,
   sessionId: string,
   run: AgentRun,
 ): void {
-  const state = stateFor(channel);
-  if (state.subscriptions.has(run)) return;
-  state.subscriptions.set(run, run.subscribe(createInjectionObserver(deps, channel, sessionId, run)));
+  if (runSubscriptions.has(run)) return;
+  const observer = createInjectionObserver(deps, channel, sessionId, run);
+  let unsubscribe: () => void = () => {};
+  unsubscribe = run.subscribe({
+    onEvent: observer.onEvent,
+    onClose: async () => {
+      runSubscriptions.delete(run);
+      unsubscribe();
+      await observer.onClose?.();
+    },
+  });
+  runSubscriptions.set(run, unsubscribe);
 }
 
 /** Test hook: drop all per-channel injection state. */
 export function resetInjectionLedger(): void {
+  for (const unsubscribe of runSubscriptions.values()) unsubscribe();
+  runSubscriptions.clear();
   channelStates.clear();
 }

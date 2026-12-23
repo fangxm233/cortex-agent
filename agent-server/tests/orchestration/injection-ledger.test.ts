@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import {
   beginInjection, createInjectionObserver, resetInjectionLedger, type InjectionLedgerDeps,
 } from '../../src/orchestration/injection-ledger.js';
-import { createTranscriptSink, type TranscriptSinkDeps } from '../../src/orchestration/transcript-sink.js';
 import type { RunEvent, RunPhase } from '../../src/domain/runs/events.js';
 import type { ToolUseSubagent } from '../../src/agent-adapter/normalize/event-types.js';
 import type { TodoSnapshot } from '../../src/core/types/agent-types.js';
@@ -23,38 +22,6 @@ const snapshot: TodoSnapshot = {
 };
 
 beforeEach(() => { resetInjectionLedger(); });
-
-interface Recorded { rows: Record<string, any>[]; published: Record<string, any>[] }
-
-/** The transcript sink's store/bus edges, recorded with their timestamps dropped so rows written
- *  at different instants compare equal. */
-function recordingSinkDeps(): Recorded & { deps: Partial<TranscriptSinkDeps> } {
-  const rows: Record<string, any>[] = [];
-  const published: Record<string, any>[] = [];
-  const row = (kind: string) => async (sessionId: string, opts: object) => {
-    const { ts: _ts, ...rest } = opts as Record<string, unknown>;
-    rows.push({ kind, sessionId, ...rest });
-  };
-  const deps: Partial<TranscriptSinkDeps> = {
-    appendAssistant: row('assistant'),
-    appendThinking: row('thinking'),
-    appendTool: row('tool'),
-    appendToolResult: row('toolResult'),
-    appendSubagentEnd: row('subagentEnd'),
-    appendToolImages: row('toolImages'),
-    writeToolImages: async (sessionId, toolUseId, images) => images.map((image, i) => ({
-      name: `${toolUseId}-${i}.png`, path: `workspace/tool-images/${sessionId}/${toolUseId}-${i}.png`,
-      size: image.data.length, mimeType: image.mimeType, type: 'image' as const,
-    })),
-    setTodos: (sessionId, value) => { rows.push({ kind: 'todos', sessionId, snapshot: value }); },
-    publishMessage: ({ ts: _ts, ...rest }) => { published.push({ kind: 'message', ...rest }); },
-    publishTodos: (payload) => { published.push({ kind: 'todos', ...payload }); },
-    publishToolImages: (payload) => { published.push({ kind: 'toolImages', ...payload }); },
-    publishDebugUpdated: (payload) => { published.push({ kind: 'debug', ...payload }); },
-    persistContextUsage: async (input) => { rows.push({ kind: 'context', ...input }); },
-  };
-  return { rows, published, deps };
-}
 
 /** One of every row kind a continuation can produce, tagged with `phase`. */
 function continuationEvents(phase: RunPhase): RunEvent[] {
@@ -79,12 +46,12 @@ function continuationEvents(phase: RunPhase): RunEvent[] {
   ];
 }
 
-function ledgerDeps(transcript: Partial<TranscriptSinkDeps>, streamed: string[] = []): InjectionLedgerDeps {
+function ledgerDeps(streamed: string[] = [], status: unknown[] = []): InjectionLedgerDeps {
   return {
     getStreamingCallback: () => (text) => { streamed.push(text); },
     publishMessage: () => {},
     publishDelivered: () => {},
-    publishStatus: () => {},
+    publishStatus: (ev) => { status.push(ev); },
     persistPending: async () => {},
     commitPending: async () => ({ committedTs: 'T' }),
     setAsideUnsent: async () => true,
@@ -92,89 +59,48 @@ function ledgerDeps(transcript: Partial<TranscriptSinkDeps>, streamed: string[] 
     track: () => {},
     now: () => 'T',
     captureDebug: true,
-    transcript,
   };
 }
 
-async function settle(): Promise<void> {
-  await new Promise<void>((resolve) => setImmediate(resolve));
-}
-
-test('a ledger-written continuation row is the foreground row, field for field', async () => {
-  const foreground = recordingSinkDeps();
-  const sink = createTranscriptSink({
-    sessionId: SESSION, channel: CHANNEL, debug: true, deps: foreground.deps,
-  });
-  for (const event of continuationEvents('foreground')) await sink.onEvent(event);
-
-  const background = recordingSinkDeps();
-  const ledger = createInjectionObserver(ledgerDeps(background.deps), CHANNEL, SESSION);
-  for (const event of continuationEvents('background')) await ledger.onEvent(event);
-  await settle();
-
-  assert.deepEqual(background.rows, foreground.rows);
-  assert.deepEqual(background.published, foreground.published);
-  const assistant = background.published.find((p) => p.text === 'looking now');
-  assert.equal(assistant?.blockId, 'blk-1');
-  const notice = background.rows.find((r) => r.text === 'Usage limit reached');
-  assert.equal(notice?.noticeLevel, 'warning');
-  assert.deepEqual(notice?.noticeAction, { kind: 'cancel-resume' });
-  assert.ok(background.rows.some((r) => r.kind === 'toolImages' && r.toolUseId === 'tu-1'));
-  assert.ok(background.rows.some((r) => r.kind === 'todos'));
-  assert.ok(background.rows.some((r) => r.kind === 'subagentEnd' && r.subagentId === 'tu-2'));
-  const spawn = background.rows.find((r) => r.kind === 'tool' && r.toolUseId === 'tu-2');
-  assert.deepEqual(spawn?.subagent, { id: 'tu-2' }, 'the spawning call anchors its own block');
-});
-
 test('the ledger streams the agent\'s own continuation prose, never a subagent\'s', async () => {
   const streamed: string[] = [];
-  const background = recordingSinkDeps();
-  const ledger = createInjectionObserver(ledgerDeps(background.deps, streamed), CHANNEL, SESSION);
+  const ledger = createInjectionObserver(ledgerDeps(streamed), CHANNEL, SESSION);
   for (const event of continuationEvents('background')) await ledger.onEvent(event);
 
   assert.deepEqual(streamed, ['looking now', 'Usage limit reached']);
 });
 
-test('a held run keeps every continuation row kind to the hold', async () => {
-  const background = recordingSinkDeps();
+test('the spontaneous reply marks the session running once, and its result seals it', async () => {
+  const status: Array<{ running: boolean }> = [];
+  const ledger = createInjectionObserver(ledgerDeps([], status), CHANNEL, SESSION);
+  for (const event of continuationEvents('background')) await ledger.onEvent(event);
+  await ledger.onEvent({ type: 'background_result', result: { pendingBackgroundTasks: 0 } as never });
+
+  assert.deepEqual(status.map((s) => s.running), [true, false]);
+});
+
+test('a run whose hold shows its background phase is not streamed a second time', async () => {
+  const streamed: string[] = [];
   const ledger = createInjectionObserver(
-    ledgerDeps(background.deps), CHANNEL, SESSION, { backgroundTranscriptOwned: true },
+    ledgerDeps(streamed), CHANNEL, SESSION, { backgroundRendered: true },
   );
   for (const event of continuationEvents('background')) await ledger.onEvent(event);
-  await settle();
 
-  assert.deepEqual(background.rows, []);
-  assert.deepEqual(background.published, []);
+  assert.deepEqual(streamed, []);
 });
 
-test('foreground events are left to the surface\'s own sink', async () => {
-  const background = recordingSinkDeps();
-  const ledger = createInjectionObserver(ledgerDeps(background.deps), CHANNEL, SESSION);
+test('foreground prose is the running turn\'s to stream', async () => {
+  const streamed: string[] = [];
+  const ledger = createInjectionObserver(ledgerDeps(streamed), CHANNEL, SESSION);
   for (const event of continuationEvents('foreground')) await ledger.onEvent(event);
-  await settle();
 
-  assert.deepEqual(background.rows, []);
-});
-
-test('continuation context usage is keyed by the stable session ID', async () => {
-  const background = recordingSinkDeps();
-  const ledger = createInjectionObserver(
-    { ...ledgerDeps(background.deps)}, CHANNEL, SESSION,
-  );
-  await ledger.onEvent({
-    type: 'context_usage', usedTokens: 1, contextWindow: 10, percent: 10, accuracy: 'exact', phase: 'background',
-  });
-
-  assert.deepEqual(background.rows, [{
-    kind: 'context', sessionId: SESSION, channel: CHANNEL,
-    usage: { usedTokens: 1, contextWindow: 10, percent: 10, accuracy: 'exact' },
-  }]);
+  assert.deepEqual(streamed, []);
 });
 
 test('a delivery ack hands its transcript position to the commit', async () => {
   const commits: unknown[] = [];
   const deps: InjectionLedgerDeps = {
-    ...ledgerDeps({}),
+    ...ledgerDeps(),
     commitPending: async (record, position) => { commits.push([record.id, position]); return { committedTs: 'T' }; },
   };
   const record = {

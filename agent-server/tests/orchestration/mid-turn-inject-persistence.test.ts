@@ -41,7 +41,7 @@ function harness(persist: Promise<void>) {
   const run = {
     backend: 'claude',
     capabilities: new Set(['mid-turn-inject']),
-    backgroundTranscriptOwned: false,
+    transcriptRecorded: true, backgroundRendered: false,
     steer: async (msg: any, injectionId?: string) => {
       pending.push({ id: injectionId ?? 'unknown', text: msg.text });
       return 'folded' as const;

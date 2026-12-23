@@ -65,8 +65,8 @@ function fakeRun(resultOf: () => Promise<any>): AgentRun {
     get result() { return result(); },
     get settled() { return result(); },
     steer: async () => 'refused', respondToDialog: () => false, cancel: () => {},
-    subscribe: () => () => {}, backgroundTranscriptOwned: false,
-    claimBackgroundTranscript: () => {}, ingestExternal: () => false,
+    subscribe: () => () => {}, transcriptRecorded: false, backgroundRendered: false, markTranscriptRecorded: () => {},
+    claimBackgroundRender: () => {}, ingestExternal: () => false,
   } as unknown as AgentRun;
 }
 

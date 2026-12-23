@@ -11,7 +11,6 @@ import { sessionHolds, type SessionHoldHandles } from '@core/session-holds.js';
 import { isBgContinuationEnabled, remainingBg } from '../../agent-adapter/bg-wait.js';
 import { trackPendingTask } from '../busy-tracker.js';
 import { publishSessionStatus } from '../session-events.js';
-import { isBackgroundRowEvent } from '../transcript-sink.js';
 
 const log = createLogger('background-hold');
 
@@ -137,9 +136,10 @@ function otherWorkLive(sessionId: string, ownExecutionId: string | null, owner: 
 
 // ── the surfaces a hold renders through ───────────────────────────────────────
 
-/** The part of a run a hold touches: subscribe to its events, and claim the background transcript
- *  so no second observer writes the same rows (see `AgentRun.backgroundTranscriptOwned`). */
-export type HeldRun = Pick<AgentRun, 'subscribe' | 'claimBackgroundTranscript'>;
+/** The part of a run a hold touches: subscribe to its events, and claim the background phase's
+ *  rendering so the injection ledger does not stream the same prose again (see
+ *  `AgentRun.backgroundRendered`). */
+export type HeldRun = Pick<AgentRun, 'subscribe' | 'claimBackgroundRender'>;
 
 /**
  * How a background phase can end — decided ONCE, here, for both surfaces.
@@ -177,8 +177,8 @@ export interface HoldTotals {
 /**
  * One surface's rendering of a held turn. Everything below is "event → surface"; no member decides
  * anything about the hold's lifetime, and none of them publishes session status (the hold does).
- * The transcript rows are not the renderer's either: the hold writes every background row through
- * the turn's transcript sink.
+ * The transcript rows are not the renderer's either, nor the hold's: the run's one transcript
+ * recorder writes them, after showing each one here (`renderBackgroundRow`).
  */
 export interface HoldRenderer {
   /** Background work outstanding: at install, and again on every chained continuation. Awaited at
@@ -209,8 +209,6 @@ export interface BackgroundContinuationOptions {
   /** The turn's execution, excluded from the seal's "anything else still live" test. */
   executionId?: string | null;
   renderer: HoldRenderer;
-  /** The turn's transcript sink. Every background row goes through it, as the turn's own rows do. */
-  transcript: RunObserver;
   track?: (delta: number) => void;
 }
 
@@ -278,25 +276,29 @@ export async function holdBackgroundContinuation(
 
   await renderer.onWaiting(remaining0);
 
-  // This surface both streams and persists the background turn, so it owns those rows; any other
-  // observer watching the same run (today: the mid-turn injection ledger) must not write them again.
-  run.claimBackgroundTranscript();
-  run.subscribe(backgroundHoldObserver({ renderer, transcript: opts.transcript, hold, settle }));
+  // This surface shows the background turn, so any other observer watching the same run (today:
+  // the mid-turn injection ledger) must not stream that prose to the platform again. The rows stay
+  // the run's transcript recorder's, which shows each one here first (`renderBackgroundRow`).
+  run.claimBackgroundRender();
+  run.subscribe(backgroundHoldObserver({ renderer, hold, settle }));
   return hold;
 }
 
 interface ObserverWiring {
   renderer: HoldRenderer;
-  transcript: RunObserver;
   hold: SessionHold;
   settle: (kind: SealedVerdict, cont: AgentResult | null) => void;
 }
 
-/** A background row: the surface renders it first, then the transcript sink writes it. */
-function forwardRow(w: ObserverWiring, event: RunEvent): void | Promise<void> {
-  if (event.type === 'assistant_text' && w.renderer.onText(event.text, event.subagent) === 'held') return;
-  if (event.type === 'tool_use') w.renderer.onTool?.(event.name, event.input, event.toolUseId ?? '', event.subagent);
-  return w.transcript.onEvent(event);
+/**
+ * Show one background row on a hold's surface, before the run's transcript recorder writes it.
+ * False when the renderer kept the prose back: it then decides at the seal whether and how it is
+ * written, so the recorder must not write it now.
+ */
+export function renderBackgroundRow(renderer: HoldRenderer, event: RunEvent): boolean {
+  if (event.type === 'assistant_text' && renderer.onText(event.text, event.subagent) === 'held') return false;
+  if (event.type === 'tool_use') renderer.onTool?.(event.name, event.input, event.toolUseId ?? '', event.subagent);
+  return true;
 }
 
 function onContinuationResult(w: ObserverWiring, cont: AgentResult): void {
@@ -313,11 +315,11 @@ function onContinuationResult(w: ObserverWiring, cont: AgentResult): void {
   }
 }
 
-/** Pure dispatch: background-phase events → transcript rows, verdicts and renderer calls. */
+/** Pure dispatch: background-phase lifecycle events → verdicts and renderer calls. The rows are
+ *  the recorder's (`renderBackgroundRow`). */
 function backgroundHoldObserver(w: ObserverWiring): RunObserver {
   return {
     onEvent(event: RunEvent): void | Promise<void> {
-      if (isBackgroundRowEvent(event)) return forwardRow(w, event);
       switch (event.type) {
         case 'background_result':
           onContinuationResult(w, event.result);

@@ -33,12 +33,12 @@ import {
   publishSessionMessage, publishSessionMessageDelivered, publishSessionMessageUnsent,
   publishSessionStatus, publishSessionTurn, publishSessionTurnCompleted,
 } from '../session-events.js';
-import { createTranscriptSink, recordHistory } from '../transcript-sink.js';
+import { createTranscriptSink, isBackgroundRowEvent, recordHistory } from '../transcript-sink.js';
 import { createSessionDeltaStream } from '../delta-coalescer.js';
 import { tryInjectIntoLiveTurn, type MidTurnInjectDeps } from '../mid-turn-inject.js';
 import { commitPendingInjection } from '../pending-injection-recovery.js';
 import {
-  holdBackgroundContinuation, shouldHoldForBg, type HoldRenderer,
+  holdBackgroundContinuation, renderBackgroundRow, shouldHoldForBg, type HoldRenderer,
 } from './background-hold.js';
 import { platformHoldRenderer } from './hold-render-platform.js';
 import { webHoldRenderer } from './hold-render-web.js';
@@ -162,6 +162,8 @@ export class Turn {
    *  surface). The hold owns the terminal running:false publish, so the finally must NOT seal the
    *  session idle. */
   private bgHeld = false;
+  /** The installed hold's renderer: background rows are shown through it before they are written. */
+  private bgRenderer: HoldRenderer | null = null;
   /** How the turn ended, once it has; null until then and for an end that is not one (superseded,
    *  queued for rate-limit resume). Published from the finally, or by the hold once it seals. */
   private ending: { status: 'completed' | 'failed' | 'stopped'; finalOutput: string } | null = null;
@@ -273,11 +275,19 @@ export class Turn {
             }
           },
         };
-    // 5e. The conversation path's one foreground observer. Background-phase events are deliberately
-    //     NOT forwarded to the sink here: the background hold forwards them (`turn/background-hold.ts`),
-    //     so forwarding them here too would double-append the transcript.
+    // 5e. The run's one transcript recorder. Subscribed at start and closed with the run, it writes
+    //     every row of every phase through the sink: the foreground turn, and the background turns
+    //     that follow it (a background task's continuation, or the reply to a message injected
+    //     after the result). A hold only shows background rows first (`renderBackgroundRow`); the
+    //     mid-turn injection ledger writes none. One writer for the run's whole life, so no row is
+    //     written twice and none stops being written while the run still speaks.
+    const recordBackgroundRow = (event: RunEvent): void | Promise<void> => {
+      if (this.bgRenderer && !renderBackgroundRow(this.bgRenderer, event)) return;
+      return sink.onEvent(event);
+    };
     const foregroundObserver: RunObserver = {
       onEvent: (event: RunEvent): void | Promise<void> => {
+        if (sessionId && isBackgroundRowEvent(event)) return recordBackgroundRow(event);
         switch (event.type) {
           case 'tool_use':
             if (event.phase !== 'foreground') return;
@@ -336,7 +346,8 @@ export class Turn {
           case 'background_timeout':
             return;
           default:
-            // assistant_text / tool_result / todo_update / context_usage / subagent_end
+            // assistant_text / tool_result / todo_update / context_usage / subagent_end. A turn with
+            // no session record has nothing to persist a background turn against.
             if (event.phase === 'background') return;
             return sink.onEvent(event);
         }
@@ -369,6 +380,7 @@ export class Turn {
       this.dispatchStarted = true;
       const run = startRun(request, observers);
       started = run;
+      if (sessionId) run.markTranscriptRecorded();
       this.currentRun = run;
       // Claude mints its `--session-id` at spawn, so the id is already on the run here; PI names
       // itself a moment later and arrives through the sink's `engine_started`.
@@ -431,7 +443,6 @@ export class Turn {
               baseResult: result, userMessageTs, executionId: run.executionId,
               onToolUse: callbacks.onToolUse,
             }),
-            transcript: sink,
           })
           : null,
       });
@@ -441,7 +452,7 @@ export class Turn {
       // already published and the continuation streams as new messages.
       if (holdKind === 'web' && sessionId) {
         await this.installHold({
-          result, run, transcript: sink, renderer: webHoldRenderer({
+          result, run, renderer: webHoldRenderer({
             // Notices carry the level/action the plain assistant path drops. The foreground turn's
             // AttemptNoticeTracker has already retired by now, so without this a continuation that
             // hits the provider limit is queued for resume with nothing said about it in the chat.
@@ -517,17 +528,19 @@ export class Turn {
     result: AgentResult;
     run: AgentRun;
     renderer: HoldRenderer;
-    transcript: RunObserver;
   }): Promise<boolean> {
     const hold = await holdBackgroundContinuation({
-      run: args.run, result: args.result, channel: this.channel, transcript: args.transcript,
+      run: args.run, result: args.result, channel: this.channel,
       sessionId: this.sessionId, userMessage: this.input.user.text, selection: args.run.request?.selection ?? null,
       // A run keeps its execution registered for the whole of its background phase, so the hold's
       // own run must not veto its own idle publish.
       executionId: args.run.executionId,
       renderer: this.reportingOnSeal(args.renderer, args.result),
     });
-    if (hold) this.bgHeld = true;
+    if (hold) {
+      this.bgHeld = true;
+      this.bgRenderer = args.renderer;
+    }
     return !!hold;
   }
 
