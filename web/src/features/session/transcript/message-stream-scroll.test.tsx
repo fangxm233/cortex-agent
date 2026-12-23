@@ -1,8 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { act, create } from 'react-test-renderer';
 import { en, LangProvider, zh } from '@/i18n';
 import { MessageStream } from './MessageStream';
 import type { ChatRow } from './transcript-vm';
+import { forgetReadingPositions } from './useStickToBottom';
+
+// Each case opens its streams fresh: no reading position carried over from the one before.
+afterEach(forgetReadingPositions);
 
 // The scroll box is the only host node with an onScroll handler; every other ref gets an inert stub.
 function fakeScroller() {
