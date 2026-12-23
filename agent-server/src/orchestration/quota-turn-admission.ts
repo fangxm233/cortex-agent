@@ -125,12 +125,13 @@ async function retainAutomatic(ctx: AgentRunnerCtx, target: DeferredDeliveryTarg
   const batch = ctx.deferredBatch;
   if (batch) return deps.retry(batch.id, batch.attemptId!, 'Quota admission deferred before dispatch');
   const raw = ctx.message.raw as { deliveryId?: string; deliveryOrigin?: string };
-  await deps.save({
+  const inserted = await deps.save({
     id: deliveryItemId(ctx, target),
     target, origin: raw?.deliveryOrigin ?? ctx.message.systemOrigin ?? 'scheduled',
     text: ctx.agentMessage ?? ctx.userMessage, createdAt: Date.now(),
   });
-  orchestrationBus()?.publish({ type: 'rate-limit.changed' });
+  // A duplicate hand-off changed nothing held: no wake for the dispatcher or the clients.
+  if (inserted !== false) orchestrationBus()?.publish({ type: 'rate-limit.changed' });
 }
 
 async function ensureTurnTarget(ctx: AgentRunnerCtx): Promise<DeferredDeliveryTarget> {
