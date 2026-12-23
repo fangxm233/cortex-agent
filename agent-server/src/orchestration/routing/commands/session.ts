@@ -8,7 +8,8 @@ import type { CommandActionRouter } from '@orch/interactions/command-action-rout
 import { resolveRunSelection } from '@domain/runs/config-resolver.js';
 import { engines } from '@domain/runs/engines.js';
 
-import { fireAndForgetPreCloseHook, resolveOnNewThreadAnchor } from '@domain/sessions/session-hooks.js';
+import { resolveOnNewThreadAnchor } from '@domain/sessions/session-hooks.js';
+import { firePreCloseHook } from '../../session-new-hook.js';
 import { sessionStore, type Session } from '@store/session-registry-repo.js';
 import { shortSessionId } from '@core/short-session-id.js';
 
@@ -27,7 +28,7 @@ export async function handleNewCmd(
   const dest: Destination = { type: 'interactive-reply', conduit: channel, sessionId: '' };
   if (!opts.skipHook) {
     const resolvedThreadTs = await resolveOnNewThreadAnchor(channel, threadAnchorId);
-    void fireAndForgetPreCloseHook(channel, adapter, resolvedThreadTs);
+    void firePreCloseHook(channel, adapter, resolvedThreadTs);
   }
 
   void engines.close(channel);
