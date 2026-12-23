@@ -9,6 +9,7 @@ import {
   ACTIONS_STYLE, AccountButton, ConfirmStrip, HealthStatus, LEAD_STYLE, META_STYLE, NAME_STYLE, Row,
   quietExpiry, targetAttrs, type AccountRowHandlers, type LogoutConfirm,
 } from './account-row-kit';
+import { isImeKey } from '@/lib/ime';
 
 // Accounts added beside a provider's default login, and the row that adds one. They sit at the end
 // of the provider's group; `indent` lines them up with the provider name when its row leads with an
@@ -166,8 +167,9 @@ export function AddAccountRow({ group, types, handlers }: {
     });
   };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (isImeKey(event)) return;
     if (event.key === 'Escape') setDraft(null);
-    if (event.key === 'Enter' && !event.nativeEvent.isComposing && types.length < 2) submit(types[0] ?? 'oauth');
+    if (event.key === 'Enter' && types.length < 2) submit(types[0] ?? 'oauth');
   };
   return (
     <Row data-account-add-form={`${group.backend}:${group.provider}`} style={indentStyle(group)}>

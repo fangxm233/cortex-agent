@@ -3,6 +3,7 @@ import { openExternalUrl } from '@/lib/external-navigation';
 import { useVocabOptional } from '@/i18n';
 import { Select } from '@/design';
 import { browserTabForwardSource, canGoBack, canGoForward, VIEWPORT_PRESETS, type BrowserTabState, type ViewportPreset } from './browser-target';
+import { isImeKey } from '@/lib/ime';
 
 interface ToolbarProps {
   tab: BrowserTabState;
@@ -50,6 +51,7 @@ function BrowserAddress({ tab, inputRef, onDraft, onNavigate, onResetDraft }: To
       <input ref={inputRef} aria-label={L.brAddress} value={tab.draft} spellCheck={false}
         placeholder={L.brAddressPlaceholder} onChange={(event) => onDraft(event.target.value)}
         onKeyDown={(event) => {
+          if (isImeKey(event)) return;
           if (event.key === 'Enter') onNavigate();
           if (event.key === 'Escape') onResetDraft();
         }} />

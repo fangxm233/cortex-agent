@@ -61,6 +61,7 @@ export class AgentRunner {
   }
 
   async route(ctx: AgentRunnerCtx): Promise<void> {
+    forgetAdmissionContext(ctx);
     const mutationRelease = ctx.mutationRelease ?? await acquireTurnMutationLock(ctx.channel);
     const loadPlatformFiles = createPlatformFileLoader(ctx);
     let queued = false;
@@ -114,6 +115,8 @@ export class AgentRunner {
   ): Promise<void> {
     try {
       if (!await claimQueuedDelivery(ctx)) return;
+      // Time passed in the queue: admission reads the session binding afresh.
+      forgetAdmissionContext(ctx);
       if (await this._admit(ctx)) return;
       await this._execute(ctx, mutationRelease, loadPlatformFiles);
     } catch (error) {
@@ -323,6 +326,12 @@ function createPlatformFileLoader(ctx: AgentRunnerCtx): PlatformFileLoader {
   };
 }
 
+/** The quota context is per routing pass; a new pass reads it again. */
+function forgetAdmissionContext(ctx: AgentRunnerCtx): void {
+  delete ctx.quotaContext;
+  delete ctx.notAlreadyDeferred;
+}
+
 /** Only opening turns use the outbox; successful normal live injections retain their existing ACK path. */
 async function claimQueuedDelivery(ctx: AgentRunnerCtx): Promise<boolean> {
   if (!ctx.queuedDelivery) return true;
@@ -340,8 +349,7 @@ async function claimQueuedDelivery(ctx: AgentRunnerCtx): Promise<boolean> {
  *  events that queued behind it can be drained now rather than at the next unrelated wake. */
 async function announceCompletedDelivery(ctx: AgentRunnerCtx): Promise<void> {
   if (!ctx.deferredBatch) return;
-  const batches = await deferredDeliveries.repo.listBatches();
-  const state = batches.find(batch => batch.id === ctx.deferredBatch!.id)?.state;
+  const state = (await deferredDeliveries.repo.getBatch(ctx.deferredBatch.id))?.state;
   if (state === 'done' || state === 'uncertain') {
     orchestrationBus()?.publish({ type: 'rate-limit.changed' });
   }

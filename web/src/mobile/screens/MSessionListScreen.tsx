@@ -7,7 +7,7 @@ import { unreadScheduleCount, type ScheduleRow } from '@/features/session/list/s
 import { useTeamEnabled } from '@/features/team/useTeamEnabled';
 import { useCurrentProject } from '@/features/projects/CurrentProjectProvider';
 import { useConnectionStatus } from '@/features/connection/ConnectionStatusProvider';
-import { MScreen, MC } from '@/mobile/ui/kit';
+import { mLoadStatus } from '@/mobile/ui/kit';
 import { MSessionListView, type MSessionListMore } from './MSessionListView';
 import { MScheduleSheet } from './MScheduleSheet';
 import { buildProjectSessionList, type MSessionRow } from './m-session-list-vm';
@@ -35,7 +35,8 @@ function useSessionListData(currentProjectId: string | null, lang: 'en' | 'zh', 
     [currentProjectId, sessionsQuery.data, scheduledQuery.data, schedulesQuery.data, lang, L, team],
   );
   const more = useMoreSessions(currentProjectId, list.rows.length, team);
-  return { loading: sessionsQuery.isLoading, more, ...list };
+  const load = { status: mLoadStatus(sessionsQuery), onRetry: () => { void sessionsQuery.refetch(); } };
+  return { load, more, ...list };
 }
 
 /** The project's older sessions, when only its first rows are loaded: the list's end loads the next page. */
@@ -134,25 +135,18 @@ export function MSessionListScreen() {
   const presence = useConnectionStatus();
   const [sheet, setSheet] = useState<SessionSheet>(null);
   const switcher = useProjectSwitcher(setSheet);
-  const { loading, rows, starredRows, scheduleRows, more } = useSessionListData(switcher.currentProjectId, lang, L);
+  const { load, rows, starredRows, scheduleRows, more } = useSessionListData(switcher.currentProjectId, lang, L);
   const stars = useStarsProp(switcher.currentProjectId, starredRows);
   const panel = useProjectsPanel();
   const needsYou = usePendingApprovals();
-  if (loading) {
-    return (
-      <ProjectsDrawer panel={panel}>
-        <MScreen label="1a sessions">
-          <div style={{ padding: 16, color: MC.muted, fontSize: 13 }}>{L.slEmpty}</div>
-        </MScreen>
-      </ProjectsDrawer>
-    );
-  }
+  // Loading and failure keep the header (project switcher, Projects panel, schedules) and the new
+  // session button: only the list body waits.
   const scheduled = scheduleRows.length > 0
     ? { unread: unreadScheduleCount(scheduleRows), onOpen: () => setSheet('schedule') } : undefined;
   const project = { name: switcher.currentProjectId, switchLabel: L.projSwitch, onSwitch: () => setSheet('projects') };
   return (
     <ProjectsDrawer panel={panel}>
-      <MSessionListView rows={rows} more={more} stars={stars} presence={presence} project={project}
+      <MSessionListView rows={rows} more={more} stars={stars} load={load} presence={presence} project={project}
         projects={{ needsYou, onOpen: () => panel.setOpen(true) }} newLabel={L.wbNewSession} scheduled={scheduled}
         onOpen={(id) => navigate(`/m/session/${id}`)} onNew={() => navigate('/m/session/new')} />
       <SessionListSheets sheet={sheet} setSheet={setSheet} scheduleRows={scheduleRows} switcher={switcher} />

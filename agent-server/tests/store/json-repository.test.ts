@@ -262,3 +262,16 @@ test('compact - write() serializes without pretty-print; default remains pretty'
   await prettyRepo.write(value);
   assert.equal(await fs.readFile(prettyPath, 'utf8'), JSON.stringify(value, null, 2));
 });
+
+test('mutate - skipWrite returns the result and leaves the file untouched', async () => {
+  const filePath = path.join(tmpDir, 'skip-write.json');
+  const repo = new JsonRepository<{ count: number }>({ filePath, defaultValue: () => ({ count: 0 }) });
+  await repo.mutate(cur => ({ next: { count: cur.count + 1 }, result: undefined }));
+  const before = await fs.readFile(filePath, 'utf8');
+  await fs.writeFile(filePath, '{"count":41}'); // an out-of-band edit the cache does not know
+  const result = await repo.mutate(cur => ({ next: { count: 99 }, result: cur.count, skipWrite: true }));
+  assert.equal(result, 1);
+  assert.equal(await fs.readFile(filePath, 'utf8'), '{"count":41}', 'no write happened');
+  assert.equal((await repo.read()).count, 1, 'the cache was not replaced by next');
+  assert.ok(before.length > 0);
+});

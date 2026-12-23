@@ -152,9 +152,9 @@ describe('MChatView floating composer clearance', () => {
       for (const [measured, reserved] of [[94, 150], [154, 210], [174, 230], [238.5, 294.5], [94, 150]]) {
         act(() => { height = measured; resize(); });
         expect(renderer.root.findByProps({ 'data-composer-clearance': true }).props.style.height)
-          .toBe(`calc(${reserved}px + env(safe-area-inset-bottom))`);
+          .toBe(`calc(${reserved}px + var(--cortex-safe-bottom, env(safe-area-inset-bottom)))`);
         // The transcript fade ends at the shell top and follows it as the shell grows.
-        const edge = `calc(100% - ${measured + 20}px - env(safe-area-inset-bottom))`;
+        const edge = `calc(100% - ${measured + 20}px - var(--cortex-safe-bottom, env(safe-area-inset-bottom)))`;
         const style = renderer.root.findByProps({ 'data-transcript-scroller': true }).props.style;
         expect(style.maskImage)
           .toBe(`linear-gradient(to bottom, transparent var(--chat-header-bottom), #000 calc(var(--chat-header-bottom) + 12px), #000 calc(${edge} - 48px), transparent ${edge})`);
@@ -166,7 +166,7 @@ describe('MChatView floating composer clearance', () => {
       expect(renderer.root.findByProps({ 'data-chat-header-stack': '' }).props.style.top)
         .toBe('calc(8px + env(safe-area-inset-top))');
       expect(renderer.root.findByProps({ 'data-composer-shell': true }).props.style.bottom)
-        .toBe('calc(20px + env(safe-area-inset-bottom))');
+        .toBe('calc(20px + var(--cortex-safe-bottom, env(safe-area-inset-bottom)))');
     } finally {
       act(() => renderer?.unmount());
       vi.unstubAllGlobals();
@@ -518,9 +518,27 @@ describe('MChatView team context', () => {
     const r = mount({ workers: [], parent: null, onOpenWorker: vi.fn() });
     expect(teamRows(r)).toHaveLength(0);
     expect(crumbs(r)).toHaveLength(0);
-    const inactiveOnly = mount({ workers: [worker('w0', true)], onOpenWorker: vi.fn() });
-    expect(teamRows(inactiveOnly)).toHaveLength(0);
-    act(() => { r.unmount(); inactiveOnly.unmount(); });
+    act(() => r.unmount());
+  });
+
+  it('keeps the team capsule once every worker is inactive, and opens the sheet on all of them', () => {
+    const onOpenWorker = vi.fn();
+    const r = mount({ workers: [worker('w0', true), worker('w9', true)], onOpenWorker });
+    const chip = teamRows(r);
+    expect(chip).toHaveLength(1);
+    expect(chip[0].props['aria-label']).toBe('Workers · Inactive 2');
+    // Quieter ink, still words, so the user can tell the team is dormant at a glance.
+    expect(chip[0].findByProps({ 'data-team-dormant': '' }).children.join('')).toBe('Inactive 2');
+    act(() => chip[0].props.onClick({ stopPropagation: vi.fn() }));
+    const sheet = r.root.findByProps({ 'data-team-sheet': '' });
+    const text = (n: typeof sheet): string => n.children.map((c) => (typeof c === 'string' ? c : text(c))).join('');
+    expect(text(sheet)).toContain('Team · 2');
+    expect(sheet.findByProps({ 'data-team-inactive': '' }).props['aria-expanded']).toBe(true);
+    const workerRows = sheet.findAll((n) => n.type === 'button' && n.props['data-worker-row'] !== undefined);
+    expect(workerRows.map((n) => n.props['data-worker-row'])).toEqual(['w0', 'w9']);
+    act(() => workerRows[1].props.onClick());
+    expect(onOpenWorker).toHaveBeenCalledWith('w9');
+    act(() => r.unmount());
   });
 
   it('puts the team in a capsule above the composer, not under the header, and opens the team sheet from it', () => {

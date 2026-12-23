@@ -50,6 +50,11 @@ export const interactionEn = {
   ixRejectFeedback: 'Reject feedback',
   ixPlanNotFound: 'Plan not found',
   ixBackToChat: 'Back to chat',
+  ixAnswerFailed: "Couldn't send your answer. It's still here — try again.",
+  ixApproveFailed: "Couldn't approve the plan — try again.",
+  ixRejectFailed: "Couldn't send your feedback. It's still here — try again.",
+  ixDecisionFailed: "Couldn't send your response — try again.",
+  ixApproveAllFailed: 'Approved {done} of {total}; the rest failed — try again.',
 };
 export const interactionZh: Record<keyof typeof interactionEn, string> = {
   ixPlan: '计划',
@@ -102,4 +107,9 @@ export const interactionZh: Record<keyof typeof interactionEn, string> = {
   ixRejectFeedback: '驳回反馈',
   ixPlanNotFound: '未找到该计划',
   ixBackToChat: '返回会话',
+  ixAnswerFailed: '回答没有发出去，内容还在，请重试。',
+  ixApproveFailed: '计划没有批准成功，请重试。',
+  ixRejectFailed: '反馈没有发出去，内容还在，请重试。',
+  ixDecisionFailed: '操作没有成功，请重试。',
+  ixApproveAllFailed: '已批准 {done}/{total}，其余没有成功，请重试。',
 };

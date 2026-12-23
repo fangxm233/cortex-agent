@@ -1,6 +1,6 @@
 import type { IssueDetailVm } from '@/features/issues/issues-vm';
 import { useVocabOptional, type Vocab } from '@/i18n';
-import { MScreen, MDrillHeader, MScrollBody, MButton, MCard, MGroup, MC, M_NUM } from '@/mobile/ui/kit';
+import { MScreen, MDrillHeader, MScrollBody, MButton, MCard, MGroup, MLoadState, MC, M_NUM, type MLoadStatus } from '@/mobile/ui/kit';
 
 export interface MIssuesViewProps {
   cards: IssueDetailVm[];
@@ -11,6 +11,8 @@ export interface MIssuesViewProps {
   onExpand: (id: string) => void;
   onDelete: (id: string) => void;
   onHandle: (id: string) => void;
+  /** The list is still on its way or failed to arrive: the body says so instead of "no issues". */
+  load?: { status: MLoadStatus; onRetry: () => void };
 }
 
 export function MIssuesView({
@@ -21,8 +23,10 @@ export function MIssuesView({
   onExpand,
   onDelete,
   onHandle,
+  load,
 }: MIssuesViewProps) {
   const copy = useVocabOptional();
+  const waiting = load && load.status !== 'ready' ? load : null;
   return (
     <MScreen
       label="24c Issues"
@@ -49,7 +53,8 @@ export function MIssuesView({
       }
     >
       <MScrollBody gap={10}>
-        {cards.length === 0 && (
+        {waiting && <MLoadState status={waiting.status} onRetry={waiting.onRetry} />}
+        {!waiting && cards.length === 0 && (
           <div style={{ padding: '40px 0', textAlign: 'center', color: MC.muted, fontSize: 13 }}>
             {copy.isEmptyTitle}
           </div>

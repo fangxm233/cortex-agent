@@ -11,7 +11,18 @@ vi.mock('@/lib/trpc', () => {
   return { useTRPCClient: () => client };
 });
 vi.mock('./MediaViewer', () => ({ useMediaViewer: () => ({ openMedia: mocks.open }) }));
-vi.mock('./useNearViewport', () => ({ useNearViewport: () => mocks.near }));
+// A stateful stand-in for the IntersectionObserver hook: a change re-renders the media itself, as the
+// real hook does — the memoized markdown around it does not re-render for it.
+const nearListeners = vi.hoisted(() => new Set<() => void>());
+vi.mock('./useNearViewport', async () => {
+  const { useSyncExternalStore } = await import('react');
+  const subscribe = (fn: () => void) => { nearListeners.add(fn); return () => { nearListeners.delete(fn); }; };
+  return { useNearViewport: () => useSyncExternalStore(subscribe, () => mocks.near) };
+});
+function setNear(near: boolean): void {
+  mocks.near = near;
+  nearListeners.forEach((fn) => fn());
+}
 vi.mock('./useWorkspaceObjectUrl', () => ({
   useWorkspaceObjectUrlState: (path?: string) => ({ url: path && !mocks.downloadFailed ? 'blob:preview' : null, failed: mocks.downloadFailed }),
 }));
@@ -118,8 +129,7 @@ describe('assistant inline media', () => {
     await render(src);
     expect(renderer.root.findAllByType('img')).toHaveLength(0);
     expect(mocks.resolve).not.toHaveBeenCalled();
-    mocks.near = true;
-    await act(async () => { renderer.update(<Message src={src} />); });
+    await act(async () => { setNear(true); });
     expect(renderer.root.findAllByType('img')).toHaveLength(1);
   });
 

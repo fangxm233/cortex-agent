@@ -8,10 +8,10 @@ import { useCallback, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useTRPC } from '@/lib/trpc';
-import { useLang, useVocab } from '@/i18n';
+import { useLang } from '@/i18n';
 import { useCurrentProject } from '@/features/projects/CurrentProjectProvider';
 import { deriveMemoryTreeFacts } from '@/features/memory/memory-tree';
-import { MScreen, MC } from '@/mobile/ui/kit';
+import { mLoadStatus } from '@/mobile/ui/kit';
 import { MMemoryView } from './MMemoryView';
 import { buildMMemoryVm } from './m-memory-vm';
 
@@ -19,7 +19,6 @@ export function MMemoryScreen() {
   const trpc = useTRPC();
   const navigate = useNavigate();
   const lang = useLang();
-  const L = useVocab();
   const now = Date.now();
   const { currentProjectId } = useCurrentProject();
 
@@ -40,19 +39,15 @@ export function MMemoryScreen() {
     });
   }, []);
 
+  // Loading and failure keep the drill header (and its back) on screen; only the tree waits.
   return (
-    <MScreen label="1j memory">
-      {treeQuery.isLoading ? (
-        <div style={{ padding: 16, color: MC.muted, fontSize: 13 }}>{L.memEmpty}</div>
-      ) : (
-        <MMemoryView
-          vm={vm}
-          openDirs={openDirs}
-          onToggleDir={toggleDir}
-          onBack={() => mobileHeaderBack(navigate, '/m/project')}
-          onOpenFile={(path) => navigate(`/m/memory/file?path=${encodeURIComponent(path)}`)}
-        />
-      )}
-    </MScreen>
+    <MMemoryView
+      vm={vm}
+      openDirs={openDirs}
+      onToggleDir={toggleDir}
+      load={{ status: mLoadStatus(treeQuery), onRetry: () => { void treeQuery.refetch(); } }}
+      onBack={() => mobileHeaderBack(navigate, '/m/project')}
+      onOpenFile={(path) => navigate(`/m/memory/file?path=${encodeURIComponent(path)}`)}
+    />
   );
 }

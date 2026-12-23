@@ -7,6 +7,12 @@ export interface ApprovalQueue {
   approve: (id: string) => Promise<void>;
   reject: (id: string, feedback?: string) => Promise<void>;
   isPending: boolean;
+  /** The first load is still running — no answer yet, so "nothing pending" would be a guess. */
+  loading: boolean;
+  /** The list could not be loaded (and there is no earlier copy to show). */
+  error: unknown;
+  /** Load the list again after an error. */
+  retry: () => void;
 }
 
 export interface ApprovalQueueOptions {
@@ -42,5 +48,8 @@ export function useApprovalQueue({ enabled = true }: ApprovalQueueOptions = {}):
     approve,
     reject,
     isPending: approveMutation.isPending || rejectMutation.isPending,
+    loading: enabled && list.isLoading,
+    error: list.data === undefined ? list.error : null,
+    retry: () => { void list.refetch(); },
   };
 }

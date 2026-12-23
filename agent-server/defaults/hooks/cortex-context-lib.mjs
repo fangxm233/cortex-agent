@@ -4,9 +4,10 @@
 // keys and the rules frontmatter grammar identical on both sides.
 
 import {
-  closeSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync,
+  closeSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { homedir } from 'node:os';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const SESSION_ID_RE = /^[A-Za-z0-9._-]+$/;
@@ -187,6 +188,91 @@ function flowItems(inner) {
     if (value) items.push(value);
   }
   return items;
+}
+
+// ── rule path globs ──
+
+/**
+ * A rule's `paths` glob as an anchored regular expression over a whole path: `*` and `?` stay within
+ * one segment, `**` crosses segments (a whole `**` segment may also stand for none, so the shipped
+ * AGENTS.md rule matches `context/AGENTS.md` itself), and `{x,y}` is either alternative. The match
+ * is of the entire path, never of a substring of it.
+ */
+export function ruleGlobToRegex(pattern) {
+  let re = '';
+  for (let i = 0; i < pattern.length; i++) {
+    const c = pattern[i];
+    if (c === '*' && pattern[i + 1] === '*') {
+      const atSegmentStart = i === 0 || pattern[i - 1] === '/';
+      if (atSegmentStart && pattern[i + 2] === '/') {
+        re += '(?:.*/)?';
+        i += 2;
+      } else {
+        re += '.*';
+        i += 1;
+      }
+    } else if (c === '*') {
+      re += '[^/]*';
+    } else if (c === '?') {
+      re += '[^/]';
+    } else if (c === '{') {
+      const close = pattern.indexOf('}', i);
+      if (close < 0) {
+        re += '\\{';
+      } else {
+        const options = pattern.slice(i + 1, close).split(',').map((o) => ruleGlobToRegex(o).source.slice(1, -1));
+        re += `(?:${options.join('|')})`;
+        i = close;
+      }
+    } else {
+      re += c.replace(/[.+^$()|[\]\\]/g, '\\$&');
+    }
+  }
+  return new RegExp(`^${re}$`);
+}
+
+function slashes(p) {
+  return p.replace(/\\/g, '/');
+}
+
+function realOrSelf(p) {
+  try {
+    return realpathSync(p);
+  } catch {
+    return p;
+  }
+}
+
+/** `file` relative to `home` with forward slashes, or null when it lies outside `home`. Tries the
+ *  paths as given and with symlinks resolved, since either side may be reached through one. */
+function homeRelative(file, home) {
+  for (const [f, h] of [[file, home], [realOrSelf(file), realOrSelf(home)]]) {
+    const rel = relative(h, f);
+    if (rel && !rel.startsWith('..') && !isAbsolute(rel)) return slashes(rel);
+  }
+  return null;
+}
+
+function isAbsoluteGlob(pattern) {
+  return pattern.startsWith('/') || pattern.startsWith('~/') || /^[A-Za-z]:[\\/]/.test(pattern);
+}
+
+/**
+ * Whether a rule's glob matches a file a session touched. A relative glob (`context/**`) is relative
+ * to the Cortex home, so it matches only files inside it — a repository's own `src/context/` is not
+ * the home's `context/`. An absolute glob (`/srv/data/**`, `~/notes/*.md`) matches the absolute path.
+ * A relative `file` is taken against `cwd`.
+ */
+export function ruleMatchesPath(pattern, file, { home, cwd } = {}) {
+  if (typeof pattern !== 'string' || !pattern || typeof file !== 'string' || !file) return false;
+  const absolute = resolve(cwd || process.cwd(), file);
+  if (isAbsoluteGlob(pattern)) {
+    const expanded = pattern.startsWith('~/') ? join(homedir(), pattern.slice(2)) : pattern;
+    return ruleGlobToRegex(slashes(expanded)).test(slashes(absolute));
+  }
+  if (!home) return false;
+  const rel = homeRelative(absolute, resolve(home));
+  return rel !== null && ruleGlobToRegex(pattern).test(rel);
 }
 
 /**

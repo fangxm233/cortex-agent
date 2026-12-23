@@ -23,7 +23,7 @@ import {
   createSubagentStopTool, createSubagentTool,
   type RunForeignSubagent, type SubagentToolDeps, type SubagentUsageReport,
 } from './subagent.js';
-import { webFetchTool } from './web-fetch.js';
+import { createWebFetchTool } from './web-fetch.js';
 import { webSearchTool } from './web-search.js';
 import { allowedToolLabels, hasNativeAgent } from './native-tool-policy.js';
 import { installDescribedBash } from './bash-description.js';
@@ -207,8 +207,8 @@ function registerRuntimeAgent(pi: ExtensionAPI, env: NodeJS.ProcessEnv, hooks: T
 }
 
 /** Every shim this extension can register, by PI-native name and its Claude-native label. */
-const SHIM_REGISTRATIONS: Array<[native: string, label: string, register: (pi: ExtensionAPI) => void]> = [
-  ['web_fetch', 'WebFetch', pi => pi.registerTool(webFetchTool)],
+const SHIM_REGISTRATIONS: Array<[native: string, label: string, register: (pi: ExtensionAPI, env: NodeJS.ProcessEnv) => void]> = [
+  ['web_fetch', 'WebFetch', (pi, env) => pi.registerTool(createWebFetchTool(bashOutputDir(env)))],
   ['web_search', 'WebSearch', pi => pi.registerTool(webSearchTool)],
   ['todo_write', 'TodoWrite', registerTodoWrite],
 ];
@@ -218,6 +218,6 @@ export function installToolShims(pi: ExtensionAPI, env: NodeJS.ProcessEnv, hooks
   const includes = (label: string): boolean => allowed === null || allowed.has(label);
   if (hasNativeAgent(env)) registerRuntimeAgent(pi, env, hooks);
   for (const [, label, register] of SHIM_REGISTRATIONS) {
-    if (includes(label)) register(pi);
+    if (includes(label)) register(pi, env);
   }
 }

@@ -19,6 +19,9 @@ const harness = vi.hoisted(() => ({
   modalProps: null as any,
   mobile: false,
   client: null as any,
+  endpoint: null as null | Record<string, unknown>,
+  endpointWrites: [] as Array<{ op: string; input: unknown }>,
+  onEndpointWrite: null as null | (() => Promise<unknown>),
 }));
 
 vi.mock('@/design', () => ({
@@ -62,12 +65,16 @@ vi.mock('@/lib/trpc', () => {
       cancelFlow: { mutate: async (input: unknown) => { harness.cancelCalls.push(input); return null; } },
       flowState: { query: async ({ flowId }: { flowId: string }) => { harness.pollCalls.push(flowId); return harness.onPoll!(flowId); } },
     },
+    connections: {
+      upsert: { mutate: async (input: unknown) => { harness.endpointWrites.push({ op: 'upsert', input }); return harness.onEndpointWrite?.(); } },
+      remove: { mutate: async (input: unknown) => { harness.endpointWrites.push({ op: 'remove', input }); return harness.onEndpointWrite?.(); } },
+    },
   };
   return {
     useTRPCClient: () => harness.client,
     useTRPC: () => ({
       auth: { status: query('auth.status'), flowState: query('auth.flowState') },
-      connections: { list: query('connections.list') },
+      connections: { list: query('connections.list'), endpoint: query('connections.endpoint') },
       config: { get: query('config.get') },
       models: { catalog: query('models.catalog') },
     }),
@@ -77,7 +84,11 @@ vi.mock('@/lib/trpc', () => {
 
 vi.mock('@tanstack/react-query', async (importOriginal) => ({
   ...await importOriginal<typeof import('@tanstack/react-query')>(),
-  useQuery: (options: any) => ({ data: options.__kind === 'auth.status' ? AUTH_STATUS : undefined }),
+  useQuery: (options: any) => ({
+    data: options.__kind === 'auth.status' ? AUTH_STATUS
+      : options.__kind === 'connections.endpoint' && options.enabled !== false ? harness.endpoint ?? undefined
+        : undefined,
+  }),
   useQueryClient: () => ({ invalidateQueries: (filter: { __kind: string }) => { harness.invalidations.push(filter); } }),
 }));
 
@@ -90,6 +101,7 @@ const AUTH_STATUS = {
   accounts: [
     { backend: 'pi', provider: 'openai-codex', label: 'OpenAI Codex', capabilities: ['oauth'] },
     { backend: 'pi', provider: 'cloudflare-ai-gateway', label: 'Cloudflare AI Gateway', capabilities: ['api_key'] },
+    { backend: 'pi', provider: 'deepseek', connection: null, label: 'DeepSeek', capabilities: ['api_key'] },
     { backend: 'claude', provider: 'anthropic', connection: 'school', label: 'School', capabilities: ['oauth'] },
   ],
   piRuntime: { available: true, version: 'test', entry: null, error: null },
@@ -200,6 +212,9 @@ beforeEach(() => {
   harness.onStart = () => prompt(1, { kind: 'secret', message: 'Enter DeepSeek API key' });
   harness.onRespond = () => snapshot(2);
   harness.onPoll = () => null;
+  harness.endpoint = null;
+  harness.endpointWrites = [];
+  harness.onEndpointWrite = null;
 });
 
 afterEach(() => {
@@ -521,5 +536,137 @@ describe('named account logins', () => {
 
     expect(harness.addCalls).toEqual([{ backend: 'pi', label: 'Work', provider: 'deepseek', authType: 'api_key' }]);
     expect(harness.startCalls).toEqual([]);
+  });
+});
+
+describe('the endpoint beside a PI API-key login', () => {
+  const DEFAULT_URL = 'https://api.deepseek.com';
+  const endpointOf = (overrides: Record<string, unknown> = {}) => ({
+    provider: 'deepseek', defaultBaseUrl: DEFAULT_URL, baseUrl: null, overrideKeyed: false, editable: true, ...overrides,
+  });
+  const field = (renderer: ReactTestRenderer) => find(renderer, { 'data-endpoint-input': true });
+  const setUrl = (renderer: ReactTestRenderer, value: string) => {
+    act(() => { field(renderer).props.onChange({ target: { value } }); });
+  };
+
+  it('shows the provider\'s own URL, editable, and leaves it alone when unchanged', async () => {
+    harness.endpoint = endpointOf();
+    const renderer = mount();
+    await flush();
+
+    expect(field(renderer).props.value).toBe(DEFAULT_URL);
+    expect(field(renderer).props.disabled).toBeFalsy();
+    expect(renderer.root.findAll(node => node.props['data-action'] === 'endpoint-reset')).toHaveLength(0);
+    expect(visibleText(renderer)).toContain("DeepSeek's own endpoint");
+    type(renderer, 'sk-test');
+    await submit(renderer);
+    expect(harness.endpointWrites).toEqual([]);
+    expect(harness.respondCalls).toEqual([{ flowId: 'flow-1', value: 'sk-test', promptId: 1 }]);
+  });
+
+  it('saves a changed URL as the provider\'s endpoint before the key is sent', async () => {
+    harness.endpoint = endpointOf();
+    harness.onEndpointWrite = async () => { expect(harness.respondCalls).toEqual([]); return { connection: null }; };
+    const renderer = mount();
+    await flush();
+
+    setUrl(renderer, ' https://relay.example/v1 ');
+    expect(find(renderer, { 'data-action': 'endpoint-reset' })).toBeTruthy();
+    type(renderer, 'sk-test');
+    await submit(renderer);
+
+    expect(harness.endpointWrites).toEqual([
+      { op: 'upsert', input: { kind: 'pi-override', provider: 'deepseek', baseUrl: 'https://relay.example/v1' } },
+    ]);
+    expect(harness.respondCalls).toEqual([{ flowId: 'flow-1', value: 'sk-test', promptId: 1 }]);
+    expect(harness.invalidations.map(filter => filter.__kind)).toContain('connections.endpoint');
+  });
+
+  it('refuses a URL that is not http(s) and keeps Submit off', async () => {
+    harness.endpoint = endpointOf();
+    const renderer = mount();
+    await flush();
+
+    type(renderer, 'sk-test');
+    setUrl(renderer, 'ftp://relay.example');
+    expect(find(renderer, { 'data-endpoint-hint': 'error' }).props.children).toBe('The URL must start with http:// or https://');
+    expect(find(renderer, { 'data-action': 'auth-submit' }).props.disabled).toBe(true);
+    setUrl(renderer, '');
+    expect(find(renderer, { 'data-endpoint-hint': 'error' }).props.children).toBe('An endpoint URL is required');
+  });
+
+  it('puts the default back with one press, which drops the stored override', async () => {
+    harness.endpoint = endpointOf({ baseUrl: 'https://relay.example/v1' });
+    const renderer = mount();
+    await flush();
+
+    expect(field(renderer).props.value).toBe('https://relay.example/v1');
+    act(() => { find(renderer, { 'data-action': 'endpoint-reset' }).props.onClick(); });
+    expect(field(renderer).props.value).toBe(DEFAULT_URL);
+    type(renderer, 'sk-test');
+    await submit(renderer);
+    expect(harness.endpointWrites).toEqual([{ op: 'remove', input: { backend: 'pi', id: 'deepseek' } }]);
+  });
+
+  it('keeps an override\'s own key when the default comes back, and says that key wins', async () => {
+    harness.endpoint = endpointOf({ baseUrl: 'https://relay.example/v1', overrideKeyed: true });
+    const renderer = mount();
+    await flush();
+
+    expect(find(renderer, { 'data-endpoint-keyed': true })).toBeTruthy();
+    act(() => { find(renderer, { 'data-action': 'endpoint-reset' }).props.onClick(); });
+    type(renderer, 'sk-test');
+    await submit(renderer);
+    expect(harness.endpointWrites).toEqual([
+      { op: 'upsert', input: { kind: 'pi-override', provider: 'deepseek', baseUrl: DEFAULT_URL } },
+    ]);
+  });
+
+  it('keeps the prompt up and sends no key when the endpoint cannot be saved', async () => {
+    harness.endpoint = endpointOf();
+    harness.onEndpointWrite = async () => { throw new Error('disk full'); };
+    const renderer = mount();
+    await flush();
+
+    setUrl(renderer, 'https://relay.example/v1');
+    type(renderer, 'sk-test');
+    await submit(renderer);
+    expect(harness.respondCalls).toEqual([]);
+    expect(find(renderer, { 'data-endpoint-error': true }).props.children).toBe("Couldn't save the endpoint: disk full");
+    expect(flowStep(renderer)).toBe('prompt');
+  });
+
+  it('submits a changed URL with Enter, but not while an IME is composing', async () => {
+    harness.endpoint = endpointOf();
+    const renderer = mount();
+    await flush();
+
+    type(renderer, 'sk-test');
+    setUrl(renderer, 'https://relay.example/v1');
+    const press = (nativeEvent: Record<string, unknown>, keyCode = 13) => act(async () => {
+      field(renderer).props.onKeyDown({ key: 'Enter', keyCode, nativeEvent, preventDefault: () => {} });
+    });
+    await press({ isComposing: true });
+    await press({ isComposing: false }, 229);
+    await flush();
+    expect(harness.endpointWrites).toEqual([]);
+    await press({ isComposing: false });
+    await flush();
+    expect(harness.endpointWrites).toHaveLength(1);
+    expect(harness.respondCalls).toHaveLength(1);
+  });
+
+  it('is not part of an OAuth login, or of a provider with nothing to show', async () => {
+    harness.endpoint = endpointOf();
+    harness.onStart = () => prompt(1, { kind: 'select', message: 'Pick', options: [{ id: 'browser', label: 'Browser' }] });
+    const oauth = mount({ target: CODEX });
+    await flush();
+    expect(oauth.root.findAll(node => node.props['data-endpoint-input'])).toHaveLength(0);
+
+    harness.endpoint = endpointOf({ defaultBaseUrl: null });
+    harness.onStart = () => prompt(1, { kind: 'secret', message: 'Enter DeepSeek API key' });
+    const bare = mount();
+    await flush();
+    expect(bare.root.findAll(node => node.props['data-endpoint-input'])).toHaveLength(0);
   });
 });

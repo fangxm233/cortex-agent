@@ -1,3 +1,4 @@
+import { M_SAFE_BOTTOM } from '@/design/mobile-tokens';
 import { ChatMarkdown } from '@/design/ChatMarkdown';
 import { useVocabOptional } from '@/i18n';
 import { MDrillHeader, MC } from '@/mobile/ui/kit';
@@ -69,7 +70,7 @@ export function MMemoryFileView({
         {status === 'ready' && (
           <div
             style={{
-              padding: '16px 18px calc(28px + env(safe-area-inset-bottom))',
+              padding: `16px 18px calc(28px + ${M_SAFE_BOTTOM})`,
               fontSize: 13,
               lineHeight: 1.7,
               color: MC.body,

@@ -29,7 +29,7 @@ describe('thinking display', () => {
     act(() => hint().props.onKeyDown({ key: 'Enter', preventDefault: vi.fn() }));
     expect(body()).toHaveLength(1);
     expect(body()[0].props.style.color).toBe('var(--proto-muted)');
-    expect(body()[0].findByType(ChatMarkdown).props.text).toBe(thought.text);
+    expect(body()[0].findByType(ChatMarkdown.type).props.text).toBe(thought.text);
     expect(mounted.root.findAll((node) => node.props['data-assistant-turn-copy'] === 'true')).toHaveLength(0);
   });
 
@@ -58,7 +58,7 @@ describe('thinking display', () => {
       .toEqual(['read', 'thinking', 'bash']);
     expect(hint().props['aria-expanded']).toBe(false);
     act(() => hint().props.onClick());
-    expect(body()[0].findByType(ChatMarkdown).props.text).toBe(thought.text);
+    expect(body()[0].findByType(ChatMarkdown.type).props.text).toBe(thought.text);
     expect(toggle.props['aria-expanded']).toBe(true);
     const stopPropagation = vi.fn();
     const guard = mounted.root.findByType(ThinkingRow).parent!;

@@ -121,5 +121,7 @@ export function useOptimisticUserMessages(input: OptimisticUserMessagesInput): O
     return resolution.restore;
   }, [currentAuthority, update]);
 
-  return { pendingUser: reconciled.pendingUser, prepare, enqueue, accept, reject };
+  // One object per change, so a memoized composer handed it does not re-render with every delta.
+  const shown = reconciled.pendingUser;
+  return useMemo(() => ({ pendingUser: shown, prepare, enqueue, accept, reject }), [shown, prepare, enqueue, accept, reject]);
 }

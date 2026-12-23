@@ -147,6 +147,15 @@ export class ConversationLedgerRepo {
     });
   }
 
+  /** Record a turn's status message once its post lands; the turn opens before it does. */
+  async setStatusMessageTs(channel: string, userMessageTs: string, statusMessageTs: string): Promise<void> {
+    await this.registry.batch(async (ops) => {
+      const turn = ops.getTurns(channel).find(t => t.userMessageTs === userMessageTs);
+      if (!turn || turn.statusMessageTs) return;
+      await ops.patchTurn(channel, turn.turnIndex, { statusMessageTs, updatedAt: nowIso() });
+    });
+  }
+
   async completeTurn(channel: string, userMessageTs: string, opts?: {
     executionId?: string | null;
   }): Promise<void> {

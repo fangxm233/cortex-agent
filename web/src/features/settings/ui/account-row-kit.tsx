@@ -13,6 +13,8 @@ export interface AccountRowHandlers {
   onLogout?: (target: AccountActionTarget) => void;
   /** Deletes a named account. Absent where accounts are not managed: no add or delete is offered. */
   onRemove?: (target: AccountActionTarget) => void;
+  /** Edits a PI provider's endpoint. Absent where it is not offered (provider setup). */
+  onEndpoint?: (provider: string) => void;
   disabled?: boolean;
 }
 

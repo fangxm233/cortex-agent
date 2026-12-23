@@ -21,7 +21,7 @@ const EMPTY_STATUS: AuthStatusSnapshot = {
 export function MAccountsScreen() {
   const L = useVocab();
   const navigate = useNavigate();
-  const { openLogin } = useLoginFlow();
+  const { openLogin, openEndpoint } = useLoginFlow();
   const accounts = useAccountsController();
   const connections = useConnectionsController();
   const [filter, setFilter] = useState('');
@@ -35,7 +35,7 @@ export function MAccountsScreen() {
           ? <MSettingsPage title={L.accountsTitle} onBack={() => mobileHeaderBack(navigate, '/m/settings')}>
               <div style={{ color: MC.fail }}>{L.accountsLoadFailed}</div></MSettingsPage>
           : <MAccountsView vm={vm} filter={filter} onFilter={setFilter} onBack={() => mobileHeaderBack(navigate, '/m/settings')}
-              onLogin={openLogin} onLogout={accounts.logout} onRemove={accounts.remove}
+              onLogin={openLogin} onEndpoint={openEndpoint} onLogout={accounts.logout} onRemove={accounts.remove}
               actionsDisabled={accounts.logoutPending || accounts.removePending}
               onRescan={accounts.syncModels} rescanning={accounts.syncPending}
               connections={{

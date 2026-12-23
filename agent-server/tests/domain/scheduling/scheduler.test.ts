@@ -431,6 +431,7 @@ test('a failing fire does not end a recurring task: the next fire still happens'
     assert.ok(scheduler.timers.has('fast'), 'the task is still armed');
   } finally {
     scheduler.stop();
+    await scheduler.drain();
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });

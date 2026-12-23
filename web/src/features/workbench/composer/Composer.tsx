@@ -1,6 +1,6 @@
 import { MENU_FOCUS, MENU_SURFACE, useDismissMenu } from '@/design/MenuChrome';
 import {
-  useRef, useState, useCallback, useEffect, useLayoutEffect, useMemo,
+  memo, useRef, useState, useCallback, useEffect, useLayoutEffect, useMemo,
   type ReactNode, type RefObject,
 } from 'react';
 import { useLang, useVocab } from '@/i18n';
@@ -34,6 +34,9 @@ import { ChatDropOverlay } from './ChatDropOverlay';
 import { ComposerPathMenu } from './ComposerPathMenu';
 import { PathBrowserPanel } from './PathBrowserPanel';
 import { AllowedPathsChip } from './AllowedPaths';
+import { isImeKey } from '@/lib/ime';
+import { useMobileLayout } from '@/lib/use-mobile-layout';
+import { focusComposerOnOpen } from './composer-focus';
 
 // Composer — a unified card: full-width input on top, one toolbar row below. The toolbar keeps the
 // ＋ menu (attach · local slash commands) on the left and the model chip, context
@@ -102,7 +105,7 @@ export interface ComposerProps {
   onClearQuote?: () => void;
 }
 
-export function Composer({
+function ComposerView({
   sessionId,
   running,
   backgroundRunning = false,
@@ -187,6 +190,14 @@ export function Composer({
   useDismissMenu(browsing, closeBrowser, closeBrowser);
   // Quoting is a step toward replying: the cursor goes where the reply is written.
   useEffect(() => { if (quote) inputRef.current?.focus(); }, [quote]);
+  // Opening a conversation (another session, or New conversation) is a step toward replying too —
+  // on the desktop only: on a phone or touch screen it would raise the keyboard over the transcript.
+  const mobileLayout = useMobileLayout();
+  const mobileLayoutRef = useRef(mobileLayout);
+  mobileLayoutRef.current = mobileLayout;
+  useEffect(() => {
+    focusComposerOnOpen(inputRef.current, mobileLayoutRef.current);
+  }, [sessionId, draftReloadToken]);
   useEffect(() => { setSlashErrorKey(null); }, [composer, composerSend.identity]);
   const slashSuggestions = slashOpen ? composerSend.slashSuggestions : [];
   // The highlight goes back to the first row whenever the typed text narrows or changes the list.
@@ -275,7 +286,7 @@ export function Composer({
   // ↑↓ move through the open palette, ⏎ / Tab take the highlighted row. A disabled row falls
   // through to the ordinary submit, which says why it cannot run.
   const onSlashKey = (e: React.KeyboardEvent<HTMLTextAreaElement>): boolean => {
-    if (slashSuggestions.length === 0 || e.nativeEvent?.isComposing) return false;
+    if (slashSuggestions.length === 0 || isImeKey(e)) return false;
     const count = slashSuggestions.length;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
@@ -294,6 +305,8 @@ export function Composer({
   };
 
   const onKey = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
+    // The input method owns Enter/Escape while it composes: Enter picks a candidate, Escape drops it.
+    if (isImeKey(e)) return;
     if (pathMenu.onKey(e) || onSlashKey(e)) return;
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
@@ -555,3 +568,7 @@ export function Composer({
     </div>
   );
 }
+
+/** Memoized: the chat re-renders with every streamed delta, and a composer whose props did not
+ *  change (the host keeps them stable where it can) has nothing new to draw. */
+export const Composer = memo(ComposerView);

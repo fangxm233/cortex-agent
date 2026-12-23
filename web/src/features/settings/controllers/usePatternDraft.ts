@@ -1,5 +1,6 @@
 import { useState, type ChangeEvent, type KeyboardEvent } from 'react';
 import { parsePatterns } from '@/features/settings/vm/models-panel-vm';
+import { isImeKey } from '@/lib/ime';
 
 /** Input props for an edited pattern list, saved when the field loses focus or on Enter. A newly
  *  saved list replaces whatever is being typed. */
@@ -15,6 +16,6 @@ export function usePatternDraft(value: string[], onCommit: (patterns: string[]) 
     value: edit.shown === shown ? edit.draft : shown,
     onChange: (event: ChangeEvent<HTMLInputElement>) => setEdit({ shown, draft: event.target.value }),
     onBlur: commit,
-    onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => { if (event.key === 'Enter') commit(); },
+    onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => { if (event.key === 'Enter' && !isImeKey(event)) commit(); },
   };
 }

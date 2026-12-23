@@ -1,3 +1,4 @@
+import { useScreenActive } from '@/design/screen-active';
 import { useCallback, useEffect, useRef, useState, type MutableRefObject, type RefObject } from 'react';
 import { useFrame } from './useFrame';
 import type { ChatRow } from './chat-row';
@@ -90,7 +91,9 @@ function scrollToRow(el: HTMLElement | null, content: HTMLElement | null, row: n
 function useVisit(o: UnseenJumpOptions): MutableRefObject<Visit> {
   const ref = useRef<Visit>(newVisit(o.streamKey));
   if (ref.current.key !== o.streamKey) ref.current = newVisit(o.streamKey);
-  const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+  // A transcript kept mounted behind another phone screen is not being read either.
+  const offScreen = !useScreenActive();
+  const hidden = offScreen || (typeof document !== 'undefined' && document.visibilityState === 'hidden');
   advanceVisit(ref.current, { rows: o.rows, fetched: o.fetched, mark: o.mark, away: !o.stick.pinned() || hidden });
   return ref;
 }

@@ -479,3 +479,56 @@ test('thinking persists and publishes separately without reaching platform outpu
   h.sink.onEvent({ type: 'assistant_thinking', text: '', phase: 'background' });
   expect(appendThinking).toHaveBeenCalledTimes(1);
 });
+
+// ── context usage: live to clients, throttled into the session registry ──────────────────────
+
+import { ContextUsageWriter } from '../../src/orchestration/transcript-sink.js';
+
+function usageWriter(intervalMs = 3_000) {
+  let now = 1_000_000;
+  const stored: number[] = [];
+  const published: number[] = [];
+  const writer = new ContextUsageWriter({
+    now: () => new Date(now).toISOString(),
+    update: async (_sessionId, updates) => { stored.push(updates.contextUsage.usedTokens); },
+    publish: (snapshotValue) => { published.push(snapshotValue.usedTokens); },
+  }, intervalMs, () => now);
+  const usage = (usedTokens: number) => ({ usedTokens, contextWindow: 200_000, percent: 1, accuracy: 'exact' as const });
+  const send = (usedTokens: number, sessionId = 's1') => writer.persist({ sessionId, channel: `web:${sessionId}`, usage: usage(usedTokens) });
+  return { writer, stored, published, send, advance: (ms: number) => { now += ms; vi.advanceTimersByTime(ms); } };
+}
+
+test('context usage: a burst writes the first snapshot at once and the latest once per interval', async () => {
+  vi.useFakeTimers();
+  try {
+    const w = usageWriter();
+    await w.send(1);
+    await w.send(2);
+    await w.send(3);
+    assert.deepEqual(w.stored, [1], 'one registry write for the burst so far');
+    assert.deepEqual(w.published, [1, 2, 3], 'every snapshot reached clients live');
+    w.advance(3_000);
+    await vi.runAllTimersAsync();
+    assert.deepEqual(w.stored, [1, 3], 'the trailing write lands the newest value');
+    await w.send(4);
+    assert.deepEqual(w.stored, [1, 3], 'still inside the interval of the trailing write');
+    await w.send(5, 's2');
+    assert.deepEqual(w.stored, [1, 3, 5], 'other sessions are throttled separately');
+    await w.writer.flush('s1');
+    assert.deepEqual(w.stored, [1, 3, 5, 4], 'a run that ends writes what is held');
+    await vi.runAllTimersAsync();
+    assert.deepEqual(w.stored, [1, 3, 5, 4], 'and nothing twice');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('context usage: the sink flushes the held snapshot when its run closes', async () => {
+  const flushed: string[] = [];
+  const sink = createTranscriptSink({
+    sessionId: SESSION, channel: CHANNEL, debug: false,
+    deps: { persistContextUsage: async () => {}, flushContextUsage: async (sessionId) => { flushed.push(sessionId); } },
+  });
+  sink.onClose?.();
+  assert.deepEqual(flushed, [SESSION]);
+});

@@ -11,6 +11,16 @@ export const accountsEn = {
   accountsRemoveDone: 'Deleted {account}',
   accountsRemoveFailed: 'Delete failed',
   accountsAccountLogoutConfirm: 'Sessions using it switch to the default account until you log in again.',
+  endpointLabel: 'Endpoint',
+  endpointHintDefault: "{provider}'s own endpoint. Change it to go through a relay or proxy; it applies to every {provider} account.",
+  endpointHintChanged: "Replaces {provider}'s own endpoint for every {provider} account.",
+  endpointReset: 'Use default',
+  endpointKeyed: 'This endpoint has its own key under Connections, and that key is used instead of the one entered here.',
+  endpointNotEditable: "This provider is defined under Connections; edit its endpoint there.",
+  endpointSaveFailed: "Couldn't save the endpoint",
+  endpointSaved: 'Endpoint saved',
+  endpointTitle: '{provider} endpoint',
+  endpointEdit: 'Endpoint',
 };
 
 export const accountsZh: Record<keyof typeof accountsEn, string> = {
@@ -24,4 +34,14 @@ export const accountsZh: Record<keyof typeof accountsEn, string> = {
   accountsRemoveDone: '已删除 {account}',
   accountsRemoveFailed: '删除失败',
   accountsAccountLogoutConfirm: '重新登录之前，使用它的会话会改用默认账号。',
+  endpointLabel: '端点',
+  endpointHintDefault: '{provider} 自带的端点。改成中转或代理地址即可经由它们访问；对 {provider} 的所有账号生效。',
+  endpointHintChanged: '替换 {provider} 自带的端点，对 {provider} 的所有账号生效。',
+  endpointReset: '恢复默认',
+  endpointKeyed: '这个端点在“连接”里存有自己的密钥，会优先使用它，而不是这里输入的密钥。',
+  endpointNotEditable: '这个 provider 是在“连接”里定义的，请在那里修改它的端点。',
+  endpointSaveFailed: '端点保存失败',
+  endpointSaved: '端点已保存',
+  endpointTitle: '{provider} 端点',
+  endpointEdit: '端点',
 };

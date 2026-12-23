@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useBackDismiss } from '@/design/use-back-dismiss';
 import { useDockIntake } from '@/design/dock-intake';
 import type { PreviewItem } from './preview-item';
+import { isImeKey } from '@/lib/ime';
 
 // What the two full-screen previewers (the media lightbox and the document modal) share: the
 // chrome every open modal needs, and the provider state that decides between the modal and the dock.
@@ -12,7 +13,7 @@ export function usePreviewModalChrome(onClose: () => void): void {
   useBackDismiss(onClose);
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !isImeKey(e)) onClose();
     };
     window.addEventListener('keydown', onKey);
     const prevOverflow = document.body.style.overflow;

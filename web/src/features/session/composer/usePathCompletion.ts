@@ -3,6 +3,7 @@ import {
   applyPathEnter, applyPathPick, findPathTrigger, parsePathQuery, type PathSuggestion, type PickedPath,
 } from './path-picker';
 import { usePathPicker } from './usePathPicker';
+import { isImeKey } from '@/lib/ime';
 
 export interface PathCompletionHost {
   text: string;
@@ -37,7 +38,7 @@ export interface PathKeyEvent {
   key: string;
   shiftKey?: boolean;
   preventDefault: () => void;
-  nativeEvent?: { isComposing?: boolean };
+  nativeEvent?: { isComposing?: boolean; keyCode?: number };
 }
 
 export type Edit = { text: string; caret: number };
@@ -138,7 +139,7 @@ const ROW_KEYS: Record<string, RowKey> = {
 
 function usePathKeys(context: PathKeyContext): (event: PathKeyEvent) => boolean {
   return (event) => {
-    if (!context.open || event.nativeEvent?.isComposing) return false;
+    if (!context.open || isImeKey(event)) return false;
     if (event.key === 'Escape') { context.dismiss(); return true; }
     const count = context.rows.length;
     if (count === 0 || event.shiftKey) return false;

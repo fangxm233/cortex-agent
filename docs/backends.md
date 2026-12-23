@@ -510,6 +510,14 @@ same record, so an edit or deletion in one shows in the other. Deleting a Claude
 connection moves sessions that used it to the default connection; deleting an
 override sends the provider's requests back to its own endpoint and login.
 
+An override of a built-in provider can also be set where its key is: the API
+key login for a PI provider shows an **Endpoint** field, filled with the
+provider's own URL, and a changed URL is saved as that provider's override
+before the key is sent. **Endpoint** on a signed-in provider's row in
+**Settings → Accounts** changes it later without signing in again, and **Use
+default** puts the provider's own URL back. A provider has one endpoint, so the
+change applies to its default login and every account added to it.
+
 A definition needs four things: a name, the request protocol the endpoint
 speaks (`anthropic-messages`, `openai-completions`, `openai-responses`, or
 `google-generative-ai`), the upstream URL, and at least one model id. An

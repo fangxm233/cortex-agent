@@ -268,6 +268,9 @@ const modelIds = z.array(z.string().min(1));
 
 export const connectionsListInput = z.object({});
 
+/** connections.endpoint — a built-in PI provider's own URL and Cortex's override of it. */
+export const connectionsEndpointInput = z.object({ provider: connectionName });
+
 export const connectionsUpsertInput = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('claude'),
@@ -985,6 +988,7 @@ export const queryInputSchemas = {
   'auth.status': authStatusInput,
   'auth.flowState': authFlowStateInput,
   'connections.list': connectionsListInput,
+  'connections.endpoint': connectionsEndpointInput,
   'usageSharing.get': usageSharingGetInput,
   'telemetry.info': telemetryInfoInput,
   'models.catalog': modelsCatalogInput,

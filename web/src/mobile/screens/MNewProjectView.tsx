@@ -1,3 +1,4 @@
+import { isImeComposing } from '@/mobile/ime';
 import { MBottomSheet, MC } from '@/mobile/ui/kit';
 import { canCreateProject } from '@/features/projects/new-project';
 import { useVocabOptional } from '@/i18n';
@@ -34,7 +35,7 @@ export function MNewProjectView({
         value={name}
         onChange={(e) => onNameChange(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && submittable) onCreate();
+          if (e.key === 'Enter' && submittable && !isImeComposing(e)) onCreate();
         }}
         placeholder={copy.npNamePlaceholder}
         autoFocus

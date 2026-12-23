@@ -79,6 +79,7 @@ import {
   authSyncModelsInput,
   authAddAccountInput,
   authRemoveAccountInput,
+  connectionsEndpointInput,
   connectionsListInput,
   connectionsUpsertInput,
   connectionsRemoveInput,
@@ -392,6 +393,7 @@ function authRouter(service: UiService) {
 function connectionsRouter(service: UiService) {
   return router({
     list: makeQuery(service, 'connections.list', connectionsListInput),
+    endpoint: makeQuery(service, 'connections.endpoint', connectionsEndpointInput),
     upsert: makeMutation(service, 'connections.upsert', connectionsUpsertInput),
     remove: makeMutation(service, 'connections.remove', connectionsRemoveInput),
   });

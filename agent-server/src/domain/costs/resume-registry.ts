@@ -156,6 +156,31 @@ function takeReadyResumes(
   return ready;
 }
 
+/** What takeReadyResumes would take, left in place: a dispatcher takes each entry only as it
+ *  starts it, so one still waiting out the stagger survives a restart and stays sendable by hand. */
+function peekReadyResumes(
+  activeProviders: string[], switchable: ReadonlySet<string> = new Set(), held: ReadonlySet<string> = new Set(),
+): ResumeEntry[] {
+  const active = new Set(activeProviders);
+  const ready: ResumeEntry[] = [];
+  for (const entry of _direct.values()) {
+    if (held.has(entry.channel)) continue;
+    const taken = takeable(entry, active, switchable);
+    if (taken) ready.push(taken);
+  }
+  return ready;
+}
+
+/** Take one entry a peek returned, if it is still the queued one for its channel (not since
+ *  replaced, sent by hand or dropped). Silent: the dispatcher announces the change once per pass. */
+function takeResume(entry: ResumeEntry): boolean {
+  const current = _direct.get(entry.channel);
+  if (!current || current.recordedAt !== entry.recordedAt) return false;
+  _direct.delete(entry.channel);
+  persist();
+  return true;
+}
+
 function getResumeCountsByProvider(): Record<string, ProviderResumeCounts> {
   const counts: Record<string, ProviderResumeCounts> = {};
   for (const entry of snapshot()) {
@@ -190,6 +215,8 @@ export {
   removeDirectResume,
   removeDirectResumesForSessions,
   takeReadyResumes,
+  peekReadyResumes,
+  takeResume,
   getResumeCountsByProvider,
   getResumeCount,
   pendingDirectTrackSessionIds,

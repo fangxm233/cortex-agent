@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { prefersReducedMotion } from '@/theme';
 import { carryReveal, stepReveal, rebaseReveal, revealedText } from './reveal-pacing';
 
 // The rAF side of the smooth reveal — the frame loop that drives the pure `reveal-pacing` rule.
@@ -14,11 +15,6 @@ import { carryReveal, stepReveal, rebaseReveal, revealedText } from './reveal-pa
  *  working note that grows into the reply leaves the work log) remounts, and its new instance picks
  *  the reveal up from here instead of typing the text out again from nothing. */
 const onScreen = new Map<string, { text: string; revealed: number }>();
-
-const prefersReducedMotion = (): boolean =>
-  typeof window !== 'undefined' &&
-  typeof window.matchMedia === 'function' &&
-  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /**
  * How much of an assistant block to draw right now.

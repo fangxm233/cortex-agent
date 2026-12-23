@@ -12,6 +12,8 @@ const PANEL_TEXT_STYLE: CSSProperties = { fontSize: 13, color: 'var(--proto-mute
 
 export interface AccountsPanelProps {
   onLogin: (target: AccountActionTarget) => void;
+  /** Edits a PI provider's endpoint without signing in again. */
+  onEndpoint?: (provider: string) => void;
 }
 
 function SectionCount({ label, count }: { label: string; count: number }) {
@@ -23,7 +25,7 @@ function SectionCount({ label, count }: { label: string; count: number }) {
   );
 }
 
-export function AccountsPanel({ onLogin }: AccountsPanelProps) {
+export function AccountsPanel({ onLogin, onEndpoint }: AccountsPanelProps) {
   const L = useVocab();
   const controller = useAccountsController();
   const confirm = useLogoutConfirm();
@@ -34,7 +36,7 @@ export function AccountsPanel({ onLogin }: AccountsPanelProps) {
   }
   const vm = buildAccountsVm(controller.status, filter);
   const handlers = {
-    onLogin, onLogout: controller.logout, onRemove: controller.remove,
+    onLogin, onLogout: controller.logout, onRemove: controller.remove, onEndpoint,
     disabled: controller.logoutPending || controller.removePending,
   };
   const rescan = (

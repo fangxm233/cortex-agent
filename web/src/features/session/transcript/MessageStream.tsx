@@ -1,6 +1,7 @@
 import { ChatMediaProvider } from '@/features/media/ChatMediaProvider';
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { fmt, useVocab } from '@/i18n';
+import { MENU_FOCUS } from '@/design/MenuChrome';
 import type { ChatRow } from './transcript-vm';
 import { SystemHintRow, ThinkingRow } from './HintRow';
 import { UnsentActions } from './UnsentActions';
@@ -336,8 +337,8 @@ export function InteractionRowCard({ row, actions }: {
             onFeedbackOpen={setFeedbackOpen}
             onApprove={() => actions?.approvePlan(m.requestId)}
             onReject={(fb) => {
-              actions?.rejectPlan(m.requestId, fb);
-              setFeedbackOpen(false);
+              // The feedback box stays open (with its text) unless the rejection went through.
+              void actions?.rejectPlan(m.requestId, fb).then((ok) => { if (ok) setFeedbackOpen(false); });
             }}
             onOpenRead={() => setReadOpen(true)}
             busy={!!actions?.busy}
@@ -364,7 +365,7 @@ export function InteractionRowCard({ row, actions }: {
   return <InteractionSummaryRow tone={v.tone} label={v.label} text={v.text} />;
 }
 
-function Row({ row, interactionActions, actions = false, turn, onStartEdit, editDisabled, regen, streamKey, anchor, inWork = false, background = false, liveTools = false }: {
+function Row({ row, interactionActions, actions = false, turn, editIndex, onEditRow, editDisabled, regen, streamKey, anchor, inWork = false, background = false, liveTools = false }: {
   row: ChatRow;
   /** A tool run that is what the agent is doing right now (see liveToolsIndex). */
   liveTools?: boolean;
@@ -377,7 +378,10 @@ function Row({ row, interactionActions, actions = false, turn, onStartEdit, edit
   actions?: boolean;
   /** The turn this row closes: its hover row copies / quotes the reply and shows when it landed. */
   turn?: TurnTarget;
-  onStartEdit?: () => void;
+  /** Set on a user row that can be edited: its index, handed back to `onEditRow`. An index plus one
+   *  stable callback (not a fresh closure per row) keeps a memoized row from re-rendering. */
+  editIndex?: number;
+  onEditRow?: (index: number) => void;
   editDisabled?: boolean;
   regen?: boolean;
   /** Identity of the live stream these rows belong to — see AssistantBlock. */
@@ -389,6 +393,7 @@ function Row({ row, interactionActions, actions = false, turn, onStartEdit, edit
   const L = useVocab();
   const team = useTeamRowSlot();
   const board = useBoardRowSlot();
+  const onStartEdit = editIndex !== undefined && onEditRow ? () => onEditRow(editIndex) : undefined;
   switch (row.kind) {
     case 'board-action':
       // Drawn by the board feature (it knows the board's live state and opens it); see board-row-slot.
@@ -443,7 +448,7 @@ function Row({ row, interactionActions, actions = false, turn, onStartEdit, edit
         </div>
       );
     case 'assistant':
-      return <AssistantBlock text={row.text} attachments={row.attachments} decisions={row.decisions} turn={turn} regen={regen} preview={row.preview} streamKey={streamKey} ts={row.ts} anchor={anchor} narration={inWork} />;
+      return <MemoAssistantBlock text={row.text} attachments={row.attachments} decisions={row.decisions} turn={turn} regen={regen} preview={row.preview} streamKey={streamKey} ts={row.ts} anchor={anchor} narration={inWork} />;
     case 'waitpoint':
       return (
         <div className="group" data-row={row.kind}>
@@ -521,6 +526,25 @@ function itemGap(item: TurnItem, prev: TurnItem | undefined, rows: ChatRow[]): n
  *  transcript does. Owns the sec-23 message-edit state when an `edit` context is passed (the
  *  workbench center chat): the edited bubble becomes an in-place EditBox, later rows dim under a
  *  「将被回退」badge, and submit fires the rewind. */
+/** A turn's copy target is rebuilt with every row list; equal text and time are the same target. */
+function sameTurn(a: TurnTarget | undefined, b: TurnTarget | undefined): boolean {
+  return a === b || (!!a && !!b && a.text === b.text && a.ts === b.ts);
+}
+
+/** Shallow prop equality, with `turn` compared by value. While a reply streams only its own row
+ *  object changes (see fillPreviews), so every other row skips its render — and its markdown. */
+function sameRowProps<P extends { turn?: TurnTarget }>(prev: P, next: P): boolean {
+  const keys = new Set([...Object.keys(prev), ...Object.keys(next)]) as Set<keyof P>;
+  for (const key of keys) {
+    if (key === 'turn') { if (!sameTurn(prev.turn, next.turn)) return false; continue; }
+    if (!Object.is(prev[key], next[key])) return false;
+  }
+  return true;
+}
+
+const MemoRow = memo(Row, sameRowProps);
+const MemoAssistantBlock = memo(AssistantBlock, sameRowProps);
+
 export function ChatRows({ rows, interactionActions, edit, streamKey, turnCopy = true, anchors = false, start = 0, group = false, live = false }: { rows: ChatRow[]; interactionActions?: InteractionActions; edit?: MessageEditCtx; streamKey?: string; turnCopy?: boolean;
   /** True → user rows publish their index as a `data-chat-anchor`, which is what the nav rail
    *  scrolls to, and replies theirs as a `data-chat-row`, where the jump to an unseen reply lands.
@@ -555,14 +579,15 @@ export function ChatRows({ rows, interactionActions, edit, streamKey, turnCopy =
   const rowEl = (i: number, withActions: boolean, opts: { turn?: TurnTarget; inWork?: boolean; background?: boolean } = {}): JSX.Element => {
     const row = rows[i];
     return (
-      <Row
+      <MemoRow
         key={chatRowKey(row, i)}
         row={row}
         interactionActions={interactionActions}
         actions={withActions}
         turn={opts.turn}
         regen={withActions && regenIdx.has(i)}
-        onStartEdit={withActions && edit && row.kind === 'user' && !row.systemOrigin && row.turnIndex !== undefined ? () => setEditingIdx(i) : undefined}
+        editIndex={withActions && edit && row.kind === 'user' && !row.systemOrigin && row.turnIndex !== undefined ? i : undefined}
+        onEditRow={setEditingIdx}
         editDisabled={edit?.running || edit?.busy}
         streamKey={streamKey}
         anchor={anchorOf(row, i)}
@@ -719,12 +744,46 @@ function usePublishBleedWidth(scrollRef: RefObject<HTMLDivElement>): void {
   }, [scrollRef]);
 }
 
-export function MessageStream({ rows, loading, fetched = !loading, readMark, interactionActions, edit, streamKey, live = false, hasMore = false, onLoadOlder }: { rows: ChatRow[]; loading: boolean; interactionActions?: InteractionActions; edit?: MessageEditCtx; streamKey?: string;
+/** The top of the stream says what is happening above the loaded rows: the first read of a
+ *  session not yet in, an older page on its way, or one that failed, with a retry. */
+function TranscriptTopLine({ firstLoad, olderState, onRetryOlder }: {
+  firstLoad: boolean;
+  olderState: 'loading' | 'error' | null;
+  onRetryOlder?: () => void;
+}): JSX.Element | null {
+  const L = useVocab();
+  const line = { padding: '6px 0 14px', fontSize: 12, textAlign: 'center' as const };
+  if (firstLoad) {
+    return <div role="status" data-transcript-loading="" style={{ ...line, color: 'var(--proto-muted)' }}>{L.msgLoadingHistory}</div>;
+  }
+  if (olderState === 'loading') {
+    return <div role="status" data-transcript-older="loading" style={{ ...line, color: 'var(--proto-muted)' }}>{L.msgLoadingOlder}</div>;
+  }
+  if (olderState === 'error') {
+    return (
+      <div role="alert" data-transcript-older="error" style={{ ...line, color: 'var(--proto-danger)' }}>
+        {L.msgOlderFailed}
+        {onRetryOlder && (
+          <button type="button" className={MENU_FOCUS} data-action="retry-older" onClick={onRetryOlder}
+            style={{ marginLeft: 8, color: 'var(--proto-accent)', cursor: 'pointer' }}>
+            {L.msgRetry}
+          </button>
+        )}
+      </div>
+    );
+  }
+  return null;
+}
+
+export function MessageStream({ rows, loading, fetched = !loading, readMark, interactionActions, edit, streamKey, live = false, hasMore = false, onLoadOlder, olderState = null, onRetryOlder }: { rows: ChatRow[]; loading: boolean; interactionActions?: InteractionActions; edit?: MessageEditCtx; streamKey?: string;
   /** The transcript has been fetched since the session was opened (a cached one shows first). */
   fetched?: boolean;
   /** Older turns than the loaded rows exist; `onLoadOlder` puts the previous page above them. */
   hasMore?: boolean;
   onLoadOlder?: () => void;
+  /** An older page is loading, or the last one failed (`onRetryOlder` asks again). */
+  olderState?: 'loading' | 'error' | null;
+  onRetryOlder?: () => void;
   /** The reader's last view of the session, from the session list (see useUnseenJump). */
   readMark?: ReadMark;
   /** The foreground turn is running (not merely held open by background work). */
@@ -769,6 +828,7 @@ export function MessageStream({ rows, loading, fetched = !loading, readMark, int
       <SelectionQuote wrapRef={wrapRef} scrollRef={scrollRef} />
       <div ref={scrollRef} onScroll={onScroll} style={{ flex: 1, overflow: 'auto', minHeight: 0, scrollbarGutter: 'stable both-edges' }}>
         <div ref={contentRef} style={{ width: '100%', maxWidth: COLUMN_W, margin: '0 auto', padding: `${JUMP_MARGIN}px ${GUTTER}px 16px` }}>
+          <TranscriptTopLine firstLoad={loading && rows.length === 0} olderState={win.start === 0 ? olderState : null} onRetryOlder={onRetryOlder} />
           <ChatRows rows={rows} start={win.start} interactionActions={interactionActions} edit={edit} streamKey={streamKey} anchors group live={live} />
           {team?.tail}
           <SessionStateLine running={live} offset={14} />

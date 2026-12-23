@@ -76,8 +76,8 @@ function leadStatusLine(own: MSessionStatus, workers: WorkerRollup[], L: Vocab):
 
 function toLeadRow(s: SessionInfo, workers: SessionInfo[], now: number, lang: Lang, L: Vocab): MSessionRow {
   const row = toRow(s, now, lang, L);
-  // The workers the lead's chat offers (its worker strip leaves inactive ones out): whatever the
-  // row signals, the user can reach from there.
+  // The row rolls up only the active workers: an inactive one has nothing running or pending, and
+  // the lead's team sheet folds it away. Whatever the row signals, the user can reach from there.
   const team = workers.filter((w) => !isInactiveWorker(w, now)).map(sessionRollup);
   if (team.length === 0) return row;
   return {

@@ -107,6 +107,24 @@ function newSessionStyle(hovered: boolean): CSSProperties {
   };
 }
 
+/** The session list still on its way, or failed with nothing cached: a quiet line above the tree,
+ *  so an empty rail never reads as "no sessions". */
+function RailLoadState({ loading, failed, onRetry }: { loading: boolean; failed: boolean; onRetry: () => void }): JSX.Element | null {
+  const L = useVocab();
+  if (!loading && !failed) return null;
+  const line: CSSProperties = { margin: '0 12px 8px', padding: '6px 10px', fontSize: 12, flex: 'none' };
+  if (!failed) return <div role="status" data-rail-sessions="loading" style={{ ...line, color: 'var(--proto-muted)' }}>{L.wbSessionsLoading}</div>;
+  return (
+    <div role="alert" data-rail-sessions="error" style={{ ...line, color: 'var(--proto-danger)' }}>
+      {L.wbSessionsLoadFailed}
+      <button type="button" className={MENU_FOCUS} data-action="retry-sessions" onClick={onRetry}
+        style={{ marginLeft: 8, color: 'var(--proto-accent)', cursor: 'pointer' }}>
+        {L.cmRetry}
+      </button>
+    </div>
+  );
+}
+
 export function LeftRail(): JSX.Element {
   const navigate = useNavigate();
   const trpc = useTRPC();
@@ -129,7 +147,8 @@ export function LeftRail(): JSX.Element {
 
   const projects = useMemo(() => projectsQuery.data ?? [], [projectsQuery.data]);
   const rail = useRailTreeState();
-  const { directSessions, scheduledSessions, partialCounts, loadProject } = useRailSessions(rail.view.filter);
+  const railSessions = useRailSessions(rail.view.filter);
+  const { directSessions, scheduledSessions, partialCounts, loadProject } = railSessions;
   const { openProject, revealStars, retireDrag } = rail;
   const [runModalId, setRunModalId] = useState<string | null>(null);
   const markMany = useMarkManyRead();
@@ -425,6 +444,7 @@ export function LeftRail(): JSX.Element {
             </button>
           </div>
 
+          <RailLoadState loading={railSessions.loading} failed={railSessions.failed} onRetry={railSessions.retry} />
           <RailTree
             nodes={tree.projects}
             projectCount={projects.length}

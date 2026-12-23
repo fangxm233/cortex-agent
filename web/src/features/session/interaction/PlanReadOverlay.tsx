@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { ChatMarkdown } from '@/design/ChatMarkdown';
+import { Modal } from '@/design/Modal';
+import { isImeKey } from '@/lib/ime';
 import type { PlanCardModel } from './interaction-vm';
 import { readProgressPct, planStatusLabel, planMetaLine } from './plan-read-vm';
 import type { Vocab } from '@/i18n';
@@ -26,13 +28,6 @@ export function PlanReadOverlay({ model, copy, onClose, onApprove, onRequestChan
     const p = readProgressPct(el.scrollTop, el.clientHeight, el.scrollHeight);
     setPct((prev) => Math.max(prev, p));
   };
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
 
   const statusLabel = planStatusLabel(model.status, copy);
   const stamp =
@@ -42,17 +37,21 @@ export function PlanReadOverlay({ model, copy, onClose, onApprove, onRequestChan
         ? { text: `${copy.ixPlanRejectedPill}${model.timeLabel ? ` · ${model.timeLabel}` : ''}`, fg: 'var(--proto-muted)', bg: 'var(--proto-gray)' }
         : { text: statusLabel, fg: 'var(--proto-muted)' , bg: 'var(--proto-gray)' };
 
+  // The shared Radix dialog in bare chrome: aria-modal, focus trap, initial focus and focus restore;
+  // Escape (never an input method's) and a click outside close it.
   return (
-    <div
-      onClick={onClose}
-      style={{ position: 'fixed', inset: 0, background: 'var(--overlay-scrim-medium)', zIndex: 70, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+    <Modal
+      chrome="bare"
+      size="custom"
+      open
+      showClose={false}
+      title={model.title}
+      onOpenChange={(next) => { if (!next) onClose(); }}
+      onEscapeKeyDown={(event) => { if (isImeKey(event)) event.preventDefault(); }}
+      contentDataAttributes={{ 'data-plan-read-overlay': '' }}
+      bodyStyle={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}
+      contentStyle={{ position: 'fixed', left: '50%', top: '50%', transform: 'translate(-50%,-50%)', width: 760, maxWidth: 'calc(100vw - 64px)', height: 'min(720px, calc(100vh - 80px))', background: 'var(--material-overlay-bg)', backdropFilter: 'var(--glass-filter)', WebkitBackdropFilter: 'var(--glass-filter)', borderRadius: 'var(--r-float)', boxShadow: 'var(--material-overlay-shadow)' , display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
     >
-      <div
-        role="dialog"
-        aria-label={model.title}
-        onClick={(e) => e.stopPropagation()}
-        style={{ width: 760, maxWidth: 'calc(100vw - 64px)', height: 'min(720px, calc(100vh - 80px))', background: 'var(--material-overlay-bg)', backdropFilter: 'var(--glass-filter)', WebkitBackdropFilter: 'var(--glass-filter)', borderRadius: 'var(--r-float)', boxShadow: 'var(--material-overlay-shadow)' , display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
-      >
         {/* header — title · meta · status pill · ✕ · progress bar (6b header, desktop chrome) */}
         <div style={{ flex: 'none', padding: '14px 18px 12px', borderBottom: '1px solid var(--proto-line-2)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -129,7 +128,6 @@ export function PlanReadOverlay({ model, copy, onClose, onApprove, onRequestChan
             </div>
           )}
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }

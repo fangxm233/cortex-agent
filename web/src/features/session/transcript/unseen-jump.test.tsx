@@ -4,6 +4,7 @@ import { en, LangProvider, zh } from '@/i18n';
 import { MessageStream } from './MessageStream';
 import type { ChatRow } from './transcript-vm';
 import type { ReadMark } from './unseen';
+import { forgetReadingPositions } from './useStickToBottom';
 
 const READ = '2026-05-01T10:00:00Z';
 const before = '2026-05-01T09:00:00Z';
@@ -52,7 +53,7 @@ function harness(at: Record<number, number>) {
 
 describe('MessageStream jump to the earliest unseen reply', () => {
   beforeEach(() => { vi.stubGlobal('getComputedStyle', () => ({ paddingTop: '22px' })); });
-  afterEach(() => { vi.unstubAllGlobals(); });
+  afterEach(() => { vi.unstubAllGlobals(); forgetReadingPositions(); });
 
   it('points up at the first reply written since the last read, and jumps to it', () => {
     // Opened at the bottom (scrollTop 2000): row 5 is on screen, row 3 is above it.

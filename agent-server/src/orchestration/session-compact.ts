@@ -7,6 +7,8 @@ import {
   type Session,
 } from '@store/session-registry-repo.js';
 import { compactAgentContext, isSessionCompactionSupported } from '@domain/runs/compact.js';
+import { forgetInjectedContext } from '@domain/memory/context-caches.js';
+import { createLogger } from '@core/log.js';
 import type { AgentCompactResult, Backend } from '../agent-adapter/types.js';
 import { conduitQueues, enqueueAndWait } from './conduit-queue.js';
 import { conversationEngineRequest } from './conversation-request.js';
@@ -20,18 +22,27 @@ export type CompactActiveSessionOutcome =
   | CompactSessionOutcome
   | { ok: false; reason: 'no-session' };
 
+const log = createLogger('session-compact');
+
+/** The session-record markers of context delivered into the conversation, which compaction drops. */
+export interface DeliveredContextMarkers {
+  /** Compaction removes the already-delivered [Board] block from backend history, so the
+   *  delivery marker has to go with it or the block is never seen again. */
+  clearBoardBlockDelivery(sessionId: string): Promise<unknown>;
+  /** The same for the delivered [Authorized Paths] list of a clean session. */
+  clearAllowedPathsBlockDelivery(sessionId: string): Promise<unknown>;
+  /** The same for a team worker's [Worker] rules, and for a lead's [Team] rules and roster. */
+  clearWorkerBlockDelivery(sessionId: string): Promise<unknown>;
+}
+
 export interface CompactSessionDeps {
-  sessions: {
+  sessions: DeliveredContextMarkers & {
     getById(sessionId: string): Promise<Session | null>;
     updateContextUsage(sessionId: string, usage: SessionContextUsage | null): Promise<void>;
-    /** Compaction removes the already-delivered [Board] block from backend history, so the
-     *  delivery marker has to go with it or the block is never seen again. */
-    clearBoardBlockDelivery(sessionId: string): Promise<unknown>;
-    /** The same for the delivered [Authorized Paths] list of a clean session. */
-    clearAllowedPathsBlockDelivery(sessionId: string): Promise<unknown>;
-    /** The same for a team worker's [Worker] rules. */
-    clearWorkerBlockDelivery(sessionId: string): Promise<unknown>;
   };
+  /** Forget the path rules and AGENTS.md files the hooks injected under these ids (see
+   *  `forgetInjectedContext`). Absent: nothing is forgotten. */
+  forgetHookCaches?(sessionIds: Array<string | null>): void;
   /** The registry's one answer to "may a command touch this session's pooled engine": see
    *  `core/session-state.ts`'s `channelEngineBusy`. */
   engineBusy(session: { sessionId: string; channel: string }): boolean;
@@ -53,6 +64,7 @@ export interface CompactSessionDeps {
 
 const defaultDeps: CompactSessionDeps = {
   sessions: sessionStore,
+  forgetHookCaches: (ids) => forgetInjectedContext(ids),
   engineBusy: (session) => channelEngineBusy(session.channel, session.sessionId),
   queue: {
     has: (channel) => conduitQueues.has(channel),
@@ -99,9 +111,7 @@ async function applyCompactResult(
     ? { ...result.contextUsage, updatedAt: deps.now() }
     : null;
   await deps.sessions.updateContextUsage(session.sessionId, contextUsage);
-  await deps.sessions.clearBoardBlockDelivery(session.sessionId);
-  await deps.sessions.clearAllowedPathsBlockDelivery(session.sessionId);
-  await deps.sessions.clearWorkerBlockDelivery(session.sessionId);
+  await forgetDeliveredContext(session.sessionId, [effectiveBackendSessionId(session)], deps);
   deps.publish({
     sessionId: session.sessionId,
     channel: session.channel,
@@ -109,6 +119,51 @@ async function applyCompactResult(
     contextUsage,
   });
   return { ok: true, status: 'compacted', contextUsage };
+}
+
+/** Everything compaction drops that Cortex had recorded as delivered: the [Board], [Authorized
+ *  Paths], [Worker] and [Team] markers on the session record, and the hooks' rules and AGENTS.md
+ *  dedup caches. The next turn (and the next matching tool call) sends them again. */
+async function forgetDeliveredContext(
+  sessionId: string,
+  backendSessionIds: Array<string | null>,
+  deps: { sessions: DeliveredContextMarkers; forgetHookCaches?(sessionIds: Array<string | null>): void },
+): Promise<void> {
+  await deps.sessions.clearBoardBlockDelivery(sessionId);
+  await deps.sessions.clearAllowedPathsBlockDelivery(sessionId);
+  await deps.sessions.clearWorkerBlockDelivery(sessionId);
+  deps.forgetHookCaches?.([sessionId, ...backendSessionIds]);
+}
+
+export interface AutoCompactionDeps {
+  sessions: DeliveredContextMarkers & { getById(sessionId: string): Promise<Session | null> };
+  forgetHookCaches?(sessionIds: Array<string | null>): void;
+}
+
+const defaultAutoCompactionDeps: AutoCompactionDeps = {
+  sessions: sessionStore,
+  forgetHookCaches: (ids) => forgetInjectedContext(ids),
+};
+
+/**
+ * The engine compacted the conversation on its own (a `context_compacted` run event): forget what
+ * it dropped exactly as a manual compaction does, so the injected context comes back instead of
+ * being treated as still present. `backendSessionId` is the conversation the run was on, when the
+ * caller knows it. Best-effort: a failure is logged, never thrown into the run.
+ */
+export async function onContextAutoCompacted(
+  sessionId: string,
+  backendSessionId: string | null = null,
+  deps: AutoCompactionDeps = defaultAutoCompactionDeps,
+): Promise<void> {
+  try {
+    const session = await deps.sessions.getById(sessionId);
+    if (!session) return;
+    // The run's backend id and the registry's may differ (a first turn, a rewind): clear both.
+    await forgetDeliveredContext(sessionId, [backendSessionId, effectiveBackendSessionId(session)], deps);
+  } catch (err: any) {
+    log.warn(`forgetting compacted context failed (${sessionId}): ${err?.message || err}`);
+  }
 }
 
 export async function compactActiveSessionContext(

@@ -4,7 +4,7 @@ import { readFileSync } from 'fs';
 import { join, resolve } from 'path';
 import { homedir } from 'os';
 import {
-  isValidSessionId, loadLayeredRules, pruneCacheDir, readJsonFile, rulesCacheDir, writeJsonFileAtomic,
+  isValidSessionId, loadLayeredRules, pruneCacheDir, readJsonFile, ruleMatchesPath, rulesCacheDir, writeJsonFileAtomic,
 } from './cortex-context-lib.mjs';
 
 const DATA_DIR = process.env.CORTEX_HOME
@@ -38,29 +38,14 @@ function loadScopedRules() {
 }
 
 /**
- * Simple glob-to-regex. Supports ** (multi-segment) and * (single segment).
+ * Match a file path against scoped rules' glob patterns (see `ruleMatchesPath`: relative globs are
+ * anchored at the Cortex home). Returns array of { file, path, body } for matched rules.
  */
-function globToRegex(pattern) {
-  const escaped = pattern
-    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
-    .replace(/\*\*/g, '\x00GLOBSTAR\x00')
-    .replace(/\*/g, '[^/]*')
-    .replace(/\x00GLOBSTAR\x00/g, '.*');
-  return new RegExp(escaped);
-}
-
-/**
- * Match a file path against scoped rules' glob patterns.
- * Returns array of { file, body } for matched rules.
- */
-function matchRules(filePath, scopedRules) {
+function matchRules(filePath, scopedRules, cwd) {
   const matched = [];
   for (const rule of scopedRules) {
-    for (const pattern of rule.paths) {
-      if (globToRegex(pattern).test(filePath)) {
-        matched.push({ file: rule.file, path: rule.path, body: rule.body });
-        break;
-      }
+    if (rule.paths.some((pattern) => ruleMatchesPath(pattern, filePath, { home: DATA_DIR, cwd }))) {
+      matched.push({ file: rule.file, path: rule.path, body: rule.body });
     }
   }
   return matched;
@@ -94,7 +79,8 @@ function main() {
   const scopedRules = loadScopedRules();
   if (scopedRules.length === 0) return;
 
-  const matched = matchRules(filePath, scopedRules);
+  const cwd = typeof payload.cwd === 'string' && payload.cwd ? payload.cwd : null;
+  const matched = matchRules(filePath, scopedRules, cwd);
   if (matched.length === 0) return;
 
   // ── session dedup ──

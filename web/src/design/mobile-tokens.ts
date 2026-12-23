@@ -42,8 +42,15 @@ export const MC = {
  *  counts, labels and chips take the UI face (set no font) with `M_NUM` where figures align. */
 export const MONO = "'IBM Plex Mono', ui-monospace, Menlo, monospace";
 
+/** Set to `0px` on the root while the soft keyboard is up (mobile/use-viewport-height): the keyboard
+ *  covers the home indicator, so the bottom safe-area inset would only float chrome above it. */
+export const M_SAFE_BOTTOM_VAR = '--cortex-safe-bottom';
+/** The bottom safe-area inset as chrome should use it: the inset, or nothing while the keyboard is
+ *  up. Use this instead of a bare `env(safe-area-inset-bottom)` for anything pinned to the bottom. */
+export const M_SAFE_BOTTOM = `var(${M_SAFE_BOTTOM_VAR}, env(safe-area-inset-bottom))`;
+
 /** Bottom edge of floating screen chrome (the new-session button), above the home indicator. */
-export const M_FLOAT_BOTTOM = 'max(26px, calc(10px + env(safe-area-inset-bottom)))';
+export const M_FLOAT_BOTTOM = `max(26px, calc(10px + ${M_SAFE_BOTTOM}))`;
 /** Horizontal page gutter shared by every floating layer on a tab screen (header, list, buttons). */
 export const M_GUTTER = 12;
 /** Tab-screen scroll padding: the list edges line up with the header. */

@@ -46,6 +46,12 @@ export interface RuleFile {
   body: string;
 }
 
+export declare function ruleGlobToRegex(pattern: string): RegExp;
+export declare function ruleMatchesPath(
+  pattern: string,
+  file: string,
+  opts?: { home?: string; cwd?: string | null },
+): boolean;
 export declare function parseRuleFrontmatter(content: string): { paths: string[]; body: string };
 export declare function loadRules(rulesDir: string): RuleFile[];
 export declare const BUILTIN_RULES_DIR: string;

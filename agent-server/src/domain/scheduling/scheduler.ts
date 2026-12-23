@@ -58,6 +58,8 @@ class Scheduler {
   timers: Map<string, ReturnType<typeof setTimeout>>;
   _repo: ScheduleRepo;
   _inFlight: Set<string>;
+  /** Fires started by a timer that have not settled yet, so a caller can wait them out. */
+  _fires: Set<Promise<void>>;
   /** Config hash of every task this scheduler has armed (paused ones included), by id. */
   _taskConfigs: Map<string, string>;
   _watchMonitor: WatchMonitor | null;
@@ -79,6 +81,7 @@ class Scheduler {
       : scheduleRepo;
     this.timers = new Map();
     this._inFlight = new Set();
+    this._fires = new Set();
     this._taskConfigs = new Map();
     this._watchMonitor = null;
     this._reloadTimer = null;
@@ -124,6 +127,19 @@ class Scheduler {
     for (const timer of this.timers.values()) clearTimeout(timer);
     this.timers.clear();
     log.info('Stopped');
+  }
+
+  /** Wait until every fire already started by a timer has settled, its schedule write included.
+   *  stop() only clears the timers, so a fire that was running keeps writing schedules.json for a
+   *  moment after it returns; wait on this before removing the schedules file's folder. */
+  async drain(): Promise<void> {
+    while (this._fires.size > 0) await Promise.allSettled([...this._fires]);
+  }
+
+  _track(fire: Promise<void>): void {
+    this._fires.add(fire);
+    void fire.finally(() => this._fires.delete(fire))
+      .catch((e: unknown) => log.error('Scheduled fire failed:', (e as Error)?.message ?? String(e)));
   }
 
   // Watch schedules.json for changes and hot-reload. The monitor watches the directory, so the
@@ -234,14 +250,16 @@ class Scheduler {
 
   _armOnce(task: ScheduleTask): void {
     const delay = Math.max(0, (task.runAt || 0) - Date.now());
-    this.timers.set(task.id, setTimeout(async () => {
-      await this._runTask(task);
-      await this.remove(task.id);
+    this.timers.set(task.id, setTimeout(() => {
+      this._track((async () => {
+        await this._runTask(task);
+        await this.remove(task.id);
+      })());
     }, delay));
   }
 
   _armRecurring(task: ScheduleTask, delayMs: number): void {
-    const timer: ReturnType<typeof setTimeout> = setTimeout(() => { void this._fireRecurring(task, timer); }, delayMs);
+    const timer: ReturnType<typeof setTimeout> = setTimeout(() => { this._track(this._fireRecurring(task, timer)); }, delayMs);
     this.timers.set(task.id, timer);
   }
 

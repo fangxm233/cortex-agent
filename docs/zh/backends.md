@@ -182,6 +182,8 @@ cortex auth status --json
 
 网页端的 **连接** 分区列出 Cortex 存储的所有连接：Claude 端点（API key 与中转）、PI 内置 provider 的 base URL 覆盖，以及自定义 provider。每行只显示密钥提示，不显示密钥本身。**新建连接** 时选择三种类型之一；名称之后不可修改。Claude 的 `api` 行与 Claude Code 分区里的 API key 槽位是同一条记录，在任一处编辑或删除都会反映到另一处。删除 Claude 连接后，使用它的会话改用默认连接；删除覆盖后，该 provider 的请求改回使用它自带的端点和登录。
 
+内置 provider 的覆盖也可以在填写密钥的地方设置：PI provider 的 API key 登录会显示 **端点** 字段，预填该 provider 自带的 URL；改动过的 URL 会在提交密钥之前保存为该 provider 的覆盖。之后可以在 **设置 → 账号** 里已登录 provider 那一行点 **端点** 修改，无需重新登录；**恢复默认** 会换回 provider 自带的 URL。一个 provider 只有一个端点，所以改动对它的默认登录和其下添加的所有账号都生效。
+
 一条定义需要四样东西：名称、端点使用的请求协议（`anthropic-messages`、`openai-completions`、`openai-responses` 或 `google-generative-ai`）、上游 URL，以及至少一个模型 id。上游密钥可选，有些端点不需要密钥。
 
 保存时，定义连同密钥作为一条 PI 连接存入 [`config/connections.json`](./configuration.md#configconnectionsjson)。每个 PI 会话拿到一份 `models.json`，其中只有自定义 provider 和被连接覆盖了 base URL 的内置 provider，并带上各自的密钥；PI 直接调用该端点。改动在下一次 spawn 时生效，无需重启。
