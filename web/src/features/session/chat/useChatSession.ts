@@ -50,6 +50,9 @@ export interface ChatSession extends Omit<SessionLiveState, 'getMessageSnapshot'
   /** Older turns than the loaded ones exist; `loadOlderTranscript` puts the previous page in front. */
   transcriptHasMore: boolean;
   loadOlderTranscript: () => void;
+  /** An older page is loading, or the last one failed (see useOlderTranscript). */
+  olderTranscriptState: 'loading' | 'error' | null;
+  retryOlderTranscript: () => void;
   /** Server-pending plus still-unconfirmed local sends — what the stream renders. */
   pendingUser: PendingUserMessage[];
   optimistic: OptimisticUserMessages;
@@ -159,6 +162,8 @@ export function useChatSession(sessionId: string, active: SessionInfo | null, op
     retryTranscript: () => { void transcriptQuery.refetch(); },
     transcriptHasMore: older.hasMore,
     loadOlderTranscript: older.loadOlder,
+    olderTranscriptState: older.olderState,
+    retryOlderTranscript: older.retryOlder,
     pendingUser: optimistic.pendingUser,
     optimistic,
     compactAction: active?.contextCompactionSupported ? compact : undefined,

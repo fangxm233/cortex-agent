@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { SessionInfo, SessionWindowCounts } from '@cortex-agent/ui-contract';
+import { useToastOptional } from '@/design/Toast';
+import { useVocab } from '@/i18n';
+import { failureReason } from '@/lib/failure-reason';
 import { useTRPC } from '@/lib/trpc';
 import { useSessionLoaders, useSessionWindow } from '@/features/projects/useProjectSessions';
 
@@ -34,13 +37,21 @@ export interface RailSessions {
   scheduledSessions: SessionInfo[];
   /** Counts for the projects held only in part, by project id. */
   partialCounts: Readonly<Record<string, SessionWindowCounts>>;
-  /** Load a project whole for its "show all". */
+  /** Load a project whole for its "show all"; a failure is reported. */
   loadProject: (projectId: string) => void;
+  /** The session list has not arrived yet (nothing cached): the rail says so rather than "empty". */
+  loading: boolean;
+  /** The session list could not be loaded and nothing is cached. */
+  failed: boolean;
+  retry: () => void;
 }
 
 export function useRailSessions(filter: string): RailSessions {
   const trpc = useTRPC();
-  const window = useSessionWindow().data;
+  const L = useVocab();
+  const toast = useToastOptional();
+  const windowQuery = useSessionWindow();
+  const window = windowQuery.data;
   const { ensureProject } = useSessionLoaders();
   const query = useDebounced(filter.trim(), SEARCH_DEBOUNCE_MS);
   const search = useQuery({
@@ -60,6 +71,13 @@ export function useRailSessions(filter: string): RailSessions {
     directSessions,
     scheduledSessions: window?.scheduled ?? EMPTY,
     partialCounts,
-    loadProject: (projectId) => { void ensureProject(projectId); },
+    loadProject: (projectId) => {
+      ensureProject(projectId).catch((error: unknown) => {
+        toast?.toast({ title: L.wbProjectLoadFailed, description: failureReason(error), tone: 'failed' });
+      });
+    },
+    loading: !window && windowQuery.isLoading,
+    failed: !window && windowQuery.isError,
+    retry: () => { void windowQuery.refetch(); },
   };
 }

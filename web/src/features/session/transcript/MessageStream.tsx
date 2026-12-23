@@ -1,6 +1,7 @@
 import { ChatMediaProvider } from '@/features/media/ChatMediaProvider';
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { fmt, useVocab } from '@/i18n';
+import { MENU_FOCUS } from '@/design/MenuChrome';
 import type { ChatRow } from './transcript-vm';
 import { SystemHintRow, ThinkingRow } from './HintRow';
 import { UnsentActions } from './UnsentActions';
@@ -719,12 +720,46 @@ function usePublishBleedWidth(scrollRef: RefObject<HTMLDivElement>): void {
   }, [scrollRef]);
 }
 
-export function MessageStream({ rows, loading, fetched = !loading, readMark, interactionActions, edit, streamKey, live = false, hasMore = false, onLoadOlder }: { rows: ChatRow[]; loading: boolean; interactionActions?: InteractionActions; edit?: MessageEditCtx; streamKey?: string;
+/** The top of the stream says what is happening above the loaded rows: the first read of a
+ *  session not yet in, an older page on its way, or one that failed, with a retry. */
+function TranscriptTopLine({ firstLoad, olderState, onRetryOlder }: {
+  firstLoad: boolean;
+  olderState: 'loading' | 'error' | null;
+  onRetryOlder?: () => void;
+}): JSX.Element | null {
+  const L = useVocab();
+  const line = { padding: '6px 0 14px', fontSize: 12, textAlign: 'center' as const };
+  if (firstLoad) {
+    return <div role="status" data-transcript-loading="" style={{ ...line, color: 'var(--proto-muted)' }}>{L.msgLoadingHistory}</div>;
+  }
+  if (olderState === 'loading') {
+    return <div role="status" data-transcript-older="loading" style={{ ...line, color: 'var(--proto-muted)' }}>{L.msgLoadingOlder}</div>;
+  }
+  if (olderState === 'error') {
+    return (
+      <div role="alert" data-transcript-older="error" style={{ ...line, color: 'var(--proto-danger)' }}>
+        {L.msgOlderFailed}
+        {onRetryOlder && (
+          <button type="button" className={MENU_FOCUS} data-action="retry-older" onClick={onRetryOlder}
+            style={{ marginLeft: 8, color: 'var(--proto-accent)', cursor: 'pointer' }}>
+            {L.msgRetry}
+          </button>
+        )}
+      </div>
+    );
+  }
+  return null;
+}
+
+export function MessageStream({ rows, loading, fetched = !loading, readMark, interactionActions, edit, streamKey, live = false, hasMore = false, onLoadOlder, olderState = null, onRetryOlder }: { rows: ChatRow[]; loading: boolean; interactionActions?: InteractionActions; edit?: MessageEditCtx; streamKey?: string;
   /** The transcript has been fetched since the session was opened (a cached one shows first). */
   fetched?: boolean;
   /** Older turns than the loaded rows exist; `onLoadOlder` puts the previous page above them. */
   hasMore?: boolean;
   onLoadOlder?: () => void;
+  /** An older page is loading, or the last one failed (`onRetryOlder` asks again). */
+  olderState?: 'loading' | 'error' | null;
+  onRetryOlder?: () => void;
   /** The reader's last view of the session, from the session list (see useUnseenJump). */
   readMark?: ReadMark;
   /** The foreground turn is running (not merely held open by background work). */
@@ -769,6 +804,7 @@ export function MessageStream({ rows, loading, fetched = !loading, readMark, int
       <SelectionQuote wrapRef={wrapRef} scrollRef={scrollRef} />
       <div ref={scrollRef} onScroll={onScroll} style={{ flex: 1, overflow: 'auto', minHeight: 0, scrollbarGutter: 'stable both-edges' }}>
         <div ref={contentRef} style={{ width: '100%', maxWidth: COLUMN_W, margin: '0 auto', padding: `${JUMP_MARGIN}px ${GUTTER}px 16px` }}>
+          <TranscriptTopLine firstLoad={loading && rows.length === 0} olderState={win.start === 0 ? olderState : null} onRetryOlder={onRetryOlder} />
           <ChatRows rows={rows} start={win.start} interactionActions={interactionActions} edit={edit} streamKey={streamKey} anchors group live={live} />
           {team?.tail}
           <SessionStateLine running={live} offset={14} />

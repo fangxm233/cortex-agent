@@ -280,6 +280,8 @@ export function CenterChat({ grow = 1, onOpenSettings, onOpenUsage }: {
                   live={chat.running && !chat.backgroundRunning}
                   hasMore={chat.transcriptHasMore}
                   onLoadOlder={chat.loadOlderTranscript}
+                  olderState={chat.olderTranscriptState}
+                  onRetryOlder={chat.retryOlderTranscript}
                 />
                 </TurnQuoteContext.Provider>
                 </UnsentActionsProvider>

@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { SessionTranscript } from '@cortex-agent/ui-contract';
 import { useTRPC, useTRPCClient } from '@/lib/trpc';
@@ -58,8 +58,13 @@ export function useTranscriptQuery(sessionId: string) {
 export interface OlderTranscript {
   /** Turns before the loaded ones exist. */
   hasMore: boolean;
-  /** Put the previous page in front of the cached transcript. One load at a time. */
+  /** Put the previous page in front of the cached transcript. One load at a time; after a failure
+   *  it waits for `retryOlder` instead of asking again on every scroll. */
   loadOlder: () => void;
+  /** An older page is on its way, or the last one failed; null otherwise. */
+  olderState: 'loading' | 'error' | null;
+  /** Ask for the page that failed again. */
+  retryOlder: () => void;
 }
 
 /** The older history of the transcript `useTranscriptQuery` holds for `sessionId`. */
@@ -69,21 +74,40 @@ export function useOlderTranscript(sessionId: string, transcript: SessionTranscr
   const queryClient = useQueryClient();
   /** The session a page is being read for. */
   const loading = useRef<string | null>(null);
-  const loadOlder = useCallback((): void => {
+  /** The session whose last page failed; loads wait for a retry. */
+  const failed = useRef<string | null>(null);
+  // Mirrors of the refs above for the render: which session is loading / failed.
+  const [state, setState] = useState<{ sessionId: string; kind: 'loading' | 'error' } | null>(null);
+  const read = useCallback((): void => {
     const queryKey = trpc.sessions.transcript.queryKey({ sessionId, compactSubagents: true });
     const current = queryClient.getQueryData<SessionTranscript>(queryKey);
     if (loading.current === sessionId || !current?.page?.hasMore) return;
     const asked = { beforeRow: current.page.startRow, cursor: current.cursor };
     loading.current = sessionId;
+    failed.current = null;
+    setState({ sessionId, kind: 'loading' });
     void client.sessions.transcript.query({
       sessionId, compactSubagents: true, beforeRow: asked.beforeRow, pageRows: TRANSCRIPT_PAGE_ROWS,
     }).then((older) => {
       const next = prependTranscriptPage(queryClient.getQueryData<SessionTranscript>(queryKey), older, asked);
       if (next) queryClient.setQueryData(queryKey, next);
       else void queryClient.invalidateQueries(trpc.sessions.transcript.queryFilter({ sessionId }));
-    }).catch(() => {}).finally(() => {
+      setState((prev) => (prev?.sessionId === sessionId ? null : prev));
+    }, () => {
+      failed.current = sessionId;
+      setState((prev) => (prev?.sessionId === sessionId ? { sessionId, kind: 'error' } : prev));
+    }).finally(() => {
       if (loading.current === sessionId) loading.current = null;
     });
   }, [trpc, client, queryClient, sessionId]);
-  return { hasMore: !!transcript?.page?.hasMore, loadOlder };
+  const loadOlder = useCallback((): void => {
+    if (failed.current === sessionId) return;
+    read();
+  }, [read, sessionId]);
+  return {
+    hasMore: !!transcript?.page?.hasMore,
+    loadOlder,
+    olderState: state?.sessionId === sessionId ? state.kind : null,
+    retryOlder: read,
+  };
 }
