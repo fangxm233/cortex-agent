@@ -21,6 +21,7 @@ import { quotaTurnContext, turnQuotaPause } from './quota-turn-admission.js';
 import { conduitQueues } from './conduit-queue.js';
 import { dispatchStagger, UNKNOWN_ACCOUNT, type DispatchStagger } from './dispatch-stagger.js';
 import { orchestrationBus } from './runtime.js';
+import { hasAutoResendable, resendHeldHumanInput } from './quota-unsent-resend.js';
 
 const log = createLogger('resume-dispatcher');
 
@@ -48,6 +49,8 @@ export interface ResumeDeps {
   stagger: DispatchStagger;
   /** Tell listeners the held set changed; called once per pass that took anything. */
   announce: () => void;
+  /** Send again the chat-platform messages a quota hold kept; returns the channels used. */
+  resendHuman: (adapter: PlatformAdapter) => Promise<Set<string>>;
 }
 
 function defaultDeps(): ResumeDeps {
@@ -67,6 +70,7 @@ function defaultDeps(): ResumeDeps {
     requeue: requeueResume,
     stagger: dispatchStagger,
     announce: announceHeldChange,
+    resendHuman: (target) => resendHeldHumanInput(target),
   };
 }
 
@@ -171,7 +175,8 @@ export function registerResumeWakeOnAgentSettle(
 
 /** Whether a dispatch pass has anything to look at: a queued resume or a held delivery. */
 export async function hasHeldWork(): Promise<boolean> {
-  return getResumeCount() > 0 || (await deferredDeliveries.repo.pendingTargets()).length > 0;
+  return getResumeCount() > 0 || (await deferredDeliveries.repo.pendingTargets()).length > 0
+    || await hasAutoResendable();
 }
 
 /** What may start now and has not been tried this pass. With auto-resume off only account
@@ -203,7 +208,12 @@ function soonest(entries: ResumeEntry[], stagger: DispatchStagger): { entry: Res
  *  count toward the gap. Called after provider clears and during startup reconciliation. */
 export async function dispatchPendingResumes(adapter: PlatformAdapter, overrides: Partial<ResumeDeps> = {}): Promise<void> {
   const deps = { ...defaultDeps(), ...overrides };
-  const tried = new Set<string>();
+  // A person waits on these: they go first, and their channels are busy for the rest of the pass.
+  const resent = await deps.resendHuman(adapter).catch((error) => {
+    log.warn(`Re-sending held input failed: ${(error as Error).message}`);
+    return new Set<string>();
+  });
+  const tried = new Set<string>(resent);
   let view = await readyView(deps);
   let dispatched = 0;
   let taken = 0;
@@ -221,10 +231,8 @@ export async function dispatchPendingResumes(adapter: PlatformAdapter, overrides
     if (outcome !== 'skipped') taken++;
     if (outcome === 'started') dispatched++;
   }
-  if (taken > 0) {
-    log.info(`Resume complete — started ${dispatched}/${taken}`);
-    deps.announce();
-  }
+  if (taken > 0) log.info(`Resume complete — started ${dispatched}/${taken}`);
+  if (taken > 0 || resent.size > 0) deps.announce();
   await dispatchDeferredDeliveries(adapter, {
     route: deps.route, delay: deps.delay, stagger: deps.stagger, skipChannels: tried,
   });

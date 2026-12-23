@@ -12,7 +12,7 @@ import { pendingInjectionRepo } from '@store/pending-injection-repo.js';
 import type { DeferredDeliveryItem, DeferredDeliveryTarget } from '@store/deferred-delivery-repo.js';
 import type { AgentRunnerCtx, QuotaTurnContext } from './agent-runner-ctx.js';
 import { deferredDeliveries, deliveryPurpose, quotaGatePurpose, type DeliveryPurpose } from './deferred-delivery.js';
-import { publishQuotaPause, publishDeliveryUncertain } from './quota-delivery-notices.js';
+import { publishQuotaPause, publishDeliveryUncertain, notifyPlatformHold } from './quota-delivery-notices.js';
 import { publishSessionMessage, publishSessionMessageUnsent } from './session-events.js';
 import { orchestrationBus } from './runtime.js';
 import { collectTurnFiles } from './turn/turn-prep.js';
@@ -26,7 +26,7 @@ export interface QuotaTurnDeps {
   hasWaiting(sessionId: string): Promise<boolean>;
   hasItem?(id: string): Promise<boolean>;
   save(item: DeferredDeliveryItem): Promise<unknown>;
-  holdHuman(ctx: AgentRunnerCtx, target: DeferredDeliveryTarget): Promise<void>;
+  holdHuman(ctx: AgentRunnerCtx, target: DeferredDeliveryTarget, pause: QuotaPause | null): Promise<void>;
   notify(target: DeferredDeliveryTarget, pause: QuotaPause): Promise<void>;
   retry(batchId: string, attemptId: string, reason: string): Promise<void>;
   uncertain(batchId: string, attemptId: string, reason: string): Promise<void>;
@@ -109,7 +109,7 @@ async function retainAdmittedTurn(
   ctx: AgentRunnerCtx, target: DeferredDeliveryTarget, purpose: DeliveryPurpose,
   pause: QuotaPause | null, deps: QuotaTurnDeps,
 ): Promise<void> {
-  if (purpose === 'human') await deps.holdHuman(ctx, target);
+  if (purpose === 'human') await deps.holdHuman(ctx, target, pause);
   else await retainAutomatic(ctx, target, deps);
   if (pause) await deps.notify(target, pause);
 }
@@ -185,14 +185,21 @@ export async function deferUnavailableTurn(ctx: AgentRunnerCtx): Promise<boolean
 export async function retainRejectedTurn(ctx: AgentRunnerCtx): Promise<void> {
   const { target, selection } = await quotaTurnContext(ctx.channel);
   const pinned = target ?? await ensureTurnTarget(ctx);
-  if (deliveryPurpose(ctx.message) === 'human') await retainHumanUnsent(ctx, pinned);
-  else await retainAutomatic(ctx, pinned, defaultDeps);
   const pause = turnQuotaPause(selection, deliveryPurpose(ctx.message));
+  if (deliveryPurpose(ctx.message) === 'human') await retainHumanUnsent(ctx, pinned, pause);
+  else await retainAutomatic(ctx, pinned, defaultDeps);
   if (pause) await publishQuotaPause(pinned, pause);
 }
 
-export async function retainHumanUnsent(ctx: AgentRunnerCtx, target: DeferredDeliveryTarget): Promise<void> {
-  const id = `quota:${target.sessionId}:${ctx.message.ref.messageId}`;
+/** The id a quota hold files a person's message under; a re-send of it keeps the same id. */
+export function quotaUnsentId(sessionId: string, messageId: string): string {
+  return `quota:${sessionId}:${messageId}`;
+}
+
+export async function retainHumanUnsent(
+  ctx: AgentRunnerCtx, target: DeferredDeliveryTarget, pause: QuotaPause | null = null,
+): Promise<void> {
+  const id = quotaUnsentId(target.sessionId, ctx.message.ref.messageId);
   if ((await pendingInjectionRepo.listBySession(target.sessionId)).some(row => row.id === id)) return;
   const createdAt = new Date().toISOString();
   const files = await collectTurnFiles(ctx.message, () => downloadMessageFiles(ctx.message, ctx.hasFiles, ctx.adapter));
@@ -202,6 +209,8 @@ export async function retainHumanUnsent(ctx: AgentRunnerCtx, target: DeferredDel
     id, sessionId: target.sessionId, channel: ctx.channel, messageId: ctx.message.ref.messageId,
     backend: target.backend, selection: resolveRunSelection({ channel: ctx.channel, session }),
     text: ctx.userMessage, agentMessage: ctx.agentMessage, attachments,
+    ...(ctx.message.senderId ? { senderId: ctx.message.senderId } : {}),
+    threadAnchorId: ctx.threadAnchorId,
     createdAt, unsentAt: createdAt,
   });
   publishSessionMessage({
@@ -209,4 +218,10 @@ export async function retainHumanUnsent(ctx: AgentRunnerCtx, target: DeferredDel
     ts: createdAt, pending: true, pendingId: id, attachments,
   });
   publishSessionMessageUnsent({ sessionId: target.sessionId, channel: ctx.channel, pendingId: id, messageTs: createdAt });
+  // Slack, Feishu and the like have no unsent row: the person is told there, and the message is
+  // sent again on its own once the quota allows (quota-unsent-resend.ts).
+  await notifyPlatformHold({
+    adapter: ctx.adapter, channel: ctx.channel, sessionId: target.sessionId,
+    message: ctx.message.ref, threadAnchorId: ctx.threadAnchorId, pause,
+  });
 }
