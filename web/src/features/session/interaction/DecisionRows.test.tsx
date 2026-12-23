@@ -22,7 +22,7 @@ function dec(actions: DecisionItem['actions'] = [], id = 'ab12cd34', title = 'Us
 }
 
 function fakeActions(): DecisionActions & { respond: ReturnType<typeof vi.fn> } {
-  return { respond: vi.fn(), busy: false };
+  return { respond: vi.fn(() => Promise.resolve(true)), busy: false };
 }
 
 function text(n: ReactTestInstance): string {
@@ -128,16 +128,26 @@ describe('DecisionRow', () => {
     expect(actions.respond).toHaveBeenCalledWith('ab12cd34', 'explain', 'Please explain the decision "Use SQLite"');
   });
 
-  it('a typed change composes the template and closes the line', () => {
+  it('a typed change composes the template and closes the line', async () => {
     const actions = fakeActions();
     const tree = mount(dec(), actions);
     act(() => { findButton(tree.root, 'Reply').props.onClick(); });
     act(() => { tree.root.findByType('textarea').props.onChange({ target: { value: 'keep JSONL' } }); });
-    act(() => { findButton(tree.root, 'Request this change').props.onClick(); });
+    await act(async () => { findButton(tree.root, 'Request this change').props.onClick(); });
     expect(actions.respond).toHaveBeenCalledWith(
       'ab12cd34', 'revise', 'About the decision "Use SQLite", I propose a change: keep JSONL',
     );
     expect(tree.root.findAllByProps({ 'data-decision-body': '' })).toHaveLength(0);
+  });
+
+  it('keeps the reply open with its text when sending it fails', async () => {
+    const actions = fakeActions();
+    actions.respond.mockImplementation(() => Promise.resolve(false));
+    const tree = mount(dec(), actions);
+    act(() => { findButton(tree.root, 'Reply').props.onClick(); });
+    act(() => { tree.root.findByType('textarea').props.onChange({ target: { value: 'keep JSONL' } }); });
+    await act(async () => { findButton(tree.root, 'Request this change').props.onClick(); });
+    expect(tree.root.findByType('textarea').props.value).toBe('keep JSONL');
   });
 
   it('keeps what the reader said under the decision', () => {

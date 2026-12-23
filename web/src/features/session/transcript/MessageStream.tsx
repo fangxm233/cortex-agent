@@ -336,8 +336,8 @@ export function InteractionRowCard({ row, actions }: {
             onFeedbackOpen={setFeedbackOpen}
             onApprove={() => actions?.approvePlan(m.requestId)}
             onReject={(fb) => {
-              actions?.rejectPlan(m.requestId, fb);
-              setFeedbackOpen(false);
+              // The feedback box stays open (with its text) unless the rejection went through.
+              void actions?.rejectPlan(m.requestId, fb).then((ok) => { if (ok) setFeedbackOpen(false); });
             }}
             onOpenRead={() => setReadOpen(true)}
             busy={!!actions?.busy}
