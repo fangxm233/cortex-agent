@@ -14,6 +14,7 @@ import { recordDirectResume } from '../../src/domain/runs/observers/resume-recor
 import { startsOnFreeLogin, type FailoverDeps } from '../../src/domain/runs/account-failover.js';
 import type { EngineSelection } from '../../src/domain/agents/engine-selection.js';
 import { updateSettings } from '../../src/core/settings.js';
+import { DispatchStagger } from '../../src/orchestration/dispatch-stagger.js';
 
 const entry = (channel: string, failover?: true): ResumeEntry => ({
   kind: 'direct', provider: 'anthropic::school', channel, userMessage: 'orig', recordedAt: 1,
@@ -23,10 +24,15 @@ const entry = (channel: string, failover?: true): ResumeEntry => ({
 function deps(entries: ResumeEntry[], busy: string[] = []) {
   const routed: string[] = [];
   const requeued: string[] = [];
+  const queue = new Map(entries.map((queued) => [queued.channel, queued]));
   return {
-    routed, requeued,
+    routed, requeued, queue,
     overrides: {
-      takeReady: () => entries,
+      peekReady: () => [...queue.values()],
+      take: (taken: ResumeEntry) => queue.delete(taken.channel),
+      pending: () => [...queue.values()],
+      stagger: new DispatchStagger(),
+      announce: () => {},
       activeProviders: () => [],
       canStart: async () => true,
       route: async (ctx: { channel: string }) => { routed.push(ctx.channel); },
@@ -81,7 +87,9 @@ describe('dispatching resumes', () => {
     const d = deps([entry('web:wait'), entry('web:switch', true)], ['web:wait', 'web:switch']);
     await dispatchPendingResumes(adapter, d.overrides);
     expect(d.routed).toEqual([]);
-    expect(d.requeued).toEqual(['web:wait', 'web:switch']);
+    // Busy channels are never taken, so both simply stay queued.
+    expect([...d.queue.keys()]).toEqual(['web:wait', 'web:switch']);
+    expect(d.requeued).toEqual([]);
   });
 });
 
@@ -94,7 +102,7 @@ describe('waking the dispatcher', () => {
     bus.publish({ type: 'rate-limit.changed' });
     pending = true;
     bus.publish({ type: 'rate-limit.changed' });
-    await Promise.resolve();
+    await new Promise((resolve) => setImmediate(resolve));
     expect(wakes).toBe(1);
     stop();
   });

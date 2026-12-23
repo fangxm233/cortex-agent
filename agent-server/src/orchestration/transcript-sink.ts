@@ -46,6 +46,73 @@ export async function persistSessionContextUsage(
   deps.publish({ sessionId: input.sessionId, channel: input.channel, ...contextUsage });
 }
 
+/** The registry keeps at most one context snapshot per session this often. Each write is a
+ *  journal append and fsync behind the registry lock every turn's reads queue on. */
+export const CONTEXT_USAGE_PERSIST_MS = 3_000;
+
+interface ContextUsageSlot {
+  lastWriteAt: number;
+  pending: { sessionId: string; channel: string; usage: ContextUsage } | null;
+  timer: ReturnType<typeof setTimeout> | null;
+  writing: Promise<void>;
+}
+
+/**
+ * Context usage arrives with every model response. Clients get each snapshot live; the session
+ * registry gets the first of a burst at once and then the latest at most once per interval, with a
+ * trailing write so the newest value always lands, and `flush` writes what is held at a turn's end.
+ */
+export class ContextUsageWriter {
+  private readonly slots = new Map<string, ContextUsageSlot>();
+
+  constructor(
+    private readonly deps: SessionContextUsagePersistenceDeps = defaultContextUsagePersistence,
+    private readonly intervalMs = CONTEXT_USAGE_PERSIST_MS,
+    private readonly clock: () => number = Date.now,
+  ) {}
+
+  async persist(input: { sessionId: string; channel: string; usage: ContextUsage }): Promise<void> {
+    const slot = this.slot(input.sessionId);
+    const elapsed = this.clock() - slot.lastWriteAt;
+    if (!slot.pending && !slot.timer && elapsed >= this.intervalMs) return this.write(slot, input);
+    // Held for the trailing write; the live value goes out now.
+    slot.pending = input;
+    this.deps.publish({ sessionId: input.sessionId, channel: input.channel, ...input.usage, updatedAt: this.deps.now() });
+    slot.timer ??= setTimeout(() => { void this.flush(input.sessionId, false); }, Math.max(0, this.intervalMs - elapsed));
+    slot.timer.unref?.();
+  }
+
+  /** Write the held snapshot now, if any. A run that ended (`forget`) also drops the session's
+   *  slot; the trailing timer keeps it, so the interval still counts from that write. */
+  async flush(sessionId: string, forget = true): Promise<void> {
+    const slot = this.slots.get(sessionId);
+    if (!slot) return;
+    if (slot.timer) clearTimeout(slot.timer);
+    slot.timer = null;
+    const pending = slot.pending;
+    slot.pending = null;
+    if (pending) await this.write(slot, pending);
+    else await slot.writing;
+    if (forget && !slot.pending && !slot.timer) this.slots.delete(sessionId);
+  }
+
+  private slot(sessionId: string): ContextUsageSlot {
+    let slot = this.slots.get(sessionId);
+    if (!slot) this.slots.set(sessionId, slot = { lastWriteAt: -Infinity, pending: null, timer: null, writing: Promise.resolve() });
+    return slot;
+  }
+
+  private write(slot: ContextUsageSlot, input: { sessionId: string; channel: string; usage: ContextUsage }): Promise<void> {
+    slot.lastWriteAt = this.clock();
+    // Writes of one session stay in order, so an older snapshot never lands after a newer one.
+    const next = slot.writing.catch(() => {}).then(() => persistSessionContextUsage(input, this.deps));
+    slot.writing = next.catch((error) => log.warn(`Context usage write failed: ${(error as Error).message}`));
+    return next;
+  }
+}
+
+const contextUsageWriter = new ContextUsageWriter();
+
 /** The three steps that turn a tool result's in-memory images into transcript media. */
 export interface ToolImageDeps {
   writeToolImages: (sessionId: string, toolUseId: string, images: ToolResultImage[]) => Promise<AttachmentMeta[]>;
@@ -92,6 +159,8 @@ export interface TranscriptSinkDeps extends ToolImageDeps {
   publishTodos: typeof publishSessionTodos;
   publishDebugUpdated: typeof publishSessionDebugUpdated;
   persistContextUsage: typeof persistSessionContextUsage;
+  /** Write any context snapshot the throttle still holds; called when the run closes. */
+  flushContextUsage: (sessionId: string) => Promise<void>;
   snapshotMedia: (message: { sessionId: string; ts: string; text: string }) => void;
 }
 
@@ -108,7 +177,8 @@ const DEFAULT_DEPS: TranscriptSinkDeps = {
   publishMessage: publishSessionMessage,
   publishTodos: publishSessionTodos,
   publishDebugUpdated: publishSessionDebugUpdated,
-  persistContextUsage: persistSessionContextUsage,
+  persistContextUsage: (input) => contextUsageWriter.persist(input),
+  flushContextUsage: (sessionId) => contextUsageWriter.flush(sessionId),
   snapshotMedia: message => {
     void eagerSnapshotInlineMedia(message).catch(error => log.warn('Inline media snapshot failed:', String(error)));
   },
@@ -360,6 +430,7 @@ export function createTranscriptSink(opts: TranscriptSinkOptions): RunObserver {
     // still written, without a board action.
     onClose(): void {
       for (const toolUseId of [...heldBoardOpens.keys()]) releaseBoardOpen(toolUseId, null);
+      void deps.flushContextUsage(sessionId).catch((error) => log.warn(`Context usage flush failed: ${(error as Error).message}`));
     },
   };
 }

@@ -231,3 +231,66 @@ test('a seal the platform cannot take is logged, not escalated: a successful tur
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(unhandled, []);
 });
+
+// ── platform round trips do not serialize the turn ───────────────────────────
+
+import { isTurnTrackingPending } from '../../src/orchestration/turn/turn-tracking.js';
+
+test('the status post runs while the request is prepared, and lands before the run starts', async () => {
+  const h = harness();
+  const order: string[] = [];
+  let landPost!: () => void;
+  const postGate = new Promise<void>((resolve) => { landPost = resolve; });
+  const post = h.adapter.postMessage.bind(h.adapter);
+  h.adapter.postMessage = async (...args: Parameters<typeof post>) => {
+    order.push('post:start');
+    await postGate;
+    const ref = await post(...args);
+    order.push('post:landed');
+    return ref;
+  };
+  answerWith(h, () => { order.push('startRun'); return fakeRun(Promise.resolve(agentResult())); });
+
+  await openTurn(turnInput(h, 'slack:C-turn-overlap', {
+    prepareRequest: async () => { order.push('prepare'); landPost(); return FAKE_REQUEST; },
+  }));
+
+  assert.deepEqual(order, ['post:start', 'prepare', 'post:landed', 'startRun']);
+  const posted = h.adapter.posted[0]!;
+  assert.ok(posted, 'the status message was posted');
+  assert.ok(h.adapter.updated.length >= 1, 'the status message the run edits is the posted one');
+});
+
+test('the channel lock is released before the Cancel-button edit round trip', async () => {
+  const h = harness();
+  const channel = 'slack:C-turn-lock';
+  const pendingDuringEdit: boolean[] = [];
+  const update = h.adapter.updateMessage.bind(h.adapter);
+  let edits = 0;
+  h.adapter.updateMessage = async (...args: Parameters<typeof update>) => {
+    if (edits++ === 0) pendingDuringEdit.push(isTurnTrackingPending(channel));
+    return update(...args);
+  };
+  vi.spyOn(conversationLedger, 'initAndBeginTurn').mockResolvedValue({ turn: {} as never, turnIndex: 0 });
+  vi.spyOn(conversationLedger, 'setStatusMessageTs').mockResolvedValue();
+  answerWith(h, () => fakeRun(Promise.resolve(agentResult())));
+
+  await openTurn(turnInput(h, channel, { ledger: { userMessageTs: 'u-lock' } }));
+
+  assert.deepEqual(pendingDuringEdit, [false], 'tracking (and its mutation lock) ended before the first edit');
+});
+
+test('a status post that lands after the ledger turn opened is recorded on it', async () => {
+  const h = harness();
+  vi.spyOn(conversationLedger, 'initAndBeginTurn').mockResolvedValue({ turn: {} as never, turnIndex: 0 });
+  const recorded = vi.spyOn(conversationLedger, 'setStatusMessageTs').mockResolvedValue();
+  answerWith(h, () => fakeRun(Promise.resolve(agentResult())));
+
+  await openTurn(turnInput(h, 'slack:C-turn-ts', { ledger: { userMessageTs: 'u-ts' } }));
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(recorded.mock.calls.length, 1);
+  assert.equal(recorded.mock.calls[0]![0], 'slack:C-turn-ts');
+  assert.equal(recorded.mock.calls[0]![1], 'u-ts');
+  assert.ok(recorded.mock.calls[0]![2], 'the posted message id');
+});
