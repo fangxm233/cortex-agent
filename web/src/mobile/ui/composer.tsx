@@ -2,6 +2,7 @@ import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 
 import { PlusGlyph } from '@/design';
 import { MC, MONO, M_SAFE_BOTTOM } from '@/design/mobile-tokens';
 import { useVocabOptional } from '@/i18n';
+import { useBackDismiss } from '@/design/use-back-dismiss';
 
 export function composerLineCount(value: string): number {
   return value === '' ? 1 : value.split('\n').length;
@@ -323,6 +324,8 @@ function useFullscreenFocus(ref: React.RefObject<HTMLTextAreaElement>): void {
 export function ComposerFullscreen(props: ComposerFullscreenProps): JSX.Element {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   useFullscreenFocus(textareaRef);
+  // Android back collapses the editor (the text stays) rather than leaving the chat.
+  useBackDismiss(props.onCollapse);
   const insertSlash = () => props.onChange?.(props.value ? `${props.value}/` : '/');
   return (
     <div style={fullscreenShellStyle}>

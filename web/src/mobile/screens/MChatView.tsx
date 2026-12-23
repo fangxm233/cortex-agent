@@ -24,7 +24,7 @@ import { interactionView, emptyAskAnswers, type PlanCardModel } from '@/features
 import { MBackChevron, MC, M_NUM } from '@/mobile/ui/kit';
 import { MAskCard, MPlanCard } from './MInteractionCards';
 import { AttachmentGroup } from './MChatAttachments';
-import { AssistantTurnCopyAction, longPressHandlers, MsgActionMenu } from './MChatMessageActions';
+import { AssistantTurnCopyAction, longPressHandlers, MessageBackDismiss, MsgActionMenu } from './MChatMessageActions';
 import { MChatComposer, useFilePicker } from './MChatComposerPresentation';
 import { MChatOverlays } from './MChatOverlays';
 import { selectionView, type MChatSelectionView } from './m-chat-selection';
@@ -706,6 +706,7 @@ function MChatBody({ props, overlay, selection }: {
           top of the transcript; hanging it off the screen root would put the header (and its
           safe-area inset) inside the coordinate space for no gain. */}
       {props.msgMenu && heldRow && <MsgActionMenu row={heldRow} menu={props.msgMenu} />}
+      {(props.msgMenu || props.editing) && <MessageBackDismiss menu={props.msgMenu ?? null} editing={props.editing ?? null} />}
     </div>
   );
 }

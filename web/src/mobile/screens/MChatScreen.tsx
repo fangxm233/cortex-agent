@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SessionCacheRequest, SessionInfo } from '@cortex-agent/ui-contract';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useScreenActive } from '@/design/screen-active';
+import { saveDraft } from '@/features/session/composer/composer-draft';
 import { fmt, useLang, useVocab } from '@/i18n';
 import { useCurrentProject } from '@/features/projects/CurrentProjectProvider';
 import { useAllSessions, useSessionLoaders } from '@/features/projects/useProjectSessions';
@@ -232,6 +233,7 @@ export function MChatScreen(): JSX.Element {
   // ── edit (7b) and interaction routing (5a/5b) both take the composer over before a send ──
   const edit = useMobileMessageEdit({
     rows, running: chat.running, text, setText, rewind: chat.rewind, onStart: () => routing.disarm(),
+    keepDraft: (kept) => saveDraft(composer.draftKey, composer.snapshot(kept)),
   });
   const routing = useMobileInteractions({
     rows, sessionId, actions: chat.interactionActions, editing: edit.armed, setText,

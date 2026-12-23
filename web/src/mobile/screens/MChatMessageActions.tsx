@@ -3,9 +3,10 @@ import { messageTimeLabel, type ChatRow } from '@/features/session/transcript/tr
 import { useVocabOptional } from '@/i18n';
 import { MC } from '@/mobile/ui/kit';
 import { msgMenuGroupTop, msgMenuSafeTop, MSG_MENU_SAFE_BOTTOM } from './m-chat-vm';
-import type { MMsgMenu } from './MChatView.types';
+import type { MEditMode, MMsgMenu } from './MChatView.types';
 import { HEADER_BOTTOM_VAR } from './useHeaderClearance';
 import { useClipboardFeedback } from '@/design/useClipboardFeedback';
+import { useBackDismiss } from '@/design/use-back-dismiss';
 
 export function longPressHandlers(fire: (anchorTop: number) => void): {
   onTouchStart: (event: React.TouchEvent<HTMLDivElement>) => void;
@@ -159,4 +160,17 @@ export function EditBar({ onCancel }: { onCancel: () => void }): JSX.Element {
       <div role="button" aria-label={cancelLabel} onClick={onCancel} style={{ marginLeft: 'auto', width: 26, height: 26, borderRadius: 'var(--r-chip)', background: 'var(--material-control-bg)', boxShadow: 'var(--material-control-shadow)', border: '1px solid var(--proto-accent-border)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: MC.run, fontSize: 12, flex: 'none', cursor: 'pointer' }}>×</div>
     </div>
   );
+}
+
+/** Android back (and browser back) closes the long-press menu, then cancels a message edit, before
+ *  it leaves the chat. Mounted while either is up. A back press that closes the menu over an edit
+ *  re-arms the guard for the edit, so the next press cancels it. */
+export function MessageBackDismiss({ menu, editing }: { menu: MMsgMenu | null; editing: MEditMode | null }): null {
+  const [presses, setPresses] = useState(0);
+  useBackDismiss(() => {
+    if (menu) menu.onClose();
+    else editing?.onCancel();
+    setPresses((n) => n + 1);
+  }, presses);
+  return null;
 }
