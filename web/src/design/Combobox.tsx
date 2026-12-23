@@ -2,6 +2,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { useEffect, useId, useRef, useState, type InputHTMLAttributes, type KeyboardEvent } from 'react';
 import { SELECT_ITEM_CLASS, SELECT_POPUP_CLASS } from './Select';
 import { markSelectOutsideInteraction } from './select-outside-interaction';
+import { isImeKey } from '@/lib/ime';
 
 export interface ComboboxProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'list'> {
   value: string;
@@ -41,7 +42,7 @@ function useComboboxState({ value, options, onValueChange, disabled }: ComboboxP
 type ComboboxState = ReturnType<typeof useComboboxState>;
 
 function handleKey(event: KeyboardEvent<HTMLInputElement>, state: ComboboxState) {
-  if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+  if (event.defaultPrevented || isImeKey(event)) return;
   const actions: Record<string, () => void> = {
     ArrowDown: () => state.move(1),
     ArrowUp: () => state.move(state.active < 0 ? 0 : -1),

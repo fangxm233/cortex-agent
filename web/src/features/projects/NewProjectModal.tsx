@@ -3,6 +3,7 @@ import { Modal } from '@/design/Modal';
 import { useVocab } from '@/i18n';
 import { canCreateProject } from './new-project';
 import { useCreateProject } from './useCreateProject';
+import { isImeKey } from '@/lib/ime';
 
 // NEW PROJECT MODAL — 1:1 from prototype.dc.html L1407-1429 (+ backdrop L1291), task c551. Raw inline
 // styles / px / hex / font / weight / EN copy reproduced verbatim per §8.3; submits through the REAL
@@ -115,7 +116,7 @@ export function NewProjectModal({ onClose }: { onClose: () => void }): JSX.Eleme
                 if (error) clearError();
               }}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') submit();
+                if (e.key === 'Enter' && !isImeKey(e)) submit();
               }}
               autoFocus
               placeholder={L.npNamePlaceholder}

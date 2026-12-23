@@ -4,6 +4,7 @@ import { useVocab } from '@/i18n';
 import { displayPath, type PathSuggestion, type PickedPath } from '@/features/session/composer/path-picker';
 import { usePathBrowser, type PathBrowser } from '@/features/session/composer/usePathBrowser';
 import { PathGlyph } from '@/features/session/composer/PathGlyph';
+import { isImeKey } from '@/lib/ime';
 
 // Browse folders on the server or an online device and pick one: the ＋ menu's "server path"
 // (inserts into the message) and the allowed-folder list's "add" (only adds). Click a folder to
@@ -114,7 +115,7 @@ function BrowserField({ browser, onEnter }: { browser: PathBrowser; onEnter: () 
       <DeviceSwitch browser={browser} />
       <input data-path-input autoFocus value={browser.input} placeholder={L.ppPathPlaceholder} spellCheck={false}
         onChange={(event) => browser.setInput(event.target.value)}
-        onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); onEnter(); } }}
+        onKeyDown={(event) => { if (event.key === 'Enter' && !isImeKey(event)) { event.preventDefault(); onEnter(); } }}
         style={{ ...FIELD, flex: 1, minWidth: 0, padding: '0 8px', outline: 'none' }} />
     </div>
   );

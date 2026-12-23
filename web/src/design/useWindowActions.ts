@@ -4,6 +4,7 @@ import { desktopPlatform } from '@/lib/desktop-platform';
 import { useToastOptional } from './Toast';
 import { useVocab } from '@/i18n';
 import { checked, createFullscreenController } from './window-commands';
+import { isImeKey } from '@/lib/ime';
 
 const LABEL = { label: 'main' };
 const ZOOM_KEY = 'cortex:webview-zoom';
@@ -73,7 +74,7 @@ function useZoom(report: ReportFailure) {
 }
 
 function escapeIsAvailable(event: KeyboardEvent): boolean {
-  if (event.key !== 'Escape' || event.repeat || event.defaultPrevented) return false;
+  if (event.key !== 'Escape' || event.repeat || event.defaultPrevented || isImeKey(event)) return false;
   // Let Radix dialogs and menu dismissal consume their Escape first.
   return !document.querySelector('[role="dialog"], [role="menu"], [role="alertdialog"]');
 }

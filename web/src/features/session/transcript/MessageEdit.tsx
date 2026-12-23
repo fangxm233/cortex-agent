@@ -3,6 +3,7 @@ import { MENU_FOCUS, MENU_SURFACE } from '@/design/MenuChrome';
 import { useClipboardFeedback } from '@/design/useClipboardFeedback';
 import { fmt, useVocab } from '@/i18n';
 import { clockTime } from '@/i18n/time-format';
+import { isImeKey } from '@/lib/ime';
 
 // Message edit + rewind — desktop chrome, 1:1 from scheme.dc.html sec-23 (23a). Pieces used by
 // MessageStream: bare hover actions, the in-place bubble edit box (Esc 取消 · ⌘↩ 发送并回退),
@@ -155,6 +156,7 @@ export function EditBox({ initialText, onCancel, onSubmit, busy }: {
           e.target.style.height = `${e.target.scrollHeight}px`;
         }}
         onKeyDown={(e) => {
+          if (isImeKey(e)) return;
           if (e.key === 'Escape') { e.preventDefault(); onCancel(); }
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit(); }
         }}

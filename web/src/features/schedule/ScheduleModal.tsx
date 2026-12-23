@@ -1,5 +1,8 @@
-import { useEffect, type CSSProperties } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { Button, IconButton, Select } from '@/design';
+import { confirmDialog } from '@/design/dialog-store';
+import { Modal } from '@/design/Modal';
+import { isImeKey } from '@/lib/ime';
 import { fmt, useLang, useVocab } from '@/i18n';
 import { modelKey } from '@/lib/model-selection';
 import {
@@ -158,13 +161,14 @@ export function ScheduleModal(props: ScheduleModalProps) {
   const { form, mode, editableFields, onChange, onCancel, onCreate, valid, pending, now } = props;
   const L = useVocab();
   const lang = useLang();
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented) onCancel();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onCancel]);
+  // What the form opened with: Escape or a click outside must not silently throw away edits.
+  const [opened] = useState(form);
+  const dirty = JSON.stringify(form) !== JSON.stringify(opened);
+  const askToDiscard = () => {
+    void confirmDialog({
+      title: L.scDiscardTitle, confirmLabel: L.scDiscard, cancelLabel: L.scKeepEditing, tone: 'danger',
+    }).then((discard) => { if (discard) onCancel(); });
+  };
 
   // Display labels for enum values sourced from the VM (values stay unchanged; only the rendered
   // text is localized at this call site).
@@ -194,20 +198,25 @@ export function ScheduleModal(props: ScheduleModalProps) {
   // with weekly's DAY before its time. The type control takes the rest of the row.
   const topGridCols = vis.dayOfWeek ? 'minmax(0, 1fr) 112px 132px' : 'minmax(0, 1fr) 150px';
 
+  // The shared Radix dialog in bare chrome: aria-modal, focus trap, initial focus and focus restore.
+  // An inner Select's own Escape closes only the Select (Radix layers). Escape never acts while an
+  // input method is composing; with edits it asks before discarding, and a click outside keeps them.
   return (
-    <>
-      {/* backdrop */}
-      <div
-        onClick={onCancel}
-        style={{ position: 'fixed', inset: 0, background: 'var(--overlay-scrim)', backdropFilter: 'var(--material-scrim-filter)', WebkitBackdropFilter: 'var(--material-scrim-filter)', zIndex: 60, animation: 'cxfade .18s ease' }}
-      />
-      {/* card */}
-      <div
-        data-schedule-modal
-        role="dialog"
-        aria-label={editing ? L.scEditSchedule : L.scNewSchedule}
-        data-sched-type={form.type}
-        style={{
+    <Modal
+      chrome="bare"
+      size="custom"
+      open
+      showClose={false}
+      title={editing ? L.scEditSchedule : L.scNewSchedule}
+      onOpenChange={(next) => { if (!next) onCancel(); }}
+      onEscapeKeyDown={(event) => {
+        if (isImeKey(event)) { event.preventDefault(); return; }
+        if (dirty) { event.preventDefault(); askToDiscard(); }
+      }}
+      onPointerDownOutside={(event) => { if (dirty) event.preventDefault(); }}
+      contentDataAttributes={{ 'data-schedule-modal': true, 'data-sched-type': form.type }}
+      bodyStyle={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1 }}
+      contentStyle={{
           position: 'fixed',
           left: '50%',
           top: '50%',
@@ -229,7 +238,7 @@ export function ScheduleModal(props: ScheduleModalProps) {
           zIndex: 61,
           overflow: 'hidden',
         }}
-      >
+    >
         {/* header: the title and a quiet close. Escape still closes; it no longer needs a keycap. */}
         <div style={{ display: 'flex', flex: 'none', alignItems: 'center', gap: 8, padding: '16px 14px 0 22px' }}>
           <span style={{ fontSize: 16, fontWeight: 620, color: 'var(--proto-ink)' }}>{editing ? L.scEditSchedule : L.scNewSchedule}</span>
@@ -425,7 +434,6 @@ export function ScheduleModal(props: ScheduleModalProps) {
             {editing ? L.scSaveSchedule : L.scCreateSchedule}
           </Button>
         </div>
-      </div>
-    </>
+    </Modal>
   );
 }

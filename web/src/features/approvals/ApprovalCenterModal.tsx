@@ -1,7 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { ApprovalInfo } from '@cortex-agent/ui-contract';
 import { Button, EmptyState, IconButton, useToast } from '@/design';
+import { Modal } from '@/design/Modal';
 import { useVocab } from '@/i18n';
+import { failureReason } from '@/lib/failure-reason';
+import { isImeKey } from '@/lib/ime';
 import {
   defaultSelectedId,
   pendingLabel,
@@ -61,6 +64,11 @@ interface ApprovalCenterViewProps {
   armed: boolean;
   feedback: string;
   pending: boolean;
+  /** The list's first load is still running: say so instead of "all clear". */
+  loading?: boolean;
+  /** The list failed to load: say so, with a retry, instead of "all clear". */
+  loadFailed?: boolean;
+  onRetryLoad?: () => void;
   onSelect: (id: string) => void;
   onClose: () => void;
   onArm: () => void;
@@ -80,28 +88,21 @@ function ApprovalCenterView(props: ApprovalCenterViewProps) {
   const selected = entries.find((e) => e.id === selectedId) ?? null;
   const detail = selected ? toDetail(selected, L) : null;
 
+  // The shell (prototype L1319) is the shared Radix dialog in bare chrome: it owns aria-modal, the
+  // focus trap, initial focus and focus restore. Escape and the backdrop still close it, but never
+  // while an input method is composing; a typed rejection reason survives the close (see container).
   return (
-    <>
-      {/* backdrop (prototype L1292) */}
-      <div
-        onClick={props.onClose}
-        style={{
-          position: 'fixed',
-          inset: 0,
-          background: 'var(--overlay-scrim)',
-          backdropFilter: 'var(--material-scrim-filter)',
-          WebkitBackdropFilter: 'var(--material-scrim-filter)',
-          zIndex: 60,
-          animation: 'cxfade .18s ease',
-        }}
-      />
-      {/* shell (prototype L1319) */}
-      <div
-        data-approval-center=""
-        role="dialog"
-        aria-label={L.approvals}
-        data-approval-selected={selected?.id ?? ''}
-        style={{
+    <Modal
+      chrome="bare"
+      size="custom"
+      open
+      showClose={false}
+      title={L.approvals}
+      onOpenChange={(next) => { if (!next) props.onClose(); }}
+      onEscapeKeyDown={(event) => { if (isImeKey(event)) event.preventDefault(); }}
+      contentDataAttributes={{ 'data-approval-center': '', 'data-approval-selected': selected?.id ?? '' }}
+      bodyStyle={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}
+      contentStyle={{
           position: 'fixed',
           left: '50%',
           top: '50%',
@@ -124,7 +125,7 @@ function ApprovalCenterView(props: ApprovalCenterViewProps) {
           display: 'flex',
           flexDirection: 'column',
         }}
-      >
+    >
         {/* header (prototype L1320-1327) */}
         <div
           style={{
@@ -174,7 +175,14 @@ function ApprovalCenterView(props: ApprovalCenterViewProps) {
 
         {/* body (prototype L1328) */}
         <div style={{ flex: 1, display: 'flex', overflow: 'hidden', minHeight: 0 }}>
-          {!hasItems && <EmptyState className="m-auto" icon={ALL_CLEAR_ICON} title={L.aprEmptyTitle} />}
+          {!hasItems && props.loadFailed && (
+            <EmptyState className="m-auto" title={L.apLoadFailed}
+              action={<Button data-action="retry-load" onClick={() => props.onRetryLoad?.()}>{L.cmRetry}</Button>} />
+          )}
+          {!hasItems && !props.loadFailed && props.loading && (
+            <div className="m-auto" role="status" data-approval-loading="" style={META_TEXT}>{L.apLoading}</div>
+          )}
+          {!hasItems && !props.loadFailed && !props.loading && <EmptyState className="m-auto" icon={ALL_CLEAR_ICON} title={L.aprEmptyTitle} />}
           {hasItems && (
             <>
               <PendingList
@@ -200,8 +208,7 @@ function ApprovalCenterView(props: ApprovalCenterViewProps) {
             </>
           )}
         </div>
-      </div>
-    </>
+    </Modal>
   );
 }
 
@@ -541,42 +548,31 @@ export function ApprovalCenterModal({ open, onClose }: { open: boolean; onClose:
   const queue = useApprovalQueue({ enabled: open });
 
   const [rawSelectedId, setRawSelectedId] = useState<string | null>(null);
-  const [armed, setArmed] = useState(false);
-  const [feedback, setFeedback] = useState('');
+  // The reject box is open for one approval at a time; what was typed is kept per approval and
+  // survives switching cards and closing the center, until that decision goes through.
+  const [armedId, setArmedId] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
   const selectedId = defaultSelectedId(queue.entries, rawSelectedId);
+  const armed = !!selectedId && armedId === selectedId;
+  const feedback = selectedId ? drafts[selectedId] ?? '' : '';
 
-  const resetDeny = () => {
-    setArmed(false);
-    setFeedback('');
+  const forget = (id: string) => {
+    setArmedId((current) => (current === id ? null : current));
+    setDrafts(({ [id]: _dropped, ...rest }) => rest);
+  };
+  const decided = (id: string, title: string, tone: 'done' | 'failed') => {
+    forget(id);
+    toast({ title, tone });
+  };
+  const failed = (title: string) => (error: unknown) => {
+    toast({ title, description: failureReason(error), tone: 'failed' });
   };
   const approve = (id: string) => {
-    void queue.approve(id)
-      .then(() => toast({ title: L.apToastApproved, tone: 'done' }), () => undefined)
-      .finally(resetDeny);
+    void queue.approve(id).then(() => decided(id, L.apToastApproved, 'done'), failed(L.apToastApproveFailed));
   };
   const reject = (id: string) => {
-    void queue.reject(id, feedback)
-      .then(() => toast({ title: L.apToastRejected, tone: 'failed' }), () => undefined)
-      .finally(resetDeny);
+    void queue.reject(id, drafts[id] ?? '').then(() => decided(id, L.apToastRejected, 'failed'), failed(L.apToastRejectFailed));
   };
-
-  // reset transient deny state whenever the overlay opens/closes or the selection changes
-  useEffect(() => {
-    if (!open) resetDeny();
-  }, [open]);
-  useEffect(() => {
-    resetDeny();
-  }, [selectedId]);
-
-  // Escape closes (prototype esc chip + keyboard)
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -587,13 +583,16 @@ export function ApprovalCenterModal({ open, onClose }: { open: boolean; onClose:
       armed={armed}
       feedback={feedback}
       pending={queue.isPending}
+      loading={queue.loading}
+      loadFailed={!!queue.error}
+      onRetryLoad={queue.retry}
       onSelect={setRawSelectedId}
       onClose={onClose}
-      onArm={() => setArmed(true)}
-      onCancel={resetDeny}
+      onArm={() => { if (selectedId) setArmedId(selectedId); }}
+      onCancel={() => { if (selectedId) forget(selectedId); }}
       onApprove={approve}
       onReject={reject}
-      onFeedback={setFeedback}
+      onFeedback={(value) => { if (selectedId) setDrafts((prev) => ({ ...prev, [selectedId]: value })); }}
     />
   );
 }

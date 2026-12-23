@@ -36,7 +36,7 @@ vi.mock('@tanstack/react-query', () => {
   return { useQueryClient: () => queryClient };
 });
 
-import { LiveEventsProvider, useLiveConnection } from './LiveEventsProvider';
+import { LIVE_STALE_AFTER_HIDDEN_MS, LiveEventsProvider, useLiveConnection } from './LiveEventsProvider';
 
 let seen: ReturnType<typeof useLiveConnection> = { connState: 'idle', hasConnected: false, reconnectEpoch: 0 };
 
@@ -161,14 +161,46 @@ describe('LiveEventsProvider — recovery from a terminal stream error', () => {
     act(() => r.unmount());
   });
 
-  it('ignores a wake while the stream is healthy', () => {
+  it('leaves a healthy stream alone across a short tab switch', () => {
     const r = render();
     act(() => last().onConnectionStateChange({ state: 'pending' }));
-    act(() => {
-      window.dispatchEvent(new Event('online'));
+    const hide = (state: 'hidden' | 'visible') => act(() => {
+      (document as unknown as { visibilityState: string }).visibilityState = state;
       document.dispatchEvent(new Event('visibilitychange'));
     });
+    hide('hidden');
+    act(() => void vi.advanceTimersByTime(5_000));
+    hide('visible');
     expect(h.subs).toHaveLength(1);
+    expect(h.invalidate).not.toHaveBeenCalled();
+    act(() => r.unmount());
+  });
+
+  it('reopens a stream that looks healthy after a long absence, as a reconnect, and refetches what is on screen', () => {
+    const r = render();
+    act(() => last().onConnectionStateChange({ state: 'pending' }));
+    const hide = (state: 'hidden' | 'visible') => act(() => {
+      (document as unknown as { visibilityState: string }).visibilityState = state;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    hide('hidden');
+    act(() => void vi.advanceTimersByTime(LIVE_STALE_AFTER_HIDDEN_MS + 1));
+    hide('visible');
+    expect(h.subs).toHaveLength(2);
+    expect(h.subs[0].unsubscribed).toBe(true);
+    expect(h.invalidate).toHaveBeenCalled();
+    act(() => last().onConnectionStateChange({ state: 'pending' }));
+    expect(seen.reconnectEpoch).toBe(1);
+    act(() => r.unmount());
+  });
+
+  it('reopens the stream when the network comes back, even if it never reported a drop', () => {
+    const r = render();
+    act(() => last().onConnectionStateChange({ state: 'pending' }));
+    act(() => { window.dispatchEvent(new Event('online')); });
+    expect(h.subs).toHaveLength(2);
+    act(() => last().onConnectionStateChange({ state: 'pending' }));
+    expect(seen.reconnectEpoch).toBe(1);
     act(() => r.unmount());
   });
 });

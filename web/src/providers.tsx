@@ -63,8 +63,21 @@ function useShellConfig(): { config: ReturnType<typeof readDesktopConfig>; done:
   return state;
 }
 
+/**
+ * App-wide query defaults. Freshness comes from the live stream (events invalidate what changed, and
+ * a reconnect — forced after the page was away a while — resyncs and refetches what is on screen),
+ * so a window focus need not refetch every mounted query, and a just-fetched result can be reused
+ * for 30s by the next mount. One retry keeps a real error from hiding behind ~7s of retries.
+ * Queries that set their own options keep them.
+ */
+export const QUERY_DEFAULTS = {
+  staleTime: 30_000,
+  refetchOnWindowFocus: false,
+  retry: 1,
+} as const;
+
 export function Providers({ children }: { children: ReactNode }) {
-  const [queryClient] = useState(() => new QueryClient());
+  const [queryClient] = useState(() => new QueryClient({ defaultOptions: { queries: QUERY_DEFAULTS } }));
   // In desktop / mobile shell mode the Tauri shell injects {serverUrl, token} via
   // window.__CORTEX_DESKTOP_CONFIG (baked into the init script synchronously, with an async IPC
   // refresh as a fallback); useShellConfig picks it up and switches tRPC to absolute-URL +

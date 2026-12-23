@@ -32,14 +32,21 @@ export function pendingInteractionOf(
 function useAskAnswers(actions: InteractionActions) {
   const [states, setStates] = useState<Record<string, AskAnswerState>>({});
   const stateOf = (id: string): AskAnswerState => states[id] ?? emptyAskAnswers;
-  const commit = (model: AskCardModel, next: AskAnswerState): void => {
+  /** Record the step; the last one sends the whole answer. Resolves false when that send failed —
+   *  the step is then taken back, so the same question is asked again for a retry. */
+  const commit = (model: AskCardModel, next: AskAnswerState): Promise<boolean> => {
+    const before = stateOf(model.requestId);
     setStates((prev) => ({ ...prev, [model.requestId]: next }));
-    if (askComplete(model, next)) actions.answerQuestion(model.requestId, mergedAnswers(model, next));
+    if (!askComplete(model, next)) return Promise.resolve(true);
+    return actions.answerQuestion(model.requestId, mergedAnswers(model, next)).then((ok) => {
+      if (!ok) setStates((prev) => ({ ...prev, [model.requestId]: before }));
+      return ok;
+    });
   };
-  const answerCurrent = (model: AskCardModel, label: string): void => {
+  const answerCurrent = (model: AskCardModel, label: string): Promise<boolean> => {
     const st = stateOf(model.requestId);
     const q = model.questions[currentQuestionIndex(model, st)];
-    if (q) commit(model, commitAnswer(st, q.question, label));
+    return q ? commit(model, commitAnswer(st, q.question, label)) : Promise.resolve(false);
   };
   return {
     stateOf,
@@ -50,7 +57,7 @@ function useAskAnswers(actions: InteractionActions) {
     confirmMulti: (model: AskCardModel) => {
       const st = stateOf(model.requestId);
       const q = model.questions[currentQuestionIndex(model, st)];
-      if (q && st.selected.length > 0) commit(model, confirmSelected(st, q.question));
+      if (q && st.selected.length > 0) void commit(model, confirmSelected(st, q.question));
     },
   };
 }
@@ -120,15 +127,22 @@ export function useMobileInteractions(input: {
   const askIndex = askModel ? currentQuestionIndex(askModel, ask.stateOf(askModel.requestId)) : 0;
 
   const submit = (text: string): boolean => {
+    let sent: Promise<boolean>;
     if (rejectArmed) {
-      input.actions.rejectPlan(rejectingId!, text);
-      setRejectingId(null);
+      const planId = rejectingId!;
+      sent = input.actions.rejectPlan(planId, text).then((ok) => {
+        // Reject mode stays armed on failure, so the kept text is still feedback, not a new message.
+        if (ok) setRejectingId((current) => (current === planId ? null : current));
+        return ok;
+      });
     } else if (askModel) {
-      ask.answerCurrent(askModel, text);
+      sent = ask.answerCurrent(askModel, text);
     } else {
       return false;
     }
-    input.setText('');
+    // The composer empties only once the answer went through, and only if it still holds what was
+    // sent; a failure (reported by the actions) leaves the text in place for a retry.
+    void sent.then((ok) => { if (ok) input.setText((current) => (current.trim() === text ? '' : current)); });
     return true;
   };
 

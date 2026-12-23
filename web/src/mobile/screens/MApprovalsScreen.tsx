@@ -8,7 +8,9 @@ import { mobileHeaderBack } from '@/mobile/mobile-navigation';
 // pending plan approvals are listed and counted too; tapping one opens its plan page to decide.
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { useLang } from '@/i18n';
+import { useLang, useVocab } from '@/i18n';
+import { useToastOptional } from '@/design/Toast';
+import { failureReason } from '@/lib/failure-reason';
 import { useCurrentProject } from '@/features/projects/CurrentProjectProvider';
 import { defaultSelectedId } from '@/features/approvals/approval-center-vm';
 import { useApprovalQueue } from '@/features/approvals/useApprovalQueue';
@@ -20,6 +22,8 @@ import { notificationTargetId } from './m-notification-routing';
 // Expansion and feedback belong to the mobile surface, not the shared queue.
 function useRouteExpansion(cards: ReturnType<typeof buildMApprovalsVm>['cards']) {
   const location = useLocation();
+  const L = useVocab();
+  const toast = useToastOptional();
   const targetId = notificationTargetId(new URLSearchParams(location.search).get('approvalId')) ?? null;
   const [rawExpandedId, setRawExpandedId] = useState<string | null>(targetId);
   const [feedback, setFeedback] = useState('');
@@ -32,11 +36,20 @@ function useRouteExpansion(cards: ReturnType<typeof buildMApprovalsVm>['cards'])
     setFeedback('');
     setRawExpandedId(id);
   };
-  const settle = (decision: Promise<void>) => {
-    void decision.catch(() => undefined).finally(() => setFeedback(''));
+  // The typed feedback is cleared only once the decision went through; a failure says so and keeps
+  // it, with the card still open, for a retry.
+  const settle = (decision: Promise<void>, failedTitle: string) => {
+    void decision.then(
+      () => setFeedback(''),
+      (error: unknown) => toast?.toast({ title: failedTitle, description: failureReason(error), tone: 'failed' }),
+    );
   };
 
-  return { expandedId, feedback, expand, setFeedback, settle };
+  return {
+    expandedId, feedback, expand, setFeedback,
+    approve: (decision: Promise<void>) => settle(decision, L.apToastApproveFailed),
+    reject: (decision: Promise<void>) => settle(decision, L.apToastRejectFailed),
+  };
 }
 
 export function MApprovalsScreen() {
@@ -54,8 +67,8 @@ export function MApprovalsScreen() {
     vm={vm} expandedId={selection.expandedId} feedback={selection.feedback}
     busy={queue.isPending} onBack={() => mobileHeaderBack(navigate, '/m/project')}
     onExpand={selection.expand} onFeedback={selection.setFeedback}
-    onApprove={(id) => selection.settle(queue.approve(id))}
-    onReject={(id, draft) => selection.settle(queue.reject(id, draft))}
+    onApprove={(id) => selection.approve(queue.approve(id))}
+    onReject={(id, draft) => selection.reject(queue.reject(id, draft))}
     onOpenPlan={(plan) => navigate(`/m/session/${plan.sessionId}/plan/${plan.requestId}`)}
   />;
 }

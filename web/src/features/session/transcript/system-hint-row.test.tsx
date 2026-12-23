@@ -76,7 +76,7 @@ describe('team origins', () => {
     act(() => hint('worker-result').props.onClick());
     expect(hint('worker-result').props['aria-expanded']).toBe(true);
     const body = r.root.find((n) => n.type === 'div' && n.props['data-system-origin-body'] !== undefined);
-    const text = JSON.stringify(body.findByType(ChatMarkdown).props.text);
+    const text = JSON.stringify(body.findByType(ChatMarkdown.type).props.text);
     expect(text).toContain('full table follows');
     expect(text).not.toContain('system-reminder');
     act(() => r.unmount());
