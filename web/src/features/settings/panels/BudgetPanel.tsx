@@ -29,6 +29,7 @@ import {
 } from '@/features/settings/vm/budget-vm';
 import { useBudgetWriter } from '@/features/settings/controllers/useBudgetWriter';
 import { useBudgetSpend, useProjectList } from '@/features/settings/controllers/useConfigSnapshot';
+import { isImeKey } from '@/lib/ime';
 
 // Desktop Budget panel — a live-write settings surface. A scope selector switches between the
 // global limits and a per-project override; both the daily and the monthly limit are editable in
@@ -131,7 +132,7 @@ function LimitControl(props: Pick<LimitRowProps, 'field' | 'draft' | 'pending' |
         value={props.draft} disabled={props.pending}
         onChange={(event) => props.onDraft(event.target.value)}
         onKeyDown={(event) => {
-          if (!props.pending && event.key === 'Enter') props.onApply();
+          if (!props.pending && event.key === 'Enter' && !isImeKey(event)) props.onApply();
         }}
         placeholder={L.stBudgetCustomPlaceholder} data-budget-input={props.field}
         style={{ ...S_CONTROL_STYLE, width: 92 }}

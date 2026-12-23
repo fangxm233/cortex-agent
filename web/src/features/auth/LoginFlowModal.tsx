@@ -22,6 +22,7 @@ import {
   type LoginFlowController,
   type LoginFlowTarget,
 } from './useLoginFlowController';
+import { isImeKey } from '@/lib/ime';
 
 export type { LoginFlowTarget } from './useLoginFlowController';
 
@@ -210,7 +211,7 @@ function PromptInput({ prompt, value, onChange, onSubmit }: {
   prompt: PendingPrompt; value: string; onChange: (value: string) => void; onSubmit: () => void;
 }) {
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+    if (event.key !== 'Enter' || isImeKey(event)) return;
     event.preventDefault();
     onSubmit();
   };

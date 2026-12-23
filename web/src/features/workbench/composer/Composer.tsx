@@ -34,6 +34,7 @@ import { ChatDropOverlay } from './ChatDropOverlay';
 import { ComposerPathMenu } from './ComposerPathMenu';
 import { PathBrowserPanel } from './PathBrowserPanel';
 import { AllowedPathsChip } from './AllowedPaths';
+import { isImeKey } from '@/lib/ime';
 
 // Composer — a unified card: full-width input on top, one toolbar row below. The toolbar keeps the
 // ＋ menu (attach · local slash commands) on the left and the model chip, context
@@ -275,7 +276,7 @@ export function Composer({
   // ↑↓ move through the open palette, ⏎ / Tab take the highlighted row. A disabled row falls
   // through to the ordinary submit, which says why it cannot run.
   const onSlashKey = (e: React.KeyboardEvent<HTMLTextAreaElement>): boolean => {
-    if (slashSuggestions.length === 0 || e.nativeEvent?.isComposing) return false;
+    if (slashSuggestions.length === 0 || isImeKey(e)) return false;
     const count = slashSuggestions.length;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
@@ -294,6 +295,8 @@ export function Composer({
   };
 
   const onKey = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
+    // The input method owns Enter/Escape while it composes: Enter picks a candidate, Escape drops it.
+    if (isImeKey(e)) return;
     if (pathMenu.onKey(e) || onSlashKey(e)) return;
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();

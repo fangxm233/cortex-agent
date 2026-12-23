@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Reac
 import { useBackDismiss } from './use-back-dismiss';
 import { MobileOverlayPortal } from './mobile-overlay-host';
 import { useSheetHeight } from './use-sheet-height';
+import { isImeKey } from '@/lib/ime';
 
 const SHEET_MS = 300; // entrance, snap-back, and fling-out share this duration
 const SHEET_EASE = 'cubic-bezier(.32,.72,0,1)';
@@ -63,7 +64,7 @@ function useSheetEscape(onDismiss: () => void): void {
     const id = Symbol('sheet');
     openSheets.push(id);
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || openSheets.at(-1) !== id) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || isImeKey(event) || openSheets.at(-1) !== id) return;
       event.preventDefault();
       dismissRef.current();
     };
