@@ -43,6 +43,34 @@ test('fan-out order — handlers called in subscription-registration order', () 
     'handlers must fire in the order they were subscribed');
 });
 
+test('fan-out order — typed and wildcard handlers interleave in registration order', () => {
+  const bus = new EventBus();
+  const order: string[] = [];
+  bus.subscribe('*', () => { order.push('w1'); });
+  bus.subscribe('rate-limit.changed', () => { order.push('t1'); });
+  bus.subscribe('agent.completed' as never, () => { order.push('other'); });
+  bus.subscribe('*', () => { order.push('w2'); });
+  bus.subscribe('rate-limit.changed', () => { order.push('t2'); });
+
+  bus.publish({ type: 'rate-limit.changed' });
+
+  assert.deepEqual(order, ['w1', 't1', 'w2', 't2']);
+});
+
+test('unsubscribe — inside a handler skips nothing already snapshotted, and removes for later publishes', () => {
+  const bus = new EventBus();
+  const order: string[] = [];
+  const first = bus.subscribe('rate-limit.changed', () => { order.push('a'); first.unsubscribe(); second.unsubscribe(); });
+  const second = bus.subscribe('rate-limit.changed', () => { order.push('b'); });
+  const wild = bus.subscribe('*', () => { order.push('w'); });
+
+  bus.publish({ type: 'rate-limit.changed' });
+  wild.unsubscribe();
+  bus.publish({ type: 'rate-limit.changed' });
+
+  assert.deepEqual(order, ['a', 'b', 'w']);
+});
+
 // ── (b) handler error doesn't block + emits meta event ───────────────────
 
 test('handler error — does not block subsequent handlers and emits event-bus.handler-failed', () => {
