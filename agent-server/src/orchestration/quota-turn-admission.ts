@@ -10,7 +10,7 @@ import { registerSessionRecord } from '@domain/sessions/session-lifecycle.js';
 import { sessionStore, effectiveBackendSessionId } from '@store/session-registry-repo.js';
 import { pendingInjectionRepo } from '@store/pending-injection-repo.js';
 import type { DeferredDeliveryItem, DeferredDeliveryTarget } from '@store/deferred-delivery-repo.js';
-import type { AgentRunnerCtx } from './agent-runner-ctx.js';
+import type { AgentRunnerCtx, QuotaTurnContext } from './agent-runner-ctx.js';
 import { deferredDeliveries, deliveryPurpose, quotaGatePurpose, type DeliveryPurpose } from './deferred-delivery.js';
 import { publishQuotaPause, publishDeliveryUncertain } from './quota-delivery-notices.js';
 import { publishSessionMessage, publishSessionMessageUnsent } from './session-events.js';
@@ -18,7 +18,7 @@ import { orchestrationBus } from './runtime.js';
 import { collectTurnFiles } from './turn/turn-prep.js';
 import { downloadMessageFiles } from './routing/file-handler.js';
 
-export interface QuotaTurnContext { target: DeferredDeliveryTarget | null; selection: EngineSelection }
+export type { QuotaTurnContext } from './agent-runner-ctx.js';
 export interface QuotaTurnDeps {
   context(channel: string): Promise<QuotaTurnContext>;
   ensureTarget(ctx: AgentRunnerCtx): Promise<DeferredDeliveryTarget>;
@@ -74,20 +74,28 @@ const defaultDeps: QuotaTurnDeps = {
   },
 };
 
+/** The routing pass's quota context, read once and kept on the message. */
+async function turnContext(ctx: AgentRunnerCtx, deps: QuotaTurnDeps): Promise<QuotaTurnContext> {
+  ctx.quotaContext ??= await deps.context(ctx.channel);
+  return ctx.quotaContext;
+}
+
 /** Check durable source ownership before trying live delivery, without applying a quota gate. */
 export async function alreadyDeferredAutomatic(ctx: AgentRunnerCtx, deps: QuotaTurnDeps = defaultDeps): Promise<boolean> {
   if (deliveryPurpose(ctx.message) !== 'automatic' || ctx.deferredBatch || ctx.queuedDelivery) return false;
-  const { target } = await deps.context(ctx.channel);
-  return !!target && !!await deps.hasItem?.(deliveryItemId(ctx, target));
+  const { target } = await turnContext(ctx, deps);
+  const deferred = !!target && !!await deps.hasItem?.(deliveryItemId(ctx, target));
+  if (!deferred && target) ctx.notAlreadyDeferred = true;
+  return deferred;
 }
 
 /** True means durably held, not delivered/consumed. Failures propagate to the source's outbox. */
 export async function admitOrDeferTurn(ctx: AgentRunnerCtx, deps: QuotaTurnDeps = defaultDeps): Promise<boolean> {
-  const context = await deps.context(ctx.channel);
+  const context = await turnContext(ctx, deps);
   if (await rejectChangedTarget(ctx, context.target, deps)) return true;
   const purpose = deliveryPurpose(ctx.message);
   if (purpose === 'automatic' && !ctx.deferredBatch && !ctx.queuedDelivery && context.target
-    && await deps.hasItem?.(deliveryItemId(ctx, context.target))) return true;
+    && !ctx.notAlreadyDeferred && await deps.hasItem?.(deliveryItemId(ctx, context.target))) return true;
   const pause = deps.pause(context.selection, quotaGatePurpose(ctx.message));
   const backlog = purpose === 'automatic' && !ctx.deferredBatch && !ctx.queuedDelivery && context.target
     && await deps.hasWaiting(context.target.sessionId);
@@ -155,7 +163,7 @@ function deliveryItemId(ctx: AgentRunnerCtx, target: DeferredDeliveryTarget): st
 
 export async function persistQueuedAutomatic(ctx: AgentRunnerCtx): Promise<boolean> {
   if (deliveryPurpose(ctx.message) !== 'automatic' || ctx.deferredBatch) return true;
-  const target = (await quotaTurnContext(ctx.channel)).target ?? await ensureTurnTarget(ctx);
+  const target = (await turnContext(ctx, defaultDeps)).target ?? await ensureTurnTarget(ctx);
   const raw = ctx.message.raw as { deliveryId?: string; deliveryOrigin?: string };
   const inserted = await deferredDeliveries.defer({
     id: deliveryItemId(ctx, target), target,

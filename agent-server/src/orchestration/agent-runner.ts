@@ -61,6 +61,7 @@ export class AgentRunner {
   }
 
   async route(ctx: AgentRunnerCtx): Promise<void> {
+    forgetAdmissionContext(ctx);
     const mutationRelease = ctx.mutationRelease ?? await acquireTurnMutationLock(ctx.channel);
     const loadPlatformFiles = createPlatformFileLoader(ctx);
     let queued = false;
@@ -114,6 +115,8 @@ export class AgentRunner {
   ): Promise<void> {
     try {
       if (!await claimQueuedDelivery(ctx)) return;
+      // Time passed in the queue: admission reads the session binding afresh.
+      forgetAdmissionContext(ctx);
       if (await this._admit(ctx)) return;
       await this._execute(ctx, mutationRelease, loadPlatformFiles);
     } catch (error) {
@@ -321,6 +324,12 @@ function createPlatformFileLoader(ctx: AgentRunnerCtx): PlatformFileLoader {
     pending ??= downloadMessageFiles(ctx.message, ctx.hasFiles, ctx.adapter);
     return pending;
   };
+}
+
+/** The quota context is per routing pass; a new pass reads it again. */
+function forgetAdmissionContext(ctx: AgentRunnerCtx): void {
+  delete ctx.quotaContext;
+  delete ctx.notAlreadyDeferred;
 }
 
 /** Only opening turns use the outbox; successful normal live injections retain their existing ACK path. */
