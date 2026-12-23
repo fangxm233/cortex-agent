@@ -86,9 +86,12 @@ answers with `worker_send`. The lead decides on its own judgement and asks you w
 `cortex_ask_user` when it is unsure what you would want. When you talk to a worker directly, it asks
 you in its replies.
 
-**Roster.** While a lead has active workers or unread updates, each of its turns opens with a
+**Roster.** The first turn of a lead that has active workers or unread updates opens with a
 short `[Team]` block: a few working rules, one line per active worker (status, brief, last report,
-and whether you have talked to it), one line counting the inactive ones, and any unread updates. A
+and whether you have talked to it), one line counting the inactive ones, and any unread updates.
+Later turns repeat only what changed: the roster when a worker's status, brief or report changed,
+and the unread updates when there are any. The rules come back after context compaction and after
+an update that changes them. A
 worker with no turn running that still holds an open waitpoint or a running
 [monitor](./monitors.md) is listed as waiting on external, not idle. A worker's first turn opens with
 a `[Worker]` block telling it who its lead is and how to report to it. The block comes back on the
