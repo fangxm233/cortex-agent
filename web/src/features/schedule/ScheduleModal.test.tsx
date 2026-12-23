@@ -11,11 +11,23 @@ vi.mock('@/design', async () => ({
   ),
 }));
 
+const modal = vi.hoisted(() => ({ props: null as any, confirm: vi.fn() }));
+vi.mock('@/design/Modal', async () => ({
+  ...(await vi.importActual<typeof import('@/design/Modal')>('@/design/Modal')),
+  Modal: (props: any) => {
+    modal.props = props;
+    return <div role="dialog" aria-label={props.title} style={props.contentStyle} {...props.contentDataAttributes}>{props.children}</div>;
+  },
+}));
+vi.mock('@/design/dialog-store', async () => ({
+  ...(await vi.importActual<typeof import('@/design/dialog-store')>('@/design/dialog-store')),
+  confirmDialog: modal.confirm,
+}));
+
 import { ScheduleModal } from './ScheduleModal';
 
 const selection = { backend: 'pi' as const, provider: 'deepseek', model: 'flash', thinking: 'xhigh', connection: null };
 
-let onWindowKeyDown: ((event: { key: string; defaultPrevented: boolean }) => void) | null;
 
 function mount(
   form: ScheduleForm,
@@ -53,13 +65,8 @@ function pick(renderer: ReactTestRenderer, field: string, value: string | number
 }
 
 beforeEach(() => {
-  onWindowKeyDown = null;
-  vi.stubGlobal('window', {
-    addEventListener: vi.fn((type: string, handler: typeof onWindowKeyDown) => {
-      if (type === 'keydown') onWindowKeyDown = handler;
-    }),
-    removeEventListener: vi.fn(),
-  });
+  modal.props = null;
+  modal.confirm.mockReset();
 });
 
 describe('ScheduleModal custom selections', () => {
@@ -130,14 +137,45 @@ describe('ScheduleModal custom selections', () => {
     ]);
   });
 
-  it('keeps the modal open when an inner Select consumes Escape', () => {
+  it('closes on Escape with nothing changed, but never on an input method\'s Escape', () => {
     const onCancel = vi.fn();
     mount(defaultScheduleForm(null), vi.fn(), 'create', onCancel);
+    const composing = { key: 'Escape', isComposing: true, preventDefault: vi.fn() };
+    modal.props.onEscapeKeyDown(composing);
+    expect(composing.preventDefault).toHaveBeenCalled();
+    const plain = { key: 'Escape', preventDefault: vi.fn() };
+    modal.props.onEscapeKeyDown(plain);
+    expect(plain.preventDefault).not.toHaveBeenCalled();
+    act(() => modal.props.onOpenChange(false));
+    expect(onCancel).toHaveBeenCalledOnce();
+  });
 
-    act(() => { onWindowKeyDown?.({ key: 'Escape', defaultPrevented: true }); });
+  it('asks before Escape discards edits, and a click outside keeps them', async () => {
+    const onCancel = vi.fn();
+    const form = defaultScheduleForm(null);
+    const renderer = mount(form, vi.fn(), 'create', onCancel);
+    const edited = { ...form, message: 'check the build' };
+    act(() => renderer.update(
+      <LangProvider>
+        <ScheduleModal form={edited} mode="create" editableFields={editableScheduleFields('create', form.type)}
+          onChange={vi.fn()} onCancel={onCancel} onCreate={() => {}} valid pending={false}
+          modelOptions={scheduleModelOptions(undefined, undefined, selection)} thinkingOptions={['']}
+          now={new Date('2030-01-01T00:00:00.000Z')} />
+      </LangProvider>,
+    ));
+    const outside = { preventDefault: vi.fn() };
+    modal.props.onPointerDownOutside(outside);
+    expect(outside.preventDefault).toHaveBeenCalled();
+
+    modal.confirm.mockResolvedValueOnce(false);
+    const keep = { key: 'Escape', preventDefault: vi.fn() };
+    await act(async () => { modal.props.onEscapeKeyDown(keep); });
+    expect(keep.preventDefault).toHaveBeenCalled();
+    expect(modal.confirm).toHaveBeenCalledOnce();
     expect(onCancel).not.toHaveBeenCalled();
 
-    act(() => { onWindowKeyDown?.({ key: 'Escape', defaultPrevented: false }); });
+    modal.confirm.mockResolvedValueOnce(true);
+    await act(async () => { modal.props.onEscapeKeyDown({ key: 'Escape', preventDefault: vi.fn() }); });
     expect(onCancel).toHaveBeenCalledOnce();
   });
 });

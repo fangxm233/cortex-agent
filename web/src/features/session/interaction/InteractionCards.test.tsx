@@ -7,6 +7,13 @@ import { emptyDeskAsk, type AskCardModel, type PlanCardModel } from './interacti
 
 vi.mock('./useInteractionTtl', () => ({ useTtlSeconds: () => 60 }));
 vi.mock('@/design/ChatMarkdown', () => ({ ChatMarkdown: ({ text }: { text: string }) => <div>{text}</div> }));
+const modal = vi.hoisted(() => ({ props: null as any }));
+vi.mock('@/design/Modal', () => ({
+  Modal: (props: any) => {
+    modal.props = props;
+    return <div role="dialog" aria-label={props.title} style={props.contentStyle}>{props.children}</div>;
+  },
+}));
 
 const copy = en;
 const ask: AskCardModel = {
@@ -96,7 +103,10 @@ describe('interaction presentation', () => {
     const tree = mount(<PlanReadOverlay model={plan} copy={copy} onClose={onClose}
       onApprove={onApprove} onRequestChanges={vi.fn()} />);
     expect(tree.root.findByProps({ role: 'dialog' }).props.style.backdropFilter).toBe('var(--glass-filter)');
-    act(() => addEventListener.mock.calls[0][1]({ key: 'Escape' }));
+    const composing = { key: 'Escape', isComposing: true, preventDefault: vi.fn() };
+    modal.props.onEscapeKeyDown(composing);
+    expect(composing.preventDefault).toHaveBeenCalled();
+    act(() => modal.props.onOpenChange(false));
     expect(onClose).toHaveBeenCalledOnce();
     const progressBars = tree.root.findAll((node) => node.type === 'div' && node.props.style?.height === 3);
     expect(progressBars).toHaveLength(1);
