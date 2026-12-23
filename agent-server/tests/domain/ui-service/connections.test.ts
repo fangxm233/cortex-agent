@@ -5,11 +5,11 @@ import * as path from 'node:path';
 import { test, vi } from 'vitest';
 import { EventBus } from '../../../src/events/event-bus.js';
 
-import { handleConnectionsList } from '../../../src/domain/ui-service/query/connections.js';
+import { handleConnectionsEndpoint, handleConnectionsList } from '../../../src/domain/ui-service/query/connections.js';
 import { handleConnectionsRemove, handleConnectionsUpsert } from '../../../src/domain/ui-service/mutate/connections.js';
 import { createUiService, redactMutationAuditArgs } from '../../../src/domain/ui-service/ui-service.js';
 import {
-  connectionsListInput, connectionsRemoveInput, connectionsUpsertInput,
+  connectionsEndpointInput, connectionsListInput, connectionsRemoveInput, connectionsUpsertInput,
 } from '../../../src/domain/ui-service/input-schemas.js';
 import type { UiServiceDeps } from '../../../src/domain/ui-service/types.js';
 
@@ -119,4 +119,22 @@ test('connection input schemas gate the shape before the handler runs', () => {
   assert.equal(connectionsUpsertInput.safeParse({ ...CUSTOM, models: [] }).success, false);
   assert.equal(connectionsUpsertInput.safeParse({ kind: 'pi-override', provider: 'openai' }).success, false);
   assert.equal(connectionsUpsertInput.safeParse({ ...RELAY, kind: 'other' }).success, false);
+});
+
+test('connections.endpoint shows a built-in provider\'s own URL and the override stored for it', async () => {
+  const file = tmpFile();
+  const deps = {
+    ...depsWith(file),
+    piBuiltinBaseUrls: async () => new Map([['openai', 'https://api.openai.com/v1']]),
+  } as UiServiceDeps;
+  const before = await createUiService(deps).query('connections.endpoint', { provider: 'openai' });
+  assert.deepEqual(before, {
+    ok: true,
+    data: { provider: 'openai', defaultBaseUrl: 'https://api.openai.com/v1', baseUrl: null, overrideKeyed: false, editable: true },
+  });
+
+  await handleConnectionsUpsert(deps, { kind: 'pi-override', provider: 'openai', baseUrl: 'https://relay.example/v1' });
+  const after = await handleConnectionsEndpoint(deps, { provider: 'openai' });
+  assert.equal(after.baseUrl, 'https://relay.example/v1');
+  assert.equal(connectionsEndpointInput.safeParse({ provider: 'open ai' }).success, false);
 });

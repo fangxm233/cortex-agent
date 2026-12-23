@@ -106,9 +106,18 @@ function ManageActions(props: ManageProps) {
         : L.accountsLogout}
     </SLinkAction>
   )) : [];
+  // A provider's endpoint belongs with its API key; its accounts all share it.
+  const endpoint = props.backend === 'pi' && props.handlers.onEndpoint && props.loginTypes.includes('api_key') ? (
+    <SLinkAction key="endpoint" tone="muted" data-auth-action="endpoint" data-backend={props.backend}
+      data-provider={props.provider} disabled={props.handlers.disabled}
+      onClick={() => props.handlers.onEndpoint?.(props.provider)}>
+      {L.endpointEdit}
+    </SLinkAction>
+  ) : null;
   return (
     <span style={ACTIONS_STYLE}>
       {logins}
+      {endpoint}
       {logouts}
       {props.external && logouts.length === 0 ? <ExternalNote /> : null}
     </span>

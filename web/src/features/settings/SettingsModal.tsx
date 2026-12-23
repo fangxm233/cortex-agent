@@ -318,9 +318,9 @@ const INDEPENDENT_PANEL_RENDERERS: Partial<Record<SettingsSectionKey, Independen
 };
 
 function IndependentSettingsPanel(props: IndependentPanelProps) {
-  const { openLogin } = useLoginFlow();
+  const { openLogin, openEndpoint } = useLoginFlow();
   if (props.section === 'accounts') {
-    return <AccountsPanel onLogin={openLogin} />;
+    return <AccountsPanel onLogin={openLogin} onEndpoint={openEndpoint} />;
   }
   const render = INDEPENDENT_PANEL_RENDERERS[props.section];
   return render ? render(props) : null;

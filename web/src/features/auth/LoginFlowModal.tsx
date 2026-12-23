@@ -8,6 +8,9 @@ import { openExternalUrl } from '@/lib/external-navigation';
 import { useMobileLayout } from '@/lib/use-mobile-layout';
 import { MSelect } from '@/design/MSelect';
 import { ProviderIcon } from './ProviderIcon';
+import { ProviderEndpointField } from './ProviderEndpointField';
+import { loginShowsEndpoint } from './endpoint-vm';
+import { useEndpointForm, type EndpointForm } from './useProviderEndpoint';
 import {
   authTypeLabel,
   buildLoginFlowVm,
@@ -238,12 +241,16 @@ function PromptField({ prompt, value, onChange, onSubmit }: {
   );
 }
 
-function PromptBody({ state, value, onChange, onSubmit }: {
+function PromptBody({ state, value, onChange, onSubmit, endpoint }: {
   state: LoginFlowState; value: string; onChange: (value: string) => void; onSubmit: () => void;
+  /** The provider's endpoint, edited beside its API key. */
+  endpoint?: ReactNode;
 }) {
   const prompt = state.pendingPrompt!;
   const notice = state.notice;
-  const field = <PromptField prompt={prompt} value={value} onChange={onChange} onSubmit={onSubmit} />;
+  const field = endpoint
+    ? <div className="min-w-0 space-y-2g"><PromptField prompt={prompt} value={value} onChange={onChange} onSubmit={onSubmit} />{endpoint}</div>
+    : <PromptField prompt={prompt} value={value} onChange={onChange} onSubmit={onSubmit} />;
   if (notice?.kind === 'auth_url') {
     return (
       <div className="min-w-0">
@@ -288,16 +295,18 @@ function usePromptValue(flowId: string | null, prompt: PendingPrompt | null): [s
   return [value, next => setEntry({ id, value: next })];
 }
 
-function LoginBody({ vm, controller, value, setValue, submit }: {
+function LoginBody({ vm, controller, value, setValue, submit, endpoint }: {
   vm: LoginFlowVm; controller: LoginFlowController;
-  value: string; setValue: (value: string) => void; submit: () => void;
+  value: string; setValue: (value: string) => void; submit: () => void; endpoint?: ReactNode;
 }) {
   const state = controller.latest;
   const content: Record<LoginFlowVm['kind'], () => ReactNode> = {
     starting: () => <StatusLine>{vm.message}</StatusLine>,
     running: () => <StatusLine>{vm.message}</StatusLine>,
     notice: () => (state?.notice ? <StandaloneNotice notice={state.notice} provider={state.provider} /> : null),
-    prompt: () => (state ? <PromptBody state={state} value={value} onChange={setValue} onSubmit={submit} /> : null),
+    prompt: () => (state
+      ? <PromptBody state={state} value={value} onChange={setValue} onSubmit={submit} endpoint={endpoint} />
+      : null),
     done: () => (
       <p data-auth-success role="status"
         className="rounded-[var(--r-card)] bg-pill-done-bg px-1.5g py-1g font-medium text-state-done">{vm.message}</p>
@@ -313,8 +322,8 @@ function LoginBody({ vm, controller, value, setValue, submit }: {
   );
 }
 
-function LoginFooter({ vm, controller, canSubmit, submit, close, L }: {
-  vm: LoginFlowVm; controller: LoginFlowController; canSubmit: boolean;
+function LoginFooter({ vm, controller, canSubmit, busy, submit, close, L }: {
+  vm: LoginFlowVm; controller: LoginFlowController; canSubmit: boolean; busy: boolean;
   submit: () => void; close: () => void; L: Vocab;
 }) {
   const cancel = <Button data-action="auth-cancel" onClick={close}>{L.cancel}</Button>;
@@ -330,8 +339,8 @@ function LoginFooter({ vm, controller, canSubmit, submit, close, L }: {
   if (vm.kind !== 'prompt') return cancel;
   return <>
     {cancel}
-    <Button data-action="auth-submit" variant="primary" disabled={!canSubmit || controller.responding} onClick={submit}>
-      {controller.responding ? <Spinner /> : null}{L.authLoginSubmit}
+    <Button data-action="auth-submit" variant="primary" disabled={!canSubmit || busy} onClick={submit}>
+      {busy ? <Spinner /> : null}{L.authLoginSubmit}
     </Button>
   </>;
 }
@@ -353,7 +362,8 @@ function LoginTitle({ target, label, L }: { target: LoginFlowTarget | null; labe
   );
 }
 
-function MobileLoginSheet({ title, titleText, body, footer, inProgress, onClose, closeLabel }: {
+/** The login dialog's phone form, shared by the other small auth dialogs. */
+export function MobileLoginSheet({ title, titleText, body, footer, inProgress, onClose, closeLabel }: {
   title: ReactNode; titleText: string; body: ReactNode; footer: ReactNode;
   inProgress: boolean; onClose: () => void; closeLabel: string;
 }) {
@@ -374,6 +384,13 @@ function MobileLoginSheet({ title, titleText, body, footer, inProgress, onClose,
   );
 }
 
+/** An API-key login to one of PI's own providers also sets where that provider's traffic goes. */
+function useLoginEndpoint(open: boolean, target: LoginFlowTarget | null): EndpointForm | null {
+  const provider = target?.backend === 'pi' && target.authType === 'api_key' ? target.provider : null;
+  const form = useEndpointForm(provider, open && !!provider);
+  return loginShowsEndpoint(form.endpoint) ? form : null;
+}
+
 export function LoginFlowModal({ open, onClose, target, onDone }: LoginFlowModalProps) {
   const L = useVocab();
   const isMobile = useMobileLayout();
@@ -382,13 +399,23 @@ export function LoginFlowModal({ open, onClose, target, onDone }: LoginFlowModal
   const vm = buildLoginFlowVm({ state: controller.latest, label: label ?? '', startError: controller.startError }, L);
   const prompt = vm.kind === 'prompt' ? controller.latest?.pendingPrompt ?? null : null;
   const [value, setValue] = usePromptValue(controller.latest?.flowId ?? null, prompt);
-  const canSubmit = !!prompt && canSubmitPrompt(prompt, value);
-  const submit = () => { if (canSubmit && !controller.responding) controller.respond(value); };
+  const endpoint = useLoginEndpoint(open, target);
+  const canSubmit = !!prompt && canSubmitPrompt(prompt, value) && (endpoint?.valid ?? true);
+  const busy = controller.responding || !!endpoint?.saving;
+  // A changed endpoint is saved first, so the key is then sent to the endpoint the user chose.
+  const submit = () => {
+    if (!canSubmit || busy) return;
+    if (!endpoint?.dirty) return controller.respond(value);
+    void endpoint.save().then(saved => { if (saved) controller.respond(value); });
+  };
   const inProgress = IN_PROGRESS.has(vm.kind);
   const title = <LoginTitle target={target} label={label} L={L} />;
   const titleText = label ? fmt(L.authLoginTitle, { provider: label }) : L.authLoginTitleGeneric;
-  const body = <LoginBody vm={vm} controller={controller} value={value} setValue={setValue} submit={submit} />;
-  const footer = <LoginFooter vm={vm} controller={controller} canSubmit={canSubmit} submit={submit} close={onClose} L={L} />;
+  const endpointField = endpoint
+    ? <ProviderEndpointField form={endpoint} onEnter={submit} disabled={busy} />
+    : undefined;
+  const body = <LoginBody vm={vm} controller={controller} value={value} setValue={setValue} submit={submit} endpoint={endpointField} />;
+  const footer = <LoginFooter vm={vm} controller={controller} canSubmit={canSubmit} busy={busy} submit={submit} close={onClose} L={L} />;
   if (isMobile) {
     return open ? <MobileLoginSheet title={title} titleText={titleText} body={body} footer={footer}
       inProgress={inProgress} onClose={onClose} closeLabel={L.authLoginClose} /> : <></>;

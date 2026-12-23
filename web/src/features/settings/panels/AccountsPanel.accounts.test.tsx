@@ -68,9 +68,13 @@ vi.mock('@tanstack/react-query', async importOriginal => ({
 
 import { AccountsPanel } from './AccountsPanel';
 
-function mount(): ReactTestRenderer {
+function mount(onEndpoint?: (provider: string) => void): ReactTestRenderer {
   let renderer!: ReactTestRenderer;
-  act(() => { renderer = create(<LangProvider><AccountsPanel onLogin={(target) => harness.loginCalls.push(target)} /></LangProvider>); });
+  act(() => {
+    renderer = create(<LangProvider>
+      <AccountsPanel onLogin={(target) => harness.loginCalls.push(target)} onEndpoint={onEndpoint} />
+    </LangProvider>);
+  });
   return renderer;
 }
 
@@ -162,5 +166,18 @@ describe('named accounts in Settings → Accounts', () => {
     expect(harness.loginCalls).toEqual([{
       backend: 'pi', provider: 'openai', authType: 'oauth', newAccount: 'Lab', label: 'OpenAI (Lab)',
     }]);
+  });
+
+  it('offers a PI provider\'s endpoint beside its key, where the host edits endpoints', () => {
+    const opened: string[] = [];
+    const renderer = mount(provider => opened.push(provider));
+    const endpoint = renderer.root.findAll(node => node.props['data-auth-action'] === 'endpoint' && node.type === 'button');
+    expect(endpoint.map(node => node.props['data-provider'])).toEqual(['openai']);
+    expect(rowText(renderer, 'openai')).toContain('Endpoint');
+    act(() => { endpoint[0]!.props.onClick(); });
+    expect(opened).toEqual(['openai']);
+
+    const plain = mount();
+    expect(plain.root.findAll(node => node.props['data-auth-action'] === 'endpoint')).toHaveLength(0);
   });
 });
