@@ -12,7 +12,10 @@ vi.mock('@domain/runs/observers/resume-recorder.js', async (importOriginal) => (
   recordDirectResume: (...args: unknown[]) => mockRecordDirectResume(...args),
 }));
 
-import { holdBackgroundContinuation } from '../../src/orchestration/turn/background-hold.js';
+import {
+  holdBackgroundContinuation, renderBackgroundRow, type HoldRenderer,
+} from '../../src/orchestration/turn/background-hold.js';
+import { isBackgroundRowEvent } from '../../src/orchestration/transcript-sink.js';
 import { webHoldRenderer } from '../../src/orchestration/turn/hold-render-web.js';
 import { sessionHolds } from '../../src/core/session-holds.js';
 import { getOrchestrationRuntime, setOrchestrationRuntime } from '../../src/orchestration/runtime.js';
@@ -55,11 +58,12 @@ function makeHarness() {
   let observer: RunObserver | null = null;
   let claimed = false;
   const run = {
-    claimBackgroundTranscript(): void { claimed = true; },
+    claimBackgroundRender(): void { claimed = true; },
     subscribe(o: RunObserver): () => void { observer = o; return () => { observer = null; }; },
   };
 
-  // The turn's transcript sink: the hold forwards every background row to it unchanged.
+  // The run's transcript recorder (the turn's sink): it writes every background row, after the
+  // hold's renderer has shown it (`renderBackgroundRow`), as `turn.ts` does.
   const forwarded: RunEvent[] = [];
   const transcript: RunObserver = {
     onEvent(event: RunEvent): void {
@@ -77,14 +81,18 @@ function makeHarness() {
     sessionId,
     userMessage: 'do the long thing',
     track: (d) => track.push(d),
-    transcript,
-    renderer: webHoldRenderer({
-      publishNotice: (text, level, action) => { notices.push({ text, level, action }); },
-    }),
+    renderer,
+  });
+  const renderer: HoldRenderer = webHoldRenderer({
+    publishNotice: (text, level, action) => { notices.push({ text, level, action }); },
   });
 
   const emit = (event: RunEvent): void => {
     assert.ok(observer, 'no observer subscribed — the hold did not install');
+    if (isBackgroundRowEvent(event)) {
+      if (renderBackgroundRow(renderer, event)) transcript.onEvent(event);
+      return;
+    }
     observer!.onEvent(event);
   };
 
@@ -117,7 +125,7 @@ test('hold: running task → holds (running+backgroundRunning), busy +1, subscri
   assert.deepEqual(h.statuses, [{ running: true, backgroundRunning: true }], 'held state published');
   assert.deepEqual(h.track, [+1], 'busy bracket +1');
   assert.ok(h.subscribed, 'subscribed to the run');
-  assert.ok(h.claimedTranscript, 'claims the background transcript so nothing double-writes it');
+  assert.ok(h.claimedTranscript, 'claims the background rendering so the ledger does not stream it again');
 });
 
 test('hold: nothing remaining → no hold, no publish (defensive re-guard)', async () => {

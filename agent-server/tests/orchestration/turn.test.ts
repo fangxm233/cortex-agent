@@ -33,8 +33,8 @@ function fakeRun(result: Promise<AgentResult>, capabilities = new Set<Capability
     id: 'run-turn', executionId: 'exec-turn', status: 'running', phase: 'foreground', numTurns: null,
     backendSessionId: 'backend-turn', capabilities, result, settled: result,
     steer: async () => 'refused', respondToDialog: () => false, cancel: () => {},
-    subscribe: () => () => {}, backgroundTranscriptOwned: false,
-    claimBackgroundTranscript: () => {}, ingestExternal: () => false,
+    subscribe: () => () => {}, transcriptRecorded: false, backgroundRendered: false, markTranscriptRecorded: () => {},
+    claimBackgroundRender: () => {}, ingestExternal: () => false,
   } as unknown as AgentRun;
 }
 
