@@ -2,7 +2,7 @@ import { useEffect, useRef, type CSSProperties } from 'react';
 import { PlusGlyph } from '@/design';
 import { StarredSessionGroup } from '@/features/session/list/StarredSessionGroup';
 import type { ConnectionStatus } from '@/features/connection/connection-status';
-import { MScreen, MTabHeader, type MTabTitleMenu, MScrollBody, MGroupLabel, MEmpty, MC, M_FLOAT_BOTTOM, M_GUTTER, M_NUM, M_TAB_BODY_PADDING } from '@/mobile/ui/kit';
+import { MScreen, MTabHeader, type MTabTitleMenu, MScrollBody, MGroupLabel, MEmpty, MLoadState, MC, M_FLOAT_BOTTOM, M_GUTTER, M_NUM, M_TAB_BODY_PADDING, type MLoadStatus } from '@/mobile/ui/kit';
 import { fmt, useVocabOptional } from '@/i18n';
 import { sessionSections, type MSessionRow, type MSessionSectionKey, type MSessionStatus } from './m-session-list-vm';
 
@@ -240,14 +240,22 @@ function ListEnd({ onReach }: { onReach: () => void }) {
   return <div ref={ref} data-session-list-end="" style={{ height: 1, flex: 'none' }} />;
 }
 
-function SessionListBody({ rows, more, stars, empty, onOpen }: {
+function SessionListBody({ rows, more, stars, empty, load, onOpen }: {
   rows: MSessionRow[];
   more?: MSessionListMore;
   stars?: MSessionListStars;
   empty: string;
+  load?: MSessionListLoad;
   onOpen: (id: string) => void;
 }) {
   const L = useVocabOptional();
+  if (load && load.status !== 'ready') {
+    return (
+      <MScrollBody gap={0} padding={M_TAB_BODY_PADDING}>
+        <MLoadState status={load.status} onRetry={load.onRetry} />
+      </MScrollBody>
+    );
+  }
   return (
     <MScrollBody gap={0} padding={M_TAB_BODY_PADDING}>
       {stars && <StarredSessionGroup projectId={stars.projectId} count={stars.rows.length}
@@ -269,6 +277,8 @@ function SessionListBody({ rows, more, stars, empty, onOpen }: {
 }
 
 type MSessionListStars = { projectId: string; rows: MSessionRow[]; expanded: boolean; onToggle: () => void };
+/** Whether the list has arrived; while it has not, the body says loading or failed, not empty. */
+export type MSessionListLoad = { status: MLoadStatus; onRetry: () => void };
 /** Only the project's first sessions are loaded: `onReachEnd` loads the next page. */
 export type MSessionListMore = { onReachEnd: () => void };
 type MSessionListScheduled = { unread: number; onOpen: () => void };
@@ -287,8 +297,9 @@ export interface MSessionListProject {
   onSwitch: () => void;
 }
 
-export function MSessionListView({ rows, more, stars, presence, project, projects, newLabel, scheduled, onOpen, onNew }: {
+export function MSessionListView({ rows, more, stars, load, presence, project, projects, newLabel, scheduled, onOpen, onNew }: {
   rows: MSessionRow[];
+  load?: MSessionListLoad;
   more?: MSessionListMore;
   stars?: MSessionListStars;
   /** Live link state → the brand tile's presence dot. */
@@ -312,7 +323,7 @@ export function MSessionListView({ rows, more, stars, presence, project, project
   return (
     <MScreen label="1a sessions" floatingHeader overlay={fab}
       header={<SessionListHeader title={L.sessions} presence={presence} project={project} projects={projects} scheduled={scheduled} />}>
-      <SessionListBody rows={rows} more={more} stars={stars} empty={L.slEmpty} onOpen={onOpen} />
+      <SessionListBody rows={rows} more={more} stars={stars} empty={L.slEmpty} load={load} onOpen={onOpen} />
     </MScreen>
   );
 }

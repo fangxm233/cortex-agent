@@ -16,6 +16,7 @@ import { useCurrentProject } from '@/features/projects/CurrentProjectProvider';
 import { draftStorageKey, saveDraft } from '@/features/session/composer/composer-draft';
 import { defaultSelectedId } from '@/features/approvals/approval-center-vm';
 import { buildIssuePrompt, toIssueDetail } from '@/features/issues/issues-vm';
+import { mLoadStatus } from '@/mobile/ui/kit';
 import { MIssuesView } from './MIssuesView';
 
 export function MIssuesScreen() {
@@ -47,6 +48,7 @@ export function MIssuesScreen() {
       cards={cards}
       expandedId={expandedId}
       busy={busy}
+      load={{ status: mLoadStatus(listQuery), onRetry: () => { void listQuery.refetch(); } }}
       onBack={() => mobileHeaderBack(navigate, '/m/project')}
       onExpand={setExpandedId}
       onDelete={(id) => currentProjectId && del.mutate({ projectId: currentProjectId, id })}
