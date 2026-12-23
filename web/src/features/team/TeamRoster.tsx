@@ -135,7 +135,9 @@ function WorkerRow({ worker, question, now, touch, hover, setHover, onOpen }: {
   );
 }
 
-/** One row per worker, attention first; inactive workers fold away at the bottom, dimmed. */
+/** One row per worker, attention first; inactive workers fold away at the bottom, dimmed. With no
+ *  active worker left the fold starts open (the phone still offers the list then) and the title
+ *  counts the inactive ones, so the list never opens on "Team · 0" and an empty body. */
 export function TeamRosterList({ roster, questions, touch = false, onOpen }: {
   roster: TeamRoster;
   /** Pending questions of the sessions waiting on the user, by sessionId. */
@@ -147,7 +149,8 @@ export function TeamRosterList({ roster, questions, touch = false, onOpen }: {
   const L = useVocabOptional();
   const now = useNowTick(true, NOW_TICK_MS);
   const [hover, setHover] = useState<string | null>(null);
-  const [showInactive, setShowInactive] = useState(false);
+  const dormant = roster.active.length === 0;
+  const [showInactive, setShowInactive] = useState(dormant);
   const row = (w: SessionInfo) => (
     <WorkerRow key={w.sessionId} worker={w} question={questions[w.sessionId] ?? null} now={now} touch={touch}
       hover={hover} setHover={setHover} onOpen={onOpen} />
@@ -156,7 +159,7 @@ export function TeamRosterList({ roster, questions, touch = false, onOpen }: {
   return (
     <div data-team-list="" role="group" aria-label={L.wbTeamWorkers}>
       <div style={{ ...meta, display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, padding: '6px 10px 8px' }}>
-        <span style={{ fontWeight: 600, color: 'var(--proto-ink-2)' }}>{fmt(L.wbTeamPanelTitle, { n: roster.active.length })}</span>
+        <span style={{ fontWeight: 600, color: 'var(--proto-ink-2)' }}>{fmt(L.wbTeamPanelTitle, { n: dormant ? roster.inactive.length : roster.active.length })}</span>
         <span style={{ ...ELLIPSIS, color: 'var(--proto-faint)' }}>{L.wbTeamPanelHint}</span>
       </div>
       {roster.active.map(row)}
@@ -168,7 +171,8 @@ export function TeamRosterList({ roster, questions, touch = false, onOpen }: {
             style={{
               ...meta, fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 4, border: 0,
               background: 'transparent', cursor: 'pointer', borderRadius: 'var(--r-chip)',
-              padding: touch ? '12px 10px' : '6px 10px 4px',
+              padding: touch ? '12px 10px' : '6px 10px 4px', minHeight: touch ? 44 : undefined,
+              width: touch ? '100%' : undefined, boxSizing: 'border-box',
             }}>
             {fmt(L.wbTeamInactive, { n: roster.inactive.length })}
             <Chevron open={showInactive} />
