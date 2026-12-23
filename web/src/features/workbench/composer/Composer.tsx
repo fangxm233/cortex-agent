@@ -35,6 +35,8 @@ import { ComposerPathMenu } from './ComposerPathMenu';
 import { PathBrowserPanel } from './PathBrowserPanel';
 import { AllowedPathsChip } from './AllowedPaths';
 import { isImeKey } from '@/lib/ime';
+import { useMobileLayout } from '@/lib/use-mobile-layout';
+import { focusComposerOnOpen } from './composer-focus';
 
 // Composer — a unified card: full-width input on top, one toolbar row below. The toolbar keeps the
 // ＋ menu (attach · local slash commands) on the left and the model chip, context
@@ -188,6 +190,14 @@ export function Composer({
   useDismissMenu(browsing, closeBrowser, closeBrowser);
   // Quoting is a step toward replying: the cursor goes where the reply is written.
   useEffect(() => { if (quote) inputRef.current?.focus(); }, [quote]);
+  // Opening a conversation (another session, or New conversation) is a step toward replying too —
+  // on the desktop only: on a phone or touch screen it would raise the keyboard over the transcript.
+  const mobileLayout = useMobileLayout();
+  const mobileLayoutRef = useRef(mobileLayout);
+  mobileLayoutRef.current = mobileLayout;
+  useEffect(() => {
+    focusComposerOnOpen(inputRef.current, mobileLayoutRef.current);
+  }, [sessionId, draftReloadToken]);
   useEffect(() => { setSlashErrorKey(null); }, [composer, composerSend.identity]);
   const slashSuggestions = slashOpen ? composerSend.slashSuggestions : [];
   // The highlight goes back to the first row whenever the typed text narrows or changes the list.
