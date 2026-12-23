@@ -1,6 +1,6 @@
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 'react';
 import { PlusGlyph } from '@/design';
-import { MC, MONO } from '@/design/mobile-tokens';
+import { MC, MONO, M_SAFE_BOTTOM } from '@/design/mobile-tokens';
 import { useVocabOptional } from '@/i18n';
 
 export function composerLineCount(value: string): number {
@@ -140,7 +140,7 @@ type ComposerCardProps = MComposerProps & {
 };
 
 const composerShellStyle: CSSProperties = {
-  position: 'absolute', left: 12, right: 12, bottom: 'calc(20px + env(safe-area-inset-bottom))',
+  position: 'absolute', left: 12, right: 12, bottom: `calc(20px + ${M_SAFE_BOTTOM})`,
   zIndex: 4,
 };
 
@@ -260,7 +260,7 @@ export interface ComposerFullscreenProps {
 const fullscreenShellStyle: CSSProperties = {
   position: 'absolute', inset: 0, zIndex: 6, background: MC.backdrop, padding: '8px 10px',
   paddingTop: 'calc(8px + env(safe-area-inset-top))',
-  paddingBottom: 'calc(8px + env(safe-area-inset-bottom))', boxSizing: 'border-box', display: 'flex',
+  paddingBottom: `calc(8px + ${M_SAFE_BOTTOM})`, boxSizing: 'border-box', display: 'flex',
 };
 const fullscreenCardStyle: CSSProperties = {
   flex: 1, minWidth: 0, position: 'relative', display: 'flex', flexDirection: 'column', overflow: 'hidden',

@@ -1,3 +1,4 @@
+import { M_SAFE_BOTTOM } from '@/design/mobile-tokens';
 import { useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { useVocabOptional, type Vocab } from '@/i18n';
 import { MScreen, MDrillHeader, MScrollBody, MGroup, MC, M_NUM } from '@/mobile/ui/kit';
@@ -148,7 +149,7 @@ function FixedComposer({ copy, busy, onAdd }: { copy: Vocab; busy: boolean; onAd
     setText('');
   };
   return (
-    <form data-notes-fixed-composer="" onSubmit={submit} style={{ flex: 'none', borderTop: `1px solid ${MC.divider}`, background: MC.card, display: 'flex', alignItems: 'center', gap: 8, padding: '10px 14px calc(10px + env(safe-area-inset-bottom))' }}>
+    <form data-notes-fixed-composer="" onSubmit={submit} style={{ flex: 'none', borderTop: `1px solid ${MC.divider}`, background: MC.card, display: 'flex', alignItems: 'center', gap: 8, padding: `10px 14px calc(10px + ${M_SAFE_BOTTOM})` }}>
       <div style={{ flex: 1, minWidth: 0, height: 44, borderRadius: 'var(--r-control)', border: `1.5px solid ${MC.hairline}`, background: 'var(--material-inset-bg)', display: 'flex', alignItems: 'center', gap: 9, padding: '0 14px', boxSizing: 'border-box' }}>
         <span style={{ width: 16, height: 16, borderRadius: '50%', border: `1.5px solid ${MC.hairline}`, boxSizing: 'border-box' }} />
         <input value={text} onChange={(event) => setText(event.target.value)} placeholder={copy.noteInputPlaceholder} aria-label={copy.noteInputPlaceholder} style={{ flex: 1, minWidth: 0, border: 0, outline: 0, background: 'transparent', fontSize: 16, color: MC.ink }} />

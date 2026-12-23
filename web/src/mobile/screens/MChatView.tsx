@@ -1,3 +1,4 @@
+import { M_SAFE_BOTTOM } from '@/design/mobile-tokens';
 import { ChatMediaProvider } from '@/features/media/ChatMediaProvider';
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import type { SessionInfo, WaitpointInfo } from '@cortex-agent/ui-contract';
@@ -657,7 +658,7 @@ function MChatTranscript({ props, shellHeight, tailHeight, onShowOriginal, onOpe
   // legibly, so the composer's blur samples the ground rather than smeared text. The fade ends at the
   // shell top (its 20px offset + measured height), and the tail clearance keeps the last row 52px
   // clear of it, so a transcript scrolled to the end stays fully opaque.
-  const fadeEdge = `calc(100% - ${shellHeight + 20}px - env(safe-area-inset-bottom))`;
+  const fadeEdge = `calc(100% - ${shellHeight + 20}px - ${M_SAFE_BOTTOM})`;
   // Hide text beneath the floating header stack; fade in across the 12px clearance under it.
   // Only the transcript is masked, leaving the floating title and its glass unchanged.
   const transcriptFade = `linear-gradient(to bottom, transparent ${HEADER_BOTTOM}, #000 ${TRANSCRIPT_TOP}, #000 calc(${fadeEdge} - 48px), transparent ${fadeEdge})`;
@@ -676,11 +677,11 @@ function MChatTranscript({ props, shellHeight, tailHeight, onShowOriginal, onOpe
           <SessionStateLine running={!!props.live} touch />
           {props.systemLines?.map((t, i) => <SystemLine key={i} text={t} />)}
           {/* Tail clearance for the floating composer, which no longer takes flow height. */}
-          <div data-composer-clearance style={{ height: `calc(${tailHeight}px + env(safe-area-inset-bottom))`, flex: 'none' }} />
+          <div data-composer-clearance style={{ height: `calc(${tailHeight}px + ${M_SAFE_BOTTOM})`, flex: 'none' }} />
         </div>
       </div>
-      <UnseenJumpPill target={unseen.target} onJump={unseen.jump} touch bottom={`calc(${shellHeight + 30}px + env(safe-area-inset-bottom))`} />
-      <JumpToBottomButton shown={toLatest.shown} onJump={toLatest.jump} touch right={16} bottom={`calc(${shellHeight + 30}px + env(safe-area-inset-bottom))`} />
+      <UnseenJumpPill target={unseen.target} onJump={unseen.jump} touch bottom={`calc(${shellHeight + 30}px + ${M_SAFE_BOTTOM})`} />
+      <JumpToBottomButton shown={toLatest.shown} onJump={toLatest.jump} touch right={16} bottom={`calc(${shellHeight + 30}px + ${M_SAFE_BOTTOM})`} />
     </>
   );
 }

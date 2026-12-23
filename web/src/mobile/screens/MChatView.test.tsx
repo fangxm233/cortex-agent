@@ -152,9 +152,9 @@ describe('MChatView floating composer clearance', () => {
       for (const [measured, reserved] of [[94, 150], [154, 210], [174, 230], [238.5, 294.5], [94, 150]]) {
         act(() => { height = measured; resize(); });
         expect(renderer.root.findByProps({ 'data-composer-clearance': true }).props.style.height)
-          .toBe(`calc(${reserved}px + env(safe-area-inset-bottom))`);
+          .toBe(`calc(${reserved}px + var(--cortex-safe-bottom, env(safe-area-inset-bottom)))`);
         // The transcript fade ends at the shell top and follows it as the shell grows.
-        const edge = `calc(100% - ${measured + 20}px - env(safe-area-inset-bottom))`;
+        const edge = `calc(100% - ${measured + 20}px - var(--cortex-safe-bottom, env(safe-area-inset-bottom)))`;
         const style = renderer.root.findByProps({ 'data-transcript-scroller': true }).props.style;
         expect(style.maskImage)
           .toBe(`linear-gradient(to bottom, transparent var(--chat-header-bottom), #000 calc(var(--chat-header-bottom) + 12px), #000 calc(${edge} - 48px), transparent ${edge})`);
@@ -166,7 +166,7 @@ describe('MChatView floating composer clearance', () => {
       expect(renderer.root.findByProps({ 'data-chat-header-stack': '' }).props.style.top)
         .toBe('calc(8px + env(safe-area-inset-top))');
       expect(renderer.root.findByProps({ 'data-composer-shell': true }).props.style.bottom)
-        .toBe('calc(20px + env(safe-area-inset-bottom))');
+        .toBe('calc(20px + var(--cortex-safe-bottom, env(safe-area-inset-bottom)))');
     } finally {
       act(() => renderer?.unmount());
       vi.unstubAllGlobals();

@@ -3,7 +3,7 @@
 // <MScreen> with its own header, scroll body, and optional footer.
 import { Children, Fragment, type ButtonHTMLAttributes, type CSSProperties, type ReactNode, type UIEvent, isValidElement, useLayoutEffect, useRef, useState } from 'react';
 import type { Tone } from '@/design/tone';
-import { MC, M_GUTTER, M_NUM } from '@/design/mobile-tokens';
+import { MC, M_GUTTER, M_NUM, M_SAFE_BOTTOM } from '@/design/mobile-tokens';
 import { useVocabOptional } from '@/i18n';
 
 export { MC, MONO, M_FLOAT_BOTTOM, M_GUTTER, M_NUM, M_TAB_BODY_PADDING } from '@/design/mobile-tokens';
@@ -307,7 +307,7 @@ export function MScrollBody({
       <div style={{ height: 'var(--m-header-clearance, 0px)', flex: 'none', marginBottom: -gap }} />
       {children}
       {/* Bottom gutter: rows scroll clear of the home indicator. */}
-      <div style={{ height: 'calc(20px + env(safe-area-inset-bottom))', flex: 'none' }} />
+      <div style={{ height: `calc(20px + ${M_SAFE_BOTTOM})`, flex: 'none' }} />
     </div>
   );
 }

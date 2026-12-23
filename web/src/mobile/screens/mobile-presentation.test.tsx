@@ -76,7 +76,7 @@ describe('mobile presentation', () => {
     // Rows are set apart by spacing under their section heading, not by hairlines.
     expect(body.findAll((node) => node.type === 'div' && node.props['aria-hidden'] === 'true')).toHaveLength(0);
     expect(bodyJson).toContain('var(--m-header-clearance, 0px)');
-    expect(bodyJson).toContain('calc(20px + env(safe-area-inset-bottom))');
+    expect(bodyJson).toContain('calc(20px + var(--cortex-safe-bottom, env(safe-area-inset-bottom)))');
     expect(bodyJson).not.toContain('tabbar');
     const header = tree.root.findByProps({ 'data-floating-header': 'true' });
     expect(header.props['data-scrolled']).toBe('false');

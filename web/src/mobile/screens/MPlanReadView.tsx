@@ -1,3 +1,4 @@
+import { M_SAFE_BOTTOM } from '@/design/mobile-tokens';
 import { useRef, useState } from 'react';
 import { ChatMarkdown } from '@/design/ChatMarkdown';
 import { useVocabOptional } from '@/i18n';
@@ -91,7 +92,7 @@ export function MPlanReadView({ model, onBack, onApprove, onReject }: MPlanReadV
       </div>
 
       {/* resident action bar (pending) / status stamp (sealed) — scheme L160-165 */}
-      <div style={{ flex: 'none', background: 'var(--proto-card)', borderTop: '1px solid var(--proto-line-2)', padding: '10px 14px', paddingBottom: 'calc(14px + env(safe-area-inset-bottom))' }}>
+      <div style={{ flex: 'none', background: 'var(--proto-card)', borderTop: '1px solid var(--proto-line-2)', padding: '10px 14px', paddingBottom: `calc(14px + ${M_SAFE_BOTTOM})` }}>
         {pending ? (
           <div style={{ display: 'flex', gap: 10 }}>
             <button
