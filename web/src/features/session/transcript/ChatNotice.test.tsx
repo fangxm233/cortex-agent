@@ -15,8 +15,8 @@ describe('ChatNotice', () => {
   it.each([
     {
       label: 'hard quota pause', action: { kind: 'quota-paused', reason: 'hard' },
-      en: 'Quota exhausted — new requests are waiting for reset or confirmed recovery. Human input is retained unsent without automatic retry; automatic reports stay queued. Active tools and external jobs continue.',
-      zh: '配额已耗尽，新请求需等待重置或确认恢复。人工输入保留为未发送，不会自动重试；自动报告保留在队列中。运行中的工具和外部任务继续执行。',
+      en: 'Quota exhausted — new requests are waiting for reset or confirmed recovery. Human input is retained unsent: web chats keep it for you to resend, Slack and Feishu messages are sent again once quota allows when auto-resume is on; automatic reports stay queued. Active tools and external jobs continue.',
+      zh: '配额已耗尽，新请求需等待重置或确认恢复。人工输入保留为未发送：网页对话里由你重新发送，开启自动恢复时 Slack 和飞书消息会在额度恢复后自动重发；自动报告保留在队列中。运行中的工具和外部任务继续执行。',
     },
     {
       label: 'soft quota pause', action: { kind: 'quota-paused', reason: 'soft' },

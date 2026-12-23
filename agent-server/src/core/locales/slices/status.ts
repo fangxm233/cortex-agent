@@ -21,7 +21,7 @@ export const statusEn = {
   'notify.turnComplete': 'Turn complete',
   'notify.turnFailed': 'Turn failed',
   // --- Semantic chat notices ---
-  'notify.quotaPausedHard': 'Quota exhausted — new requests are waiting for reset or confirmed recovery. Human input is retained unsent without automatic retry; automatic reports stay queued. Active tools and external jobs continue.',
+  'notify.quotaPausedHard': 'Quota exhausted — new requests are waiting for reset or confirmed recovery. Human input is retained unsent: web chats keep it for you to resend, Slack and Feishu messages are sent again once quota allows when auto-resume is on; automatic reports stay queued. Active tools and external jobs continue.',
   'notify.quotaPausedSoft': 'Automatic turns are paused at the configured quota threshold. Reports are durably queued; active work continues.',
   'notify.platformHeldUntil': 'Usage limit reached — this message is held and will be sent automatically when the quota resets (around ${at}).',
   'notify.platformHeld': 'Usage limit reached — this message is held and will be sent automatically once the quota recovers.',
@@ -89,7 +89,7 @@ export const statusZh: Record<keyof typeof statusEn, string> = {
   'notify.turnComplete': '回合完成',
   'notify.turnFailed': '回合失败',
   // --- Semantic chat notices ---
-  'notify.quotaPausedHard': '配额已耗尽，新请求需等待重置或确认恢复。人工输入保留为未发送，不会自动重试；自动报告保留在队列中。运行中的工具和外部任务继续执行。',
+  'notify.quotaPausedHard': '配额已耗尽，新请求需等待重置或确认恢复。人工输入保留为未发送：网页对话里由你重新发送，开启自动恢复时 Slack 和飞书消息会在额度恢复后自动重发；自动报告保留在队列中。运行中的工具和外部任务继续执行。',
   'notify.quotaPausedSoft': '已达到配置的配额阈值，自动轮次已暂停。报告已持久排队，正在进行的工作继续执行。',
   'notify.platformHeldUntil': '已达到用量上限：这条消息已保留，额度重置后（约 ${at}）会自动发送。',
   'notify.platformHeld': '已达到用量上限：这条消息已保留，额度恢复后会自动发送。',
