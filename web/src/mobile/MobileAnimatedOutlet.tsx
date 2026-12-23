@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useLocation, useNavigationType, useOutlet } from 'react-router-dom';
 import { mobileHomeView, mobileScreenKey } from './mobile-route-manifest';
+import { prefersReducedMotion } from '@/theme';
 import { MC } from './ui/kit';
 
 export interface Frame {
@@ -67,12 +68,6 @@ function slideAnimClasses(dir: SlideDir): { incoming: string; outgoing: string }
   return dir === 'forward'
     ? { incoming: 'animate-slide-in-right', outgoing: 'animate-slide-out-left' }
     : { incoming: 'animate-slide-in-left', outgoing: 'animate-slide-out-right' };
-}
-
-function prefersReducedMotion(): boolean {
-  return typeof window !== 'undefined'
-    && typeof window.matchMedia === 'function'
-    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
 // The layer needs its own stacking context: layers are absolute with z-index auto, so without one a
