@@ -1,6 +1,7 @@
 // @ds-adherence-ignore -- sheet chrome extracted 1:1 from scheme-mobile.dc.html (raw px/hex by
 // design §8.3). Lives in design/ because both chromes use it: the mobile screens compose it through
 // mobile/ui/kit, and shared features (login, rate limit) render it on a narrow viewport.
+import { M_SAFE_BOTTOM } from './mobile-tokens';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { useBackDismiss } from './use-back-dismiss';
 import { MobileOverlayPortal } from './mobile-overlay-host';
@@ -139,7 +140,7 @@ const SHEET_STYLE: CSSProperties = {
   // One backdrop sample for the settled sheet, never for its scrolling rows.
   background: 'var(--material-overlay-bg)', backdropFilter: 'var(--glass-filter)', WebkitBackdropFilter: 'var(--glass-filter)',
   borderRadius: 'var(--r-float) var(--r-float) 0 0', boxShadow: 'var(--material-overlay-shadow)',
-  padding: '8px 14px 36px', paddingBottom: 'calc(36px + env(safe-area-inset-bottom))', boxSizing: 'border-box',
+  padding: '8px 14px 36px', paddingBottom: `calc(36px + ${M_SAFE_BOTTOM})`, boxSizing: 'border-box',
   maxHeight: 'calc(100% - max(12px, env(safe-area-inset-top)))',
   display: 'flex', flexDirection: 'column', overflow: 'hidden', willChange: 'transform',
 };

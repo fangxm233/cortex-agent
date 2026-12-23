@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { useScreenActive } from './screen-active';
 
 // ── Android / browser back → dismiss a transient overlay (not navigate the router) ────────────────
 //
@@ -70,13 +71,17 @@ function windowBackGuardHost(): BackGuardHost {
 export function useBackDismiss(onDismiss: () => void, resetKey?: unknown): void {
   const ref = useRef(onDismiss);
   ref.current = onDismiss;
+  // A screen kept mounted behind the one on screen holds no sentinel: a back press there belongs to
+  // the screen in front. The guard re-arms when its screen comes back.
+  const active = useScreenActive();
   // A nested sheet level consumes the sentinel without unmounting the sheet. Re-arm when that level
   // changes so a second hardware-back press can dismiss the next level instead of navigating away.
   useEffect(() => {
+    if (!active) return undefined;
     let cancelled = false;
     let teardown: (() => void) | undefined;
     // StrictMode replays effects synchronously; don't push history for its discarded mount.
     queueMicrotask(() => { if (!cancelled) teardown = armBackGuard(windowBackGuardHost(), () => ref.current()); });
     return () => { cancelled = true; teardown?.(); };
-  }, [resetKey]);
+  }, [resetKey, active]);
 }

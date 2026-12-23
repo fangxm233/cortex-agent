@@ -233,6 +233,19 @@ export function applyMotionMode(mode: MotionMode): void {
   else root.setAttribute('data-motion', mode);
 }
 
+/** Whether to hold animation back right now: the app's own Motion setting (`data-motion` on the
+ *  root, see applyMotionMode), and on `system` the OS `prefers-reduced-motion`. Script-driven motion
+ *  (route slides, the typed-out reveal) asks this; CSS animation reads the same attribute in
+ *  index.css, so both agree. */
+export function prefersReducedMotion(): boolean {
+  const mode = typeof document === 'undefined' ? null : document.documentElement.getAttribute('data-motion');
+  if (mode === 'reduced') return true;
+  if (mode === 'full') return false;
+  return typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 /** `strong` leaves the attribute off: the bare `:root` in theme.css already carries its alphas, so
  *  the shipped default needs no attribute at all — and neither does the pre-React boot script. */
 export function applyGlass(level: GlassLevel): void {

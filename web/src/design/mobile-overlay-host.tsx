@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { useScreenActive } from './screen-active';
 
 const HostContext = createContext<HTMLElement | null>(null);
 
@@ -20,8 +21,12 @@ export function MobileOverlayHost({ children }: { children: ReactNode }): JSX.El
   );
 }
 
-/** Renders in place when no shell host exists (isolated tests, previews). */
-export function MobileOverlayPortal({ children }: { children: ReactNode }): JSX.Element {
+/** Renders in place when no shell host exists (isolated tests, previews). An overlay of a screen
+ *  kept mounted behind the one on screen (see screen-active) is not drawn: the shell-level layer
+ *  would otherwise show it over the screen in front. It comes back with its screen. */
+export function MobileOverlayPortal({ children }: { children: ReactNode }): JSX.Element | null {
   const host = useContext(HostContext);
+  const active = useScreenActive();
+  if (!active) return null;
   return host ? createPortal(children, host) : <>{children}</>;
 }

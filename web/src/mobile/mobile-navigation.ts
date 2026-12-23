@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import type { NavigateFunction } from 'react-router-dom';
 import { confirmDialog, dismissDialog, type ConfirmDialogOptions } from '@/design/dialog-store';
 import { listenNativeBack, safeInvoke } from '@/lib/native-bridge';
+import { useScreenActive } from '@/design/screen-active';
 import { mobileHomeView, mobileRouteParentPath, mobileRoutePath } from './mobile-route-manifest';
 
 export type MobileNavigate = (to: string, options?: { replace: boolean }) => void;
@@ -94,10 +95,13 @@ export function useMobileLeaveGuard(dirty: boolean, dialog: ConfirmDialogOptions
   const latest = useRef({ dirty, dialog });
   latest.current = { dirty, dialog };
   const guard = useCallback(async () => !latest.current.dirty || confirmDialog(latest.current.dialog), []);
+  // Only the screen on screen is being left; one kept mounted behind it asks nothing.
+  const active = useScreenActive();
   useEffect(() => {
+    if (!active) return undefined;
     leaveGuards.add(guard);
     return () => { leaveGuards.delete(guard); };
-  }, [guard]);
+  }, [guard, active]);
   return guard;
 }
 

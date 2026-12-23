@@ -1,7 +1,8 @@
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 'react';
 import { PlusGlyph } from '@/design';
-import { MC, MONO } from '@/design/mobile-tokens';
+import { MC, MONO, M_SAFE_BOTTOM } from '@/design/mobile-tokens';
 import { useVocabOptional } from '@/i18n';
+import { useBackDismiss } from '@/design/use-back-dismiss';
 
 export function composerLineCount(value: string): number {
   return value === '' ? 1 : value.split('\n').length;
@@ -140,7 +141,7 @@ type ComposerCardProps = MComposerProps & {
 };
 
 const composerShellStyle: CSSProperties = {
-  position: 'absolute', left: 12, right: 12, bottom: 'calc(20px + env(safe-area-inset-bottom))',
+  position: 'absolute', left: 12, right: 12, bottom: `calc(20px + ${M_SAFE_BOTTOM})`,
   zIndex: 4,
 };
 
@@ -260,7 +261,7 @@ export interface ComposerFullscreenProps {
 const fullscreenShellStyle: CSSProperties = {
   position: 'absolute', inset: 0, zIndex: 6, background: MC.backdrop, padding: '8px 10px',
   paddingTop: 'calc(8px + env(safe-area-inset-top))',
-  paddingBottom: 'calc(8px + env(safe-area-inset-bottom))', boxSizing: 'border-box', display: 'flex',
+  paddingBottom: `calc(8px + ${M_SAFE_BOTTOM})`, boxSizing: 'border-box', display: 'flex',
 };
 const fullscreenCardStyle: CSSProperties = {
   flex: 1, minWidth: 0, position: 'relative', display: 'flex', flexDirection: 'column', overflow: 'hidden',
@@ -323,6 +324,8 @@ function useFullscreenFocus(ref: React.RefObject<HTMLTextAreaElement>): void {
 export function ComposerFullscreen(props: ComposerFullscreenProps): JSX.Element {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   useFullscreenFocus(textareaRef);
+  // Android back collapses the editor (the text stays) rather than leaving the chat.
+  useBackDismiss(props.onCollapse);
   const insertSlash = () => props.onChange?.(props.value ? `${props.value}/` : '/');
   return (
     <div style={fullscreenShellStyle}>
