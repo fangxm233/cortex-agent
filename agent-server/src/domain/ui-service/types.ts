@@ -116,9 +116,9 @@ export type {
   LoginPendingPrompt,
   LoginPromptOption,
 } from '@domain/auth/index.js';
-import type { ConnectionView } from '@domain/connections/index.js';
+import type { ConnectionView, PiProviderEndpoint } from '@domain/connections/index.js';
 import type { ConnectionEditorDeps } from '@domain/connections/editor.js';
-export type { ConnectionKind, ConnectionView } from '@domain/connections/index.js';
+export type { ConnectionKind, ConnectionView, PiProviderEndpoint } from '@domain/connections/index.js';
 export type { CustomProviderApi } from '@domain/pi-providers/index.js';
 import type { UsageSharingSettings } from '@domain/costs/aistatus-config.js';
 export type { UsageSharingSettings } from '@domain/costs/aistatus-config.js';
@@ -1902,6 +1902,7 @@ export interface QueryReturnMap {
   'auth.status': AuthStatusSnapshot;
   'auth.flowState': LoginFlowState | null;
   'connections.list': ConnectionView[];
+  'connections.endpoint': PiProviderEndpoint;
   'usageSharing.get': UsageSharingSettings;
   'telemetry.info': TelemetryInfo;
   'models.catalog': ModelCatalogSnapshot;
@@ -2066,6 +2067,8 @@ export interface UiServiceDeps {
   syncModels?: (options: { backends?: Array<'claude' | 'pi'> }) => Promise<AuthSyncModelsReturn>;
   /** The connections file Settings edits; defaults to the host's own. */
   connectionEditor?: ConnectionEditorDeps;
+  /** PI's built-in provider URLs; defaults to the bundled catalog. */
+  piBuiltinBaseUrls?: () => Promise<ReadonlyMap<string, string>>;
   /** Directory holding the aistatus `config.yaml`; defaults to `~/.aistatus`. */
   usageSharingDir?: string;
   projectStore: {
