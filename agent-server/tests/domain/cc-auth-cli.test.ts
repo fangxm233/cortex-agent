@@ -11,6 +11,7 @@ import {
 } from '../../src/domain/auth/cc-auth-cli.js';
 
 const AUTH_URL = 'https://claude.com/cai/oauth/authorize?code=true&state=fixture';
+const AUTH_URL_CLAUDE_AI = 'https://claude.ai/oauth/authorize?code=true&state=fixture';
 const CODE = 'fixture-code#fixture-state';
 
 class FakeChild extends EventEmitter {
@@ -125,6 +126,25 @@ test('login uses claude auth login pipes, forwards code once, and verifies CLI-o
   assert.equal(JSON.stringify(status).includes(CODE), false);
 });
 
+test('login forwards the Claude.ai authorization URL, not an unrelated URL', async () => {
+  const fixture = fakeDependencies((call, index) => {
+    if (index === 0) {
+      call.child.stdout.write('https://example.com/oauth/authorize?state=unrelated\n');
+      call.child.stdout.write(`If the browser didn't open, visit:\n${AUTH_URL_CLAUDE_AI}\n`);
+      call.child.stdout.write('Paste code here if prompted > ');
+      call.child.onWrite = () => call.child.close(0);
+      return;
+    }
+    emitStatus(call, true);
+  });
+  const onAuthorization = vi.fn(async () => CODE);
+
+  const status = await loginClaudeAuth({ onAuthorization }, fixture.dependencies);
+
+  assert.deepEqual(onAuthorization.mock.calls, [[AUTH_URL_CLAUDE_AI]]);
+  assert.equal(status.loggedIn, true);
+});
+
 test('login rejects exit zero when scrubbed claude auth status is still logged out', async () => {
   const fixture = fakeDependencies((call, index) => {
     if (index === 0) {
@@ -173,9 +193,9 @@ test('login rejects when the CLI exits after prompting but before code submissio
   );
 });
 
-test('a failed login names the CLI reason without terminal codes or the pasted code', async () => {
+test.each([AUTH_URL, AUTH_URL_CLAUDE_AI])('a failed login at %s names the CLI reason without terminal codes or the pasted code', async authUrl => {
   const fixture = fakeDependencies(call => {
-    call.child.stdout.write(`${AUTH_URL}\nPaste code here if prompted > `);
+    call.child.stdout.write(`${authUrl}\nPaste code here if prompted > `);
     call.child.onWrite = () => {
       call.child.stderr.write(`\u001b[31mOAuth error: invalid code ${CODE}\u001b[0m\n\n`);
       setImmediate(() => call.child.close(1));
