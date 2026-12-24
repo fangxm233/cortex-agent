@@ -15,6 +15,7 @@ const adapter = vi.hoisted(() => ({
   status: vi.fn(),
   logout: vi.fn(),
   removeAccount: vi.fn(),
+  refreshLogin: vi.fn(),
   syncModels: vi.fn(),
   toast: vi.fn(),
 }));
@@ -36,6 +37,11 @@ vi.mock('@/lib/trpc', () => ({
       removeAccount: {
         mutationOptions: (options: object) => ({
           ...options, mutationFn: (input: unknown) => adapter.removeAccount(input),
+        }),
+      },
+      refreshLogin: {
+        mutationOptions: (options: object) => ({
+          ...options, mutationFn: (input: unknown) => adapter.refreshLogin(input),
         }),
       },
       syncModels: {

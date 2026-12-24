@@ -34,6 +34,7 @@ export const statusEn = {
   'notify.pluginsUnavailableMore': '…and ${n} more.',
   'notify.rateLimitAutoResume': 'Rate limited — this chat will resume automatically when the limit resets.',
   'notify.rateLimitFailover': 'Rate limited — this chat continues on another account now.',
+  'notify.loginFallback': '${from} needs you to log in again, so this chat now runs on ${to}. It goes back once you log in to ${from}.',
   'notify.accountFailover': '${from} is rate-limited, so this chat now runs on ${to}. It goes back to ${from} once the limit resets.',
   // --- Claude Code too old for the model ---
   'notify.claudeUpdateRequired.title': 'Claude Code update required',
@@ -102,6 +103,7 @@ export const statusZh: Record<keyof typeof statusEn, string> = {
   'notify.pluginsUnavailableMore': '……另有 ${n} 项。',
   'notify.rateLimitAutoResume': '触发限流，解除后此对话将自动续跑。',
   'notify.rateLimitFailover': '触发限流，此对话马上换一个账号继续。',
+  'notify.loginFallback': '${from} 需要重新登录，此对话现在改用 ${to}；重新登录 ${from} 后会自动切回。',
   'notify.accountFailover': '${from} 已限流，此对话已切到 ${to}；${from} 恢复后会自动切回。',
   // --- Claude Code too old for the model ---
   'notify.claudeUpdateRequired.title': '需要更新 Claude Code',

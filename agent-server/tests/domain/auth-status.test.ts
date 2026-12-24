@@ -13,6 +13,7 @@ import {
   type AuthStatusSnapshot,
   type GetAuthStatusOptions,
 } from '../../src/domain/auth/auth-status.js';
+import { clearLoginRejected, markLoginRejected } from '../../src/domain/auth/login-health.js';
 import { loadPiRuntime, PI_SDK_PACKAGE, type PiRuntimeLoadResult } from '../../src/domain/auth/pi-runtime.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -158,13 +159,13 @@ function account(snapshot: AuthStatusSnapshot, provider: string) {
 }
 
 function assertFreshAccount(snapshot: AuthStatusSnapshot): void {
-  const expiresAt = new Date(NOW_MS + 7 * DAY_MS).toISOString();
+  // PI renews the access token itself, so its expiry is not the login's.
   assert.deepEqual(account(snapshot, 'fresh'), {
     backend: 'pi', provider: 'fresh', connection: null, isDefault: true, identity: null, label: 'Fresh OAuth', capabilities: ['oauth'],
-    authType: 'oauth', state: 'logged-in', source: 'stored', expiresAt,
+    authType: 'oauth', state: 'logged-in', source: 'stored', expiresAt: null,
     refreshExpiresAt: null, inUse: true,
     credentials: [{
-      authType: 'oauth', state: 'logged-in', source: 'stored', expiresAt,
+      authType: 'oauth', state: 'logged-in', source: 'stored', expiresAt: null,
       refreshExpiresAt: null, manageable: true,
     }],
   });
@@ -233,8 +234,9 @@ function assertManageability(snapshot: AuthStatusSnapshot): void {
 function writeStateCredentials(fixture: PiFixture, secrets: string[]): void {
   writeJson(fixture.authPath, {
     fresh: { type: 'oauth', access: secrets[3], refresh: secrets[4], expires: NOW_MS + 7 * DAY_MS },
-    soon: { type: 'oauth', access: secrets[4], refresh: secrets[5], expires: NOW_MS + 7 * DAY_MS - 1 },
-    expired: { type: 'oauth', access: secrets[5], refresh: secrets[3], expires: NOW_MS - 1 },
+    // Without a refresh token the login ends with its access token.
+    soon: { type: 'oauth', access: secrets[4], refresh: '', expires: NOW_MS + 7 * DAY_MS - 1 },
+    expired: { type: 'oauth', access: secrets[5], refresh: '', expires: NOW_MS - 1 },
     'runtime-plus-stored': { type: 'api_key', key: secrets[6] },
   });
 }
@@ -358,6 +360,56 @@ test('Claude OAuth lifetime is the refresh token, not the auto-refreshed access 
     writeOAuth(NOW_MS - 1);
     assert.equal(account(await getAuthStatus(options), 'anthropic').state, 'expired');
   } finally {
+    fs.rmSync(fixture.root, { recursive: true, force: true });
+  }
+});
+
+test('a Claude login Anthropic refused to refresh reads as expired, not as signed out', async () => {
+  const fixture = createPiFixture();
+  const claudePath = path.join(fixture.root, 'claude', '.credentials.json');
+  const accountsDir = path.join(fixture.root, 'accounts');
+  // What Claude Code leaves behind: the login's record with both tokens blanked.
+  const blanked = { claudeAiOauth: { accessToken: '', refreshToken: '', expiresAt: 0, scopes: ['user:inference'], subscriptionType: 'max' } };
+  writeJson(fixture.authPath, {});
+  writeJson(claudePath, blanked);
+  writeJson(path.join(accountsDir, 'school', '.credentials.json'), blanked);
+  try {
+    const snapshot = await getAuthStatus({
+      ...baseStatusOptions(fixture, await loadFixture(fixture), claudePath),
+      inventory: {
+        ...claudeInventory(false, null),
+        accounts: () => [
+          { id: 'school', backend: 'claude', type: 'account', label: 'School' },
+          { id: 'work', backend: 'claude', type: 'account', label: 'Work' },
+        ],
+      },
+      getDefaultClaudeConnection: () => 'subscription', claudeAccountsDir: accountsDir,
+    } as GetAuthStatusOptions);
+    const claude = snapshot.accounts.filter(item => item.backend === 'claude');
+    assert.deepEqual(claude.map(item => [item.connection, item.state, item.source]), [
+      [null, 'expired', 'credentials.json'], ['school', 'expired', 'credentials.json'], ['work', 'logged-out', null],
+    ]);
+    assert.equal(claude[0]?.credentials[0]?.manageable, true, 'it can still be logged out');
+  } finally {
+    fs.rmSync(fixture.root, { recursive: true, force: true });
+  }
+});
+
+test('a PI login with a refresh token is expired only once its refresh was refused', async () => {
+  const fixture = createPiFixture();
+  writeJson(fixture.authPath, { expired: { type: 'oauth', access: 'a', refresh: 'r', expires: NOW_MS - DAY_MS } });
+  const login = { backend: 'pi' as const, provider: 'expired' };
+  const state = async () => account(await getAuthStatus(
+    baseStatusOptions(fixture, await loadFixture(fixture), path.join(fixture.root, 'missing')),
+  ), 'expired').state;
+  try {
+    assert.equal(await state(), 'logged-in');
+    markLoginRejected(login);
+    assert.equal(await state(), 'expired');
+    clearLoginRejected(login);
+    assert.equal(await state(), 'logged-in');
+  } finally {
+    clearLoginRejected(login);
     fs.rmSync(fixture.root, { recursive: true, force: true });
   }
 });

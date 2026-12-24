@@ -21,6 +21,7 @@ import { resolveRunRoute } from './config-resolver.js';
 import {
   announceFailover, loginLabel, preflightFailover, resumeFailover, type FailoverTarget,
 } from './account-failover.js';
+import { announceLoginFallback } from './login-fallback.js';
 import { AttemptNoticeTracker, assistantNoticeLevel } from './notices.js';
 import { startAttempt, type RunAttempt } from './attempt.js';
 import type { RunObserver, RunRequest, RunResult } from './request.js';
@@ -269,12 +270,25 @@ export class AgentRunImpl implements AgentRun {
     const selection = requested.backend === 'claude'
       ? { ...requested, connection: routeName(requested) } : requested;
     this.attemptValue = { index: 0, config: selection };
+    this.noteLoginFallback(selection);
     if (!getSettings().accountFailover) return selection;
     const target = preflightFailover(selection, { quotaPurpose: runQuotaPurpose(this.request.context) });
     this.noteFailover(target);
     if (!target) return selection;
     this.attemptValue = { index: 0, config: target.selection };
     return target.selection;
+  }
+
+  /** The conversation's own login needs signing in again and another one runs instead: its first run
+   *  says so, the runs after it do not. */
+  private noteLoginFallback(selection: EngineSelection): void {
+    const channel = this.request.context.channel ?? '';
+    const from = this.request.standsInFor ?? null;
+    const pair = from === null ? null : { from, to: loginLabel(selection) };
+    if (!announceLoginFallback(channel, pair) || !pair) return;
+    log.warn(`Login '${pair.from}' needs signing in again; ${channel || '(no channel)'} runs on '${pair.to}'`);
+    if (!channel.startsWith('web:')) return;
+    this.notices.observe(t('notify.loginFallback', pair), undefined, 'info');
   }
 
   /** The first run of a switch tells the session; the runs after it on the same pair do not. */

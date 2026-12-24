@@ -58,6 +58,7 @@ vi.mock('@/lib/trpc', () => {
       status: query('auth.status'),
       logout: mutation('auth.logout'),
       removeAccount: mutation('auth.removeAccount'),
+      refreshLogin: mutation('auth.refreshLogin'),
       syncModels: mutation('auth.syncModels'),
     },
     connections: {

@@ -12,7 +12,7 @@ export interface PiAccountRowDeps {
   /** The providers PI knows, for each account's capabilities. */
   providers: readonly PiProvider[];
   readStored: (providerId: string, authPath?: string) => PiCredential | undefined;
-  credentialStatus: (credential: PiCredential) => AuthCredentialStatus;
+  credentialStatus: (credential: PiCredential, account: PiAccountConnection) => AuthCredentialStatus;
   capabilities: (provider: PiProvider) => AuthType[];
   /** Whether a model on this provider is in use, by a favorite or the default. */
   inUse: (provider: string) => boolean;
@@ -37,7 +37,7 @@ function storedCredential(account: PiAccountConnection, deps: PiAccountRowDeps):
 function piAccountRow(account: PiAccountConnection, deps: PiAccountRowDeps): AuthAccountStatus {
   const provider = deps.providers.find((candidate) => candidate.id === account.provider);
   const credential = storedCredential(account, deps);
-  const status = credential ? deps.credentialStatus(credential) : null;
+  const status = credential ? deps.credentialStatus(credential, account) : null;
   return {
     backend: 'pi', provider: account.provider, connection: account.id, isDefault: false,
     label: account.label, identity: identityOf(credential),

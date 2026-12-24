@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ConfigAgentEntry, ConfigModels, EngineSelection, ModelCatalogSnapshot } from '@cortex-agent/ui-contract';
+import type { AuthAccountStatus, ConfigAgentEntry, ConfigModels, EngineSelection, ModelCatalogSnapshot } from '@cortex-agent/ui-contract';
 import { modelKey } from '@/lib/model-selection';
 import {
   agentChange, agentChipParts, agentRowSub, buildAgentOptions, buildFavoriteOptions,
@@ -245,5 +245,60 @@ describe('independent environment choices', () => {
     expect(hasAgentChoice([])).toBe(false);
     expect(hasAgentChoice(agents.slice(0, 1))).toBe(false);
     expect(hasAgentChoice(agents)).toBe(true);
+  });
+});
+
+describe('logins that have to be signed in again', () => {
+  const account = (patch: Partial<AuthAccountStatus>): AuthAccountStatus => ({
+    backend: 'claude', provider: 'anthropic', connection: null, isDefault: !patch.connection, label: 'Claude', identity: null,
+    capabilities: ['oauth'], authType: 'oauth', state: 'logged-in', source: null, expiresAt: null, refreshExpiresAt: null,
+    inUse: false, credentials: [], ...patch,
+  });
+  const expiredLogin: AuthAccountStatus['credentials'] = [{
+    authType: 'oauth', state: 'expired', source: 'credentials.json', expiresAt: null, refreshExpiresAt: null, manageable: true,
+  }];
+  const claudeOn = (connections: string[]): ModelCatalogSnapshot =>
+    ({ ...catalog, routes: [{ ...catalog.routes[0], connections }] });
+  const rows = (source: ModelCatalogSnapshot, selection: EngineSelection, accounts: AuthAccountStatus[]) =>
+    buildConnectionOptions(source, selection, 'Default', {}, accounts)
+      .map((option) => [option.id, option.label, option.active, option.login?.connection]);
+
+  it('keeps the choice when an account leaves one Claude login working', () => {
+    const school = account({ connection: 'school', label: 'School', state: 'expired' });
+    const onSchool = { ...current, connection: 'school' };
+    expect(rows(claudeOn(['subscription']), onSchool, [account({}), school])).toEqual([
+      [null, 'Default', false, undefined], ['subscription', 'subscription', false, undefined], ['school', 'School', true, 'school'],
+    ]);
+    expect(buildConnectionOptions(claudeOn(['subscription']), onSchool, 'Default', {}, [account({}), school])[2].login).toEqual({
+      backend: 'claude', provider: 'anthropic', authType: 'oauth', connection: 'school',
+      providerLabel: 'Claude Code', accountLabel: 'School',
+    });
+    expect(rows(claudeOn(['subscription']), onSchool, [account({}), { ...school, state: 'logged-out', authType: null }])).toHaveLength(3);
+    expect(rows(claudeOn(['subscription']), current, [account({}), { ...school, state: 'logged-in' }])).toEqual([]);
+  });
+
+  it('lists the default Claude login when it was refused, not when the host never had one', () => {
+    const refused = account({ credentials: expiredLogin, state: 'expired' });
+    expect(rows(claudeOn(['school']), current, [refused])).toEqual([
+      [null, 'Default', false, undefined], ['school', 'school', false, undefined], ['subscription', 'subscription', true, null],
+    ]);
+    expect(rows(claudeOn(['school']), current, [account({ state: 'logged-out' })])).toEqual([]);
+    expect(rows({ ...catalog, routes: [] }, current, [refused])).toHaveLength(2);
+  });
+
+  it('marks a Codex login where it is, the default one on the Default row', () => {
+    const codex: EngineSelection = { ...pi, provider: 'openai-codex', model: 'gpt-5' };
+    const route = { ...catalog.routes[1], provider: 'openai-codex', connections: ['openai-codex', 'team'] };
+    const team = account({ backend: 'pi', provider: 'openai-codex', connection: 'team', label: 'Team', state: 'expired' });
+    const own = account({ backend: 'pi', provider: 'openai-codex', label: 'Codex', state: 'expired', credentials: expiredLogin });
+    expect(rows({ ...catalog, routes: [route] }, codex, [team])).toEqual([[null, 'Default', true, undefined], ['team', 'Team', false, 'team']]);
+    expect(rows({ ...catalog, routes: [{ ...route, connections: ['openai-codex'] }] }, codex, [own])).toEqual([[null, 'Default', true, null]]);
+    expect(rows({ ...catalog, routes: [route] }, { ...codex, provider: 'deepseek' }, [team])).toEqual([]);
+  });
+
+  it('is not offered for a model that only another endpoint serves', () => {
+    const local = { ...catalog, routes: [{ ...catalog.routes[0], connections: ['subscription', 'qwen'], modelConnections: { 'qwen-coder': ['qwen'] } }] };
+    const school = account({ connection: 'school', label: 'School', state: 'expired' });
+    expect(rows(local, { ...current, model: 'qwen-coder' }, [school])).toEqual([]);
   });
 });

@@ -16,7 +16,7 @@ import {
 } from '@/features/settings/vm/accounts-vm';
 import { SLinkAction, SMeta, SRowGroup, S_CONTROL_STYLE } from './settings-ui';
 import {
-  ACTIONS_STYLE, AccountButton, ConfirmStrip, HealthStatus, LEAD_STYLE, META_STYLE, NAME_STYLE, Row,
+  ACTIONS_STYLE, AccountButton, ConfirmStrip, HealthStatus, LEAD_STYLE, META_STYLE, NAME_STYLE, RefreshAction, Row,
   quietExpiry, targetAttrs, type AccountRowHandlers, type LogoutConfirm,
 } from './account-row-kit';
 import { AddAccountRow, DefaultTag, NamedAccountRow, type AccountGroup } from './named-account-rows';
@@ -116,6 +116,8 @@ function ManageActions(props: ManageProps) {
   ) : null;
   return (
     <span style={ACTIONS_STYLE}>
+      {props.activeType && !props.external
+        ? <RefreshAction target={target(props.activeType)} health={props.health} handlers={props.handlers} /> : null}
       {logins}
       {endpoint}
       {logouts}

@@ -106,6 +106,8 @@ export const zhBase = {
   wbThinking: '思考强度',
   wbConnection: '连接',
   wbConnectionDefault: '默认（{connection}）',
+  wbConnectionNeedsLogin: '需要重新登录',
+  wbConnectionLapsed: '{connection} · 需要重新登录',
   wbConnectionSubscription: 'Claude 订阅',
   wbAgent: 'Agent',
   wbAgentDefault: '默认',

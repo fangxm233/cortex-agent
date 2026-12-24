@@ -251,6 +251,13 @@ export const authSyncModelsInput = z.object({
   backend: z.enum(['claude', 'pi']).optional(),
 });
 
+// auth.refreshLogin — renew a subscription login's access token without running a conversation.
+export const authRefreshLoginInput = z.object({
+  backend: z.enum(['claude', 'pi']),
+  provider: z.string().min(1),
+  connection: accountConnection,
+});
+
 export const authLogoutInput = z.object({
   backend: z.enum(['claude', 'pi']),
   provider: z.string().min(1),
@@ -1063,6 +1070,7 @@ export const mutateInputSchemas = {
   'auth.respondPrompt': authRespondPromptInput,
   'auth.cancelFlow': authCancelFlowInput,
   'auth.logout': authLogoutInput,
+  'auth.refreshLogin': authRefreshLoginInput,
   'auth.syncModels': authSyncModelsInput,
   'auth.addAccount': authAddAccountInput,
   'auth.removeAccount': authRemoveAccountInput,

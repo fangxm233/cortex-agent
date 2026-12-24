@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import {
   handleAuthCancelFlow,
+  handleAuthRefreshLogin,
   handleAuthRespondPrompt,
   handleAuthStartLogin,
   handleAuthSyncModels,
@@ -297,4 +298,16 @@ test('auth.syncModels seeds models for the reachable routes and reports what it 
     configured: true, routes: 2, defaultSet: true, favorites: [{ backend: 'claude', provider: null, model: 'opus' }],
   });
   assert.equal(calls.length, 1);
+});
+
+test('auth.refreshLogin renews the login it names and reports how that went', async () => {
+  const calls: unknown[] = [];
+  const deps = {
+    refreshLogin: async (login: unknown) => { calls.push(login); return 'rejected' as const; },
+  } as unknown as UiServiceDeps;
+
+  const result = await handleAuthRefreshLogin(deps, { backend: 'claude', provider: 'anthropic', connection: 'school' });
+
+  assert.deepEqual(result, { ok: true, data: { outcome: 'rejected' } });
+  assert.deepEqual(calls, [{ backend: 'claude', provider: 'anthropic', connection: 'school' }]);
 });

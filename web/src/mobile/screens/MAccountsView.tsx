@@ -11,7 +11,8 @@ import { MConnectionsSection, type MConnectionsProps } from './MConnectionsSecti
 export type { MConnectionsProps } from './MConnectionsSection';
 
 export function MAccountsView({
-  vm, filter, onFilter, onBack, onLogin, onEndpoint, onLogout, onRemove, actionsDisabled, connections, onRescan, rescanning,
+  vm, filter, onFilter, onBack, onLogin, onEndpoint, onLogout, onRemove, onRefresh, actionsDisabled, connections, onRescan,
+  rescanning,
 }: {
   vm: AccountsVm;
   filter: string;
@@ -23,6 +24,8 @@ export function MAccountsView({
   onLogout: (target: AccountActionTarget) => void;
   /** Deletes a named account; absent, no account can be added or deleted. */
   onRemove?: (target: AccountActionTarget) => void;
+  /** Renews a subscription login. */
+  onRefresh?: (target: AccountActionTarget) => void;
   actionsDisabled: boolean;
   connections: MConnectionsProps;
   onRescan: () => void;
@@ -30,7 +33,7 @@ export function MAccountsView({
 }) {
   const L = useVocab();
   const confirm = useLogoutConfirm();
-  const handlers = { onLogin, onLogout, onRemove, onEndpoint, disabled: actionsDisabled };
+  const handlers = { onLogin, onLogout, onRemove, onRefresh, onEndpoint, disabled: actionsDisabled };
   const trailing = (
     <MButton compact data-accounts-sync disabled={rescanning} onClick={onRescan}>{L.accountsSyncModels}</MButton>
   );

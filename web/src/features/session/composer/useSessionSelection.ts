@@ -5,11 +5,13 @@ import { useTRPC } from '@/lib/trpc';
 import { hasRoute, selectionForModel } from '@/lib/model-selection';
 import { useConnectionNames } from '@/lib/useConnectionNames';
 import { useToastOptional } from '@/design';
-import { useVocab } from '@/i18n';
+import { fmt, useVocab } from '@/i18n';
+import { useOptionalLoginFlow } from '@/features/auth/LoginFlowProvider';
+import type { LoginFlowTarget } from '@/features/auth/useLoginFlowController';
 import {
   agentChange, buildAgentOptions, buildConnectionOptions, buildModelOptions, buildFavoriteOptions,
   buildThinkingOptions, defaultConnectionLabel, connectionChange, groupModelOptions, selectionRootRows, thinkingChange,
-  type ModelOption, type SelectionPane,
+  type ConnectionLogin, type ConnectionOption, type ModelOption, type SelectionPane,
 } from '@/features/session/list/selection-menu';
 import {
   resolveTransitionAgent, resolveTransitionSelection,
@@ -88,12 +90,13 @@ function useSelectionData(input: SessionSelectionInput, open: boolean, L: Return
   const config = useQuery(trpc.config.get.queryOptions({}));
   const catalogQuery = useQuery(trpc.models.catalog.queryOptions({}, { enabled: open }));
   const names = useConnectionNames(L.wbConnectionSubscription, open);
+  const authStatus = useQuery(trpc.auth.status.queryOptions({}, { enabled: open }));
   const transition = resolveTransitionSelection(input.currentSelection, input.pendingCreatedSession, input.sessionId);
   const selection = input.isDraft ? input.draftSelection.selection : transition;
   const agentName = (input.isDraft ? input.draftSelection.agentName
     : resolveTransitionAgent(input.currentAgent, input.pendingCreatedSession, input.sessionId)) ?? null;
   return {
-    config: config.data, catalogQuery, names,
+    config: config.data, catalogQuery, names, accounts: authStatus.data?.accounts ?? [],
     effective: selection ?? config.data?.models.default ?? EMPTY_ENGINE, agentName,
   };
 }
@@ -108,7 +111,8 @@ function selectionOptions(data: ReturnType<typeof useSelectionData>, hasHistory:
   const connectionDefault = defaultConnectionLabel(catalog, effective, names, {
     withConnection: L.wbConnectionDefault, plain: L.wbThinkingDefault,
   });
-  const connectionOptions = buildConnectionOptions(catalog, effective, connectionDefault, names);
+  const connectionOptions = buildConnectionOptions(catalog, effective, connectionDefault, names, data.accounts);
+  const lapsed = connectionOptions.find((option) => option.active && option.login);
   const copy = { model: L.wbModel, thinking: L.wbThinking, connection: L.wbConnection, default: L.wbThinkingDefault, connectionDefault };
   return {
     models, catalog, agents, effective, agentName, hasHistory,
@@ -117,6 +121,7 @@ function selectionOptions(data: ReturnType<typeof useSelectionData>, hasHistory:
     thinkingOptions, connectionOptions, agentOptions: buildAgentOptions(agents, { agentName }),
     rootRows: selectionRootRows(effective, copy, {
       hasThinking: thinkingOptions.length > 1, hasConnections: connectionOptions.length > 0, connectionNames: names,
+      connectionValue: lapsed ? fmt(L.wbConnectionLapsed, { connection: lapsed.label }) : null,
     }),
     modelsReady: !data.catalogQuery.isLoading && !data.catalogQuery.data?.piPending,
     catalogLoading: data.catalogQuery.isLoading,
@@ -145,6 +150,12 @@ function useModelActions(data: ReturnType<typeof useSelectionData>, mutations: R
   return { pickModel, pickFavorite: pickModel, toggleFavorite };
 }
 
+function loginTarget(login: ConnectionLogin, L: ReturnType<typeof useVocab>): LoginFlowTarget {
+  const { providerLabel, accountLabel, ...target } = login;
+  const label = accountLabel ? fmt(L.accountsAccountName, { provider: providerLabel, account: accountLabel }) : providerLabel;
+  return { ...target, label };
+}
+
 export function useSessionSelection(input: SessionSelectionInput) {
   const L = useVocab();
   const picker = usePickerState();
@@ -153,11 +164,18 @@ export function useSessionSelection(input: SessionSelectionInput) {
   const apply = useApplySelection(input, mutations);
   const options = selectionOptions(data, !input.isDraft && input.hasHistory, L);
   const actions = useModelActions(data, mutations, apply);
+  const loginFlow = useOptionalLoginFlow();
   return {
     ...picker, ...options, ...actions, apply,
     pickAgent: (name: string | null) => apply(agentChange(options.agentOptions, data.agentName, name)),
     pickThinking: (level: string | null) => apply(thinkingChange(data.effective, level)),
-    pickConnection: (connection: string | null) => apply(connectionChange(data.effective, connection)),
+    /** Switches to the connection, or opens its login when it has to be signed in again. */
+    pickConnection: (option: ConnectionOption) => {
+      if (option.login && loginFlow) {
+        picker.setOpen(false);
+        loginFlow.openLogin(loginTarget(option.login, L));
+      } else apply(connectionChange(data.effective, option.id));
+    },
   };
 }
 
