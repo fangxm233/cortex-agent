@@ -3,6 +3,7 @@ import { MenuCard, MENU_SURFACE, MENU_BUTTON_STYLE, MENU_FOCUS, MENU_INSET, MENU
 import { PlusGlyph } from '@/design';
 import { useVocab } from '@/i18n';
 import type { SlashSuggestion } from '@/features/session/composer/composer-slash';
+import { isImeKey } from '@/lib/ime';
 
 // A slash command is something the user types, so the command column alone takes the code face.
 const CODE = 'var(--font-code)';
@@ -58,7 +59,7 @@ function useDismissMenu(open: boolean, close: () => void): void {
     if (!open || typeof window === 'undefined') return;
     const trigger = typeof document === 'undefined' ? null : document.activeElement as HTMLElement | null;
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || isImeKey(event)) return;
       close();
       if (trigger?.isConnected) trigger.focus({ preventScroll: true });
     };

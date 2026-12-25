@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import type { CostSummary } from '@cortex-agent/ui-contract';
 import { useVocabOptional, type Vocab } from '@/i18n';
-import { MScreen, MTabHeader, MScrollBody, MGroup, MGroupLabel, MC, M_NUM, M_TAB_BODY_PADDING } from '@/mobile/ui/kit';
+import { MScreen, MTabHeader, MScrollBody, MGroup, MGroupLabel, MLoadError, MC, M_NUM, M_TAB_BODY_PADDING } from '@/mobile/ui/kit';
 import { budgetPercent, formatMoney } from '@/features/overview/overview-vm';
 import { getSettingsNavIcon } from '@/features/settings/settings-nav';
 import type { MProjectSwitchRow } from './m-project-vm';
@@ -53,6 +53,8 @@ export interface MProjectViewProps {
   onNewProject: () => void;
   /** Absent for the general project, which cannot be deleted. */
   onDeleteProject?: () => void;
+  /** Set when part of the panel failed to load: a Retry line above it, so zeros don't pass for facts. */
+  loadError?: { onRetry: () => void };
 }
 
 const ICON_STROKE = {
@@ -293,6 +295,7 @@ export function MProjectView(props: MProjectViewProps) {
   return (
     <MScreen label="1e projects" floatingHeader header={header}>
       <MScrollBody gap={0} padding={M_TAB_BODY_PADDING}>
+        {props.loadError && <MLoadError inline onRetry={props.loadError.onRetry} />}
         <PrimaryProjectSection props={props} />
         <ProjectSwitchSection props={props} />
       </MScrollBody>

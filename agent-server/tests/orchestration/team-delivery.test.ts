@@ -75,6 +75,13 @@ const completed = (extra: Record<string, unknown> = {}) => ({
   sessionId: 'worker', status: 'completed' as const, finalOutput: 'Done. Output in out/report.md', trigger: 'team-lead', ...extra,
 });
 
+/** Wait for the bus-driven delivery chain (outbox file writes included) instead of a fixed sleep,
+ *  which a loaded CI runner can outlast. */
+async function untilDelivered(delivered: unknown[], count = 1, timeoutMs = 3_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (delivered.length < count && Date.now() < deadline) await new Promise(r => setTimeout(r, 5));
+}
+
 test('a turn that leaves the worker settled reports its final reply, with a status line', async () => {
   const { d, delivered } = deps();
   await onWorkerTurnCompleted(completed(), d);
@@ -135,7 +142,7 @@ test('installTeamDelivery reports from the session.turn.completed event', async 
   const { d, delivered } = deps();
   installTeamDelivery(bus, d);
   bus.publish({ type: 'session.turn.completed', channel: 'web:worker', ...completed() });
-  await new Promise(r => setTimeout(r, 10));
+  await untilDelivered(delivered);
   assert.equal(delivered.length, 1);
 });
 
@@ -322,7 +329,10 @@ test('the process stays busy from the worker turn ending until the lead has the 
   bus.publish({ type: 'session.turn.completed', channel: 'web:worker', ...completed() });
   d.track(-1);
   assert.equal(busy.count, 1, 'the handoff holds the count the turn just let go of');
-  await new Promise(r => setTimeout(r, 10));
+  await untilDelivered(delivered);
+  for (const deadline = Date.now() + 3_000; busy.idleAt.length === 0 && Date.now() < deadline;) {
+    await new Promise(r => setTimeout(r, 5));
+  }
   assert.equal(delivered.length, 1);
   assert.deepEqual(busy.idleAt, [1], 'the only idle comes after the report was admitted');
 });

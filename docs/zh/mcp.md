@@ -40,7 +40,7 @@ Cortex 的 agent-server 维护着智能体进程无法直接触及的状态：�
 
 - 会话工具集中的第一个远程工具会在描述里附上 `machines.json` 中已注册设备的目录，并标出 Windows 机器，让智能体知道有哪些 `device` 值可用。调用未连接的设备会失败，并返回当前在线的设备列表。同一段描述还说明 `<device>:<path>` 指该设备上的路径，路径浏览器和允许访问清单都用这种写法。
 - `remote_read`、`remote_write` 和 `remote_edit` 会把目标文件在该设备上的 `AGENTS.md` 祖先链附加到结果中，每个会话每个文件只附加一次；干净会话除外（见 [cross-machine.md](./cross-machine.md#remote-agentsmd-files)）。
-- `remote_read` 以媒体形式返回图像和 PDF；当 `sharp` 可用时，服务器会把大图缩小。
+- `remote_read` 以媒体形式返回图像和 PDF。当 `sharp` 可用时，长边超过 1568 px 或约 115 万像素的图片会缩小到这一范围（模型也看不到更多），仍超过 API 5 MB 上限的会再压缩；其余原样发送。回复会给出图片的大致 token 开销，约为宽 × 高 / 750。
 - 输出超过 30,000 字符（`remote_bash`）、20,000 字符（`remote_grep`）或 100,000 字符（`remote_glob`）时，会保存到 `$CORTEX_HOME/tmp/tool-results/` 下，工具返回该路径和一段 2 KB 的预览。
 
 `agent` 取代 Claude Code 内置的 `Agent` 工具，Cortex 会在每次 Claude spawn 时把后者剥离。它运行在与 PI 原生 `agent` 相同的角色表上，可以把子智能体放到任一后端，并且对 daemon 可见——因此一次委派会出现在父会话的 transcript 里、计入父会话的费用，并且可以从界面上停止。前台调用运行超过 25 分钟仍未结束时，会转入后台，结果稍后送达。`clean` 让子端在自己的工作区里、不带 Cortex 上下文地运行，`files` 把文件复制进该工作区的 `inputs/`（意味着 `clean`）。`allow` 列出用户授权、子端可以就地使用的路径，每项为 `{ path, device?, write? }`，`write` 默认 true；子端在任务之前收到一个 `[Authorized Paths]` 块。见 [backends.md](./backends.md#subagents)。

@@ -1389,7 +1389,12 @@ brings the built-in one back.
 Rules are Markdown files for agent sessions. A rule without `paths` frontmatter
 is prepended to every session whose environment loads rules (`loadRules`); a
 rule whose `paths` globs match a file the session reads is injected then by the
-`rules-loader` hook, once per session.
+`rules-loader` hook, once per session. A glob matches the whole path: a relative
+one such as `context/**` is relative to `$CORTEX_HOME`, so it never matches a
+file outside it (a repository's own `src/context/`), and an absolute one
+(`/srv/data/**`, `~/notes/*.md`) matches the absolute path. `*` and `?` stay
+within one path segment, `**` spans any number of them, and `{a,b}` matches
+either.
 
 Settings edits — a skill, a hook switch, a system prompt — are written to
 `$CORTEX_HOME` in the same way, and Cortex never writes to the install. A sealed

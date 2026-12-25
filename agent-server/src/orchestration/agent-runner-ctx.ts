@@ -1,6 +1,10 @@
 import type { PlatformAdapter, IncomingMessage } from '@platform/index.js';
 import type { DeferredDeliveryBatch, DeferredDeliveryTarget } from '@store/deferred-delivery-repo.js';
+import type { EngineSelection } from '@domain/agents/engine-selection.js';
 import type { TurnMutationRelease } from './turn-mutation-lock.js';
+
+/** The session a channel's turn would land on and the selection it would run with. */
+export interface QuotaTurnContext { target: DeferredDeliveryTarget | null; selection: EngineSelection }
 
 export interface AgentRunnerCtx {
   message: IncomingMessage;
@@ -19,4 +23,9 @@ export interface AgentRunnerCtx {
   /** Called instead of the refusal notice when a rebuild hold refuses this message: the sender has
    *  kept it to deliver after the restart, so nothing was lost. A throw falls back to the notice. */
   onRebuildHold?: () => Promise<void> | void;
+  /** Quota admission's context, read once per routing pass and shared by its checks. The runner
+   *  clears it before a queued turn is admitted again, since the binding may have moved. */
+  quotaContext?: QuotaTurnContext;
+  /** The source-retry check already found this automatic message not deferred, this pass. */
+  notAlreadyDeferred?: boolean;
 }

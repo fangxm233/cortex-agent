@@ -1,4 +1,4 @@
-import { MDrillHeader, MScreen, MScrollBody, MGroup, MGroupLabel, MC, M_GUTTER, M_NUM } from '@/mobile/ui/kit';
+import { MDrillHeader, MScreen, MScrollBody, MGroup, MGroupLabel, MLoadState, MC, M_GUTTER, M_NUM, type MLoadStatus } from '@/mobile/ui/kit';
 import { fmt, useVocabOptional, type Vocab } from '@/i18n';
 import type { MMemoryVm, MMemoryFileRow, MMemoryDirCard } from './m-memory-vm';
 
@@ -128,8 +128,11 @@ export function MMemoryView({
   onToggleDir,
   onBack,
   onOpenFile,
+  load,
 }: {
   vm: MMemoryVm;
+  /** The tree is still on its way or failed to arrive: the body says so instead of "empty". */
+  load?: { status: MLoadStatus; onRetry: () => void };
   /** Names of the currently-expanded dir accordions (container-owned). */
   openDirs: ReadonlySet<string>;
   /** Toggle a dir accordion open/closed by name. */
@@ -139,13 +142,16 @@ export function MMemoryView({
   onOpenFile: (path: string) => void;
 }) {
   const copy = useVocabOptional();
+  const ready = !load || load.status === 'ready';
   const header = (
     <MDrillHeader
       onBack={onBack}
       trailing={
-        <span style={{ fontSize: 13, color: MC.muted, ...M_NUM }}>
-          {fmt(copy.memTreeCount, { n: vm.fileCount })}
-        </span>
+        ready ? (
+          <span style={{ fontSize: 13, color: MC.muted, ...M_NUM }}>
+            {fmt(copy.memTreeCount, { n: vm.fileCount })}
+          </span>
+        ) : null
       }
     >
       <div style={{ fontSize: 16, fontWeight: 650, color: MC.ink }}>
@@ -156,7 +162,9 @@ export function MMemoryView({
   return (
     <MScreen label="1j memory" header={header}>
       <MScrollBody gap={0} padding={`12px ${M_GUTTER}px 0`}>
-        {vm.isEmpty ? (
+        {!ready && load ? (
+          <MLoadState status={load.status} onRetry={load.onRetry} />
+        ) : vm.isEmpty ? (
           <div style={{ padding: '40px 0', textAlign: 'center', color: MC.muted, fontSize: 13 }}>
             {copy.memEmpty}
           </div>

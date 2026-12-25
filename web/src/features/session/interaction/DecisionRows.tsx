@@ -112,8 +112,8 @@ export function DecisionRow({ d, actions, touch = false, labelled = true, at }: 
   const send = (kind: 'explain' | 'revise'): void => {
     const message = buildDecisionMessage(templates, kind, d.title, text);
     if (!message || busy) return;
-    actions?.respond(d.id, kind, message);
-    close();
+    // The reply box closes only once the response went through; a failure keeps the typed text.
+    void Promise.resolve(actions?.respond(d.id, kind, message)).then((ok) => { if (ok !== false) close(); });
   };
   // A line someone can still answer offers approve and reply on hover; touch opens the line instead.
   const quick = !!actions && !touch && !open && !approved;

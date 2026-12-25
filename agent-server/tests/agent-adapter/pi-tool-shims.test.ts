@@ -5,7 +5,7 @@ import { afterEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import { tmpdir } from 'node:os';
 import { join as pathJoin } from 'node:path';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { PIAdapter } from '../../src/agent-adapter/pi/adapter.js';
 import { piPool } from './pi-pool-fixture.js';
 import { installToolShims } from '../../src/agent-adapter/pi/tool-shims.js';
@@ -18,7 +18,7 @@ mkdirSync(SESSION_DIR, { recursive: true });
 const WEB_FETCH_MAX_REDIRECTS = 5;
 const WEB_FETCH_TIMEOUT_MS = 30_000;
 const WEB_FETCH_MAX_BYTES = 5 * 1024 * 1024;
-const WEB_FETCH_MAX_CHARACTERS = 100_000;
+const WEB_FETCH_INLINE_CHARACTERS = 20_000;
 const WEB_FETCH_TRUNCATION_MARKER = '\n\n[Content truncated: WebFetch size limit exceeded.]';
 
 afterEach(() => {
@@ -441,10 +441,37 @@ test('J10: WebFetch truncates oversized text with an explicit marker and cancels
   }));
 
   const result = await executeWebFetch(tool, { url: 'https://example.test/large' });
-  const text = result.content[0].text;
-  assert.equal(text.slice(0, -WEB_FETCH_TRUNCATION_MARKER.length).length, WEB_FETCH_MAX_CHARACTERS);
-  assert.ok(text.endsWith(WEB_FETCH_TRUNCATION_MARKER));
+  const text: string = result.content[0].text;
+  const notice = text.slice(WEB_FETCH_INLINE_CHARACTERS);
+  assert.equal(text.slice(0, WEB_FETCH_INLINE_CHARACTERS), 'x'.repeat(WEB_FETCH_INLINE_CHARACTERS));
+  assert.match(notice, /^\n\n\[Content truncated: showing the first 20,000 of 5,242,880 characters \(the download itself stopped at the 5MB limit\)\. Full text saved to: (.+\.txt) — /);
+  const file = notice.match(/saved to: (.+\.txt) — /)![1];
+  assert.equal(readFileSync(file, 'utf8').length, WEB_FETCH_MAX_BYTES, 'the whole downloaded text is on disk');
+  rmSync(file, { force: true });
   assert.equal(bodyCancelled, true);
+});
+
+test('J10b: WebFetch returns a page up to the inline limit whole, and spills a longer one to a file', async () => {
+  const tool = makeWebFetchTool();
+  const short = 'line\n'.repeat(WEB_FETCH_INLINE_CHARACTERS / 5);
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(short, {
+    headers: { 'content-type': 'text/plain' },
+  }));
+  assert.equal((await executeWebFetch(tool, { url: 'https://example.test/short' })).content[0].text, short);
+
+  const long = 'para\n'.repeat(10_000);
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(long, {
+    headers: { 'content-type': 'text/plain' },
+  }));
+  const text: string = (await executeWebFetch(tool, { url: 'https://example.test/long' })).content[0].text;
+  const [head, notice] = text.split('\n\n[Content truncated: ');
+  assert.ok(head.length <= WEB_FETCH_INLINE_CHARACTERS && long.startsWith(head), 'the inline part is the page\'s start');
+  assert.ok(!head.endsWith('par'), 'cut at a line end');
+  assert.match(notice, /^showing the first [\d,]+ of 50,000 characters\. Full text saved to: /);
+  assert.ok(!text.includes(WEB_FETCH_TRUNCATION_MARKER));
+  const file = notice.match(/saved to: (.+\.txt) — /)![1];
+  assert.equal(readFileSync(file, 'utf8'), long);
+  rmSync(file, { force: true });
 });
 
 test('J11: WebFetch rejects HTTP errors, missing media types, and binary content explicitly', async () => {

@@ -11,8 +11,12 @@ export interface AccountRowHandlers {
   onLogin: (target: AccountActionTarget) => void;
   /** Absent where logging out is not offered (provider setup). */
   onLogout?: (target: AccountActionTarget) => void;
+  /** Renews a subscription login without waiting for a conversation. Absent where not offered. */
+  onRefresh?: (target: AccountActionTarget) => void;
   /** Deletes a named account. Absent where accounts are not managed: no add or delete is offered. */
   onRemove?: (target: AccountActionTarget) => void;
+  /** Edits a PI provider's endpoint. Absent where it is not offered (provider setup). */
+  onEndpoint?: (provider: string) => void;
   disabled?: boolean;
 }
 
@@ -125,6 +129,19 @@ export function ConfirmStrip({ action, target, message, confirmLabel, disabled, 
         <SLinkAction tone="muted" data-auth-action={`${action}-cancel`} onClick={onCancel}>{L.cancel}</SLinkAction>
       </span>
     </span>
+  );
+}
+
+/** "Refresh" on a signed-in subscription or OAuth login; a key has nothing to renew, and an expired
+ *  login only a new sign-in helps. */
+export function RefreshAction({ target, health, handlers }: {
+  target: AccountActionTarget; health: CredentialHealth; handlers: AccountRowHandlers;
+}) {
+  const L = useVocab();
+  if (!handlers.onRefresh || target.authType !== 'oauth' || health === 'expired') return null;
+  return (
+    <SLinkAction tone="muted" {...targetAttrs('refresh', target)} disabled={handlers.disabled}
+      onClick={() => handlers.onRefresh?.(target)}>{L.accountsRefresh}</SLinkAction>
   );
 }
 

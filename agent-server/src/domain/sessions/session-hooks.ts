@@ -11,8 +11,8 @@ import { continuationRunRequest } from '@domain/runs/builders.js';
 import type { RunEvent } from '@domain/runs/events.js';
 import { engines } from '@domain/runs/engines.js';
 import { getSessionAsync } from '@domain/sessions/session.js';
-import { effectiveBackendSessionId, sessionStore } from '@store/session-registry-repo.js';
-import { conversationLedger } from '@store/conversation-ledger-repo.js';
+import { effectiveBackendSessionId, sessionStore, type Session } from '@store/session-registry-repo.js';
+import { conversationLedger, type ChannelConversation } from '@store/conversation-ledger-repo.js';
 import { filterHookEntries, loadHookRegistry } from '@store/hook-registry.js';
 import { t } from '@core/i18n.js';
 
@@ -86,6 +86,12 @@ export interface SessionHookInject {
   /** onMessageEnd: the request of the turn this injection follows. The injected turn reuses it, so
    *  it asks the pool for the very engine that turn ran on instead of respawning the process. */
   follows?: RunRequest | null;
+  /** onNew: the request the session's own next turn would run under (its agent's system prompt,
+   *  tools, plugins and policy). The pre-close turn reuses it with only the pool key, prompt and
+   *  attribution replaced, so the resumed conversation is sent with the same prefix the session
+   *  cached and is read from the prompt cache instead of being written to it again. Absent ⇒ a
+   *  bare continuation request (no agent identity), which shares no cache prefix with the session. */
+  engineRequest?: RunRequest | null;
 }
 
 /** Pool key for the onNew hook's injected "pre-close" turn.
@@ -138,6 +144,23 @@ function followUpRequest(
   };
 }
 
+/** The onNew pre-close turn on the session's own request shape: everything that decides the
+ *  engine's prompt and tool surface stays, the pool key becomes the isolated one (see
+ *  {@link onNewInjectSessionKey}), and the turn is attributed to the hook as automatic work. */
+function preCloseRequest(
+  base: RunRequest,
+  next: { prompt: string; trigger: string; backendSessionId: string; engineKey: string },
+): RunRequest {
+  const request = followUpRequest(base, next);
+  return {
+    ...request,
+    session: { ...request.session, engineKey: next.engineKey },
+    context: { ...request.context, quotaPurpose: 'automatic' },
+    // Nothing waits on the pre-close turn's background work: the session is being closed.
+    policy: { ...request.policy, background: 'none' },
+  };
+}
+
 /** Inject hook stdout as a fresh agent turn on `inject.backendSessionId`, routed through
  *  `stream`. Runs on `inject.sessionKey`; for onNew that is an isolated key which we close
  *  afterwards (the resurrected old session must not linger on / collide with the channel slot).
@@ -151,8 +174,11 @@ export async function runHookInjection(
   const inject = spec.inject;
   if (!inject) return;
   try {
+    const trigger = inject.trigger ?? `hook:${spec.name}`;
     const request: RunRequest = inject.follows ? followUpRequest(inject.follows, {
-      prompt: output, trigger: inject.trigger ?? `hook:${spec.name}`, backendSessionId: inject.backendSessionId,
+      prompt: output, trigger, backendSessionId: inject.backendSessionId,
+    }) : inject.engineRequest ? preCloseRequest(inject.engineRequest, {
+      prompt: output, trigger, backendSessionId: inject.backendSessionId, engineKey: inject.sessionKey,
     }) : continuationRunRequest({
       session: {
         // The injected turn resumes the OLD backend conversation, as a turn of its Cortex session.
@@ -341,6 +367,8 @@ interface SessionHookTarget {
   selection: EngineSelection | null;
   /** The backend conversation an injected turn resumes; null when the session has none yet. */
   backendSessionId: string | null;
+  /** The session record itself; null when the registry no longer has it. */
+  record: Session | null;
 }
 
 /** Read the engine choice from the session record, never another session's channel state. */
@@ -349,11 +377,55 @@ async function sessionHookTarget(sessionId: string): Promise<SessionHookTarget> 
   return {
     selection: record?.selection ?? null,
     backendSessionId: record ? effectiveBackendSessionId(record) : null,
+    record,
   };
 }
 
-function onNewHookSpec(channel: string, sessionId: string, target: SessionHookTarget): SessionHookSpec {
-  const { selection, backendSessionId } = target;
+/** A session with fewer user turns than this has too little in it for the `!new` memory flush to
+ *  be worth replaying the whole conversation for… */
+export const MIN_PRE_CLOSE_USER_TURNS = 4;
+/** …unless its context is already this large (a few turns of heavy tool work). The figure sits
+ *  well above a fresh session's own system prompt and tool definitions. */
+export const MIN_PRE_CLOSE_CONTEXT_TOKENS = 50_000;
+
+/** The user turns the channel's conversation holds: superseded edits and background wake-ups,
+ *  which the user did not type, are not counted. */
+export function countUserTurns(conversation: Pick<ChannelConversation, 'turns'> | null): number {
+  if (!conversation) return 0;
+  return conversation.turns.filter(turn =>
+    turn.status !== 'superseded' && !turn.userMessageTs.startsWith('bg-wake:')).length;
+}
+
+/** Whether a closing session is too small to run the onNew hook for: few user turns, and no
+ *  context usage on record that says otherwise. */
+export function isPreCloseFlushWorthless(
+  userTurns: number,
+  record: Pick<Session, 'contextUsage'> | null,
+): boolean {
+  if (userTurns >= MIN_PRE_CLOSE_USER_TURNS) return false;
+  const used = record?.contextUsage?.usedTokens ?? null;
+  return used === null || used < MIN_PRE_CLOSE_CONTEXT_TOKENS;
+}
+
+/** Builds the request the session's own next turn would run under (an orchestration concern: the
+ *  domain layer cannot resolve the agent, policy and team flags itself). */
+export type SessionEngineRequestBuilder = (session: Session, backendSessionId: string) => RunRequest;
+
+export interface PreCloseHookOptions {
+  /** See {@link SessionHookInject.engineRequest}. */
+  engineRequest?: SessionEngineRequestBuilder | null;
+}
+
+function onNewHookSpec(
+  channel: string,
+  sessionId: string,
+  target: SessionHookTarget,
+  opts: PreCloseHookOptions = {},
+): SessionHookSpec {
+  const { selection, backendSessionId, record } = target;
+  const engineRequest = backendSessionId && record && opts.engineRequest
+    ? safeEngineRequest(opts.engineRequest, record, backendSessionId)
+    : null;
   return {
     name: 'onNew',
     ctx: { channel, sessionId, selection, backendSessionId },
@@ -365,8 +437,22 @@ function onNewHookSpec(channel: string, sessionId: string, target: SessionHookTa
       selection,
       sessionKey: onNewInjectSessionKey(channel),
       trigger: 'hook:onNew',
+      ...(engineRequest ? { engineRequest } : {}),
     } : null,
   };
+}
+
+/** A builder that throws (an agent deleted since the session ran) falls back to the bare request
+ *  rather than losing the flush. */
+function safeEngineRequest(
+  build: SessionEngineRequestBuilder, record: Session, backendSessionId: string,
+): RunRequest | null {
+  try {
+    return build(record, backendSessionId);
+  } catch (err: any) {
+    log.warn(`onNew hook: session request unavailable, using a bare one: ${err?.message || err}`);
+    return null;
+  }
 }
 
 /** Build the onNew SessionHookSpec + a fresh stream. Returns null when the hook isn't
@@ -374,19 +460,29 @@ function onNewHookSpec(channel: string, sessionId: string, target: SessionHookTa
 async function prepareOnNewRun(
   channel: string,
   adapter: PlatformAdapter,
-  threadAnchorId?: string | null,
+  threadAnchorId: string | null | undefined,
+  opts: PreCloseHookOptions,
 ): Promise<{ spec: SessionHookSpec; stream: OutputStream } | null> {
   if (!isOnNewHookConfigured()) return null;
 
-  const sessionId = await getSessionAsync(channel);
+  // Both reads are queued before the caller's reset clears the channel's conversation.
+  const [sessionId, conversation] = await Promise.all([
+    getSessionAsync(channel),
+    conversationLedger.getConversation(channel).catch(() => null),
+  ]);
   if (!sessionId) {
     log.info('onNew hook skipped: no active session for channel', channel);
     return null;
   }
   const target = await sessionHookTarget(sessionId);
+  const userTurns = countUserTurns(conversation);
+  if (isPreCloseFlushWorthless(userTurns, target.record)) {
+    log.info(`onNew hook skipped: session ${sessionId} is too short (${userTurns} user turns)`);
+    return null;
+  }
   const anchor = await resolveOnNewThreadAnchor(channel, threadAnchorId);
   const stream = adapter.openOutputStream({ type: 'interactive-reply', conduit: channel, sessionId: '' }, { threadId: anchor });
-  return { spec: onNewHookSpec(channel, sessionId, target), stream };
+  return { spec: onNewHookSpec(channel, sessionId, target, opts), stream };
 }
 
 /** Fire-and-forget onNew hook used by the !new command and the "New" status button.
@@ -397,8 +493,9 @@ export async function fireAndForgetPreCloseHook(
   channel: string,
   adapter: PlatformAdapter,
   threadAnchorId?: string | null,
+  opts: PreCloseHookOptions = {},
 ): Promise<void> {
-  const prepared = await prepareOnNewRun(channel, adapter, threadAnchorId);
+  const prepared = await prepareOnNewRun(channel, adapter, threadAnchorId, opts);
   if (!prepared) return;
   void runSessionHook(prepared.spec, prepared.stream).catch((err) => {
     log.error('onNew hook async completion failed:', err?.message || err);

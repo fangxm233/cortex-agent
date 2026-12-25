@@ -58,7 +58,7 @@ export interface UserPromptOptions {
   board?: BoardPromptContext | null;
   /** Team mode, lead side: one roster line per active worker, and the unread routine updates
    *  section (`[Unread routine updates]` …) when there is one. */
-  team?: { roster: string[]; unread?: string } | null;
+  team?: TeamPromptBlock | null;
   /** Team mode, worker side: its own name and its lead's title. */
   worker?: { name: string; lead: string } | null;
   /** A clean session's authorized paths, sent on the turns its list changes. */
@@ -94,7 +94,7 @@ function ambientPrefixes(spec: UserPromptSpec, opts: UserPromptOptions): string[
     opts.project ? buildProjectBlock(opts.project) : null,
     opts.sessionLookup ? buildTranscriptBlock() : null,
     opts.board ? buildBoardBlock(opts.board) : null,
-    opts.team ? buildTeamBlock(opts.team.roster, opts.team.unread) : null,
+    opts.team ? teamBlock(opts.team) : null,
     opts.worker ? buildWorkerBlock(opts.worker) : null,
     opts.authorizedPaths ? authorizedPathsBlock(opts.authorizedPaths) : null,
   ].filter((block): block is string => !!block);
@@ -123,7 +123,31 @@ function buildTranscriptBlock(): string {
     + 'To point the user to a session, write [title](cortex://session/<id>); it shows as a link to that session.';
 }
 
-/** The lead's standing rules plus its live roster, re-sent every turn while it has workers. Unread
+/** What one turn tells a team lead. `rules: false` means its history already holds the current
+ *  standing rules (see {@link TEAM_BLOCK_VERSION}); `roster: null` then means the roster has not
+ *  changed since it was last sent either, and only the unread updates go out. */
+export interface TeamPromptBlock {
+  roster: string[] | null;
+  unread?: string;
+  /** Absent ⇒ true: the full block with the rules. */
+  rules?: boolean;
+}
+
+/** Names the [Team] rules below; a lead whose history holds another version is sent them again,
+ *  as is one whose compaction dropped them. */
+export const TEAM_BLOCK_VERSION = 'lead-rules-1';
+
+function teamBlock(team: TeamPromptBlock): string | null {
+  if (team.rules !== false) return buildTeamBlock(team.roster ?? [], team.unread);
+  const roster = team.roster
+    ? `[Team] Your workers now (the [Team] rules you were given still apply):\n${team.roster.length > 0 ? team.roster.join('\n') : '- (no active workers)'}`
+    : null;
+  const parts = [roster, team.unread].filter((part): part is string => !!part);
+  return parts.length > 0 ? parts.join('\n\n') : null;
+}
+
+/** The lead's standing rules plus its live roster: sent once per session (and again after
+ *  compaction or a change of the rules), with later turns carrying only a changed roster. Unread
  *  routine updates, when there are any, close the block. */
 export function buildTeamBlock(roster: readonly string[], unread?: string): string {
   const block = `[Team] You lead these workers (persistent sessions you manage with the worker_* tools):

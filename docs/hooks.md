@@ -290,7 +290,8 @@ they succeed. A hook never fails the surrounding operation.
 
 `cortex:session.new` fires before a session is torn down by `!new` or the "New"
 status button, when a hook is declared for it and the channel has an active
-session. `cortex:session.messageEnd` fires after each assistant turn of a
+session with something in it: a session with fewer than four user turns and
+under 50,000 tokens of context is closed without the hook. `cortex:session.messageEnd` fires after each assistant turn of a
 session that has a live stream.
 Both are declared like any other hook; the built-in `session-new-hook`
 declaration points at `new-session-hook.mjs` with `result` set to
@@ -309,7 +310,8 @@ Beyond the JSON payload on stdin, session hooks receive `CORTEX_HOOK_CHANNEL`,
 Non-empty stdout is injected as a fresh agent turn that resumes that
 conversation — for `session.new` on an isolated session key that is closed
 afterwards, so the pre-close turn cannot resurrect the old session under the
-channel; for `session.messageEnd` on the channel itself, so the follow-up
+channel, but with the session's own agent prompt, tools and plugins, so the old
+conversation is read from the prompt cache; for `session.messageEnd` on the channel itself, so the follow-up
 continues the live conversation and its output threads under the reply that
 triggered it. A session with no backend conversation has nothing to resume, so
 its hook output is shown but not injected.

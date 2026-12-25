@@ -8,6 +8,7 @@ import { NewProjectIcon, OverviewIcon, SortIcon } from './RailHeaderIcons';
 import type { RailProjectNode, RailSessionRow } from './rail-tree';
 import type { RailSortMode } from './rail-order';
 import { scheduleSubline, type ScheduleRow } from '@/features/session/list/schedule-rail';
+import { isImeKey } from '@/lib/ime';
 
 // Header and folder-row icon controls fit inside the row's fixed height.
 const ROW_ICON = 24;
@@ -223,7 +224,7 @@ export function RailTree(props: RailTreeProps): JSX.Element {
           value={props.filter}
           onChange={(e) => props.onFilter(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Escape') props.onToggleSearch();
+            if (e.key === 'Escape' && !isImeKey(e)) props.onToggleSearch();
           }}
           placeholder={L.wbFilterSessions}
           aria-label={L.wbFilterSessions}

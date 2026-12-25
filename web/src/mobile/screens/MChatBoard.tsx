@@ -1,3 +1,4 @@
+import { M_SAFE_BOTTOM } from '@/design/mobile-tokens';
 import { type CSSProperties } from 'react';
 import type { SessionInfo } from '@cortex-agent/ui-contract';
 import { MobileOverlayPortal } from '@/design/mobile-overlay-host';
@@ -16,7 +17,7 @@ import { MBackChevron, MC } from '@/mobile/ui/kit';
 const SHEET: CSSProperties = {
   position: 'absolute', inset: 0, zIndex: 12, display: 'flex', flexDirection: 'column', pointerEvents: 'auto',
   background: MC.backdrop,
-  paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)', boxSizing: 'border-box',
+  paddingTop: 'env(safe-area-inset-top)', paddingBottom: M_SAFE_BOTTOM, boxSizing: 'border-box',
 };
 
 const TITLE: CSSProperties = {

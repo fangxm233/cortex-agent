@@ -1,3 +1,4 @@
+import { isImeComposing } from '@/mobile/ime';
 import { useState, type CSSProperties } from 'react';
 import type {
   ProviderLegacyFallbackView,
@@ -79,7 +80,7 @@ function PercentInput(props: {
         disabled={props.disabled}
         onChange={(event) => props.onChange(event.target.value)}
         onBlur={props.onCommit}
-        onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+        onKeyDown={(event) => { if (event.key === 'Enter' && !isImeComposing(event)) event.currentTarget.blur(); }}
         style={{ ...POLICY_INPUT, opacity: props.disabled ? 0.55 : 1 }}
       />
       <span style={{ position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)', fontSize: 13, color: MC.muted }}>%</span>

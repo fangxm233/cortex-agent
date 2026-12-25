@@ -61,11 +61,14 @@ afterEach(() => {
 
 /** A settled run with background work left; every observer (the turn's and the hold's) is fed by
  *  `emit`, as the real run's fan-out does. */
-function heldRun(): { emit: (event: RunEvent) => Promise<void> } {
+function heldRun(pendingBackgroundTasks = 1): {
+  emit: (event: RunEvent) => Promise<void>; recorded: () => boolean;
+} {
+  let recorded = false;
   const observers = new Set<RunObserver>();
   const result = Promise.resolve({
     finalOutput: 'started it', total_cost_usd: 0, num_turns: 1,
-    pendingBackgroundTasks: 1, undeliveredBackgroundTasks: 0,
+    pendingBackgroundTasks, undeliveredBackgroundTasks: 0,
   } as AgentResult);
   const run = {
     id: 'run-bg', executionId: 'exec-bg', status: 'running', phase: 'foreground', numTurns: null,
@@ -73,7 +76,8 @@ function heldRun(): { emit: (event: RunEvent) => Promise<void> } {
     result, settled: result,
     steer: async () => 'refused', respondToDialog: () => false, cancel: () => {},
     subscribe: (o: RunObserver) => { observers.add(o); return () => { observers.delete(o); }; },
-    backgroundTranscriptOwned: false, claimBackgroundTranscript: () => {}, ingestExternal: () => false,
+    transcriptRecorded: false, backgroundRendered: false,
+    markTranscriptRecorded: () => { recorded = true; }, claimBackgroundRender: () => {}, ingestExternal: () => false,
   } as unknown as AgentRun;
   mockStartRun.mockImplementation((_request: unknown, turnObservers: RunObserver[]) => {
     for (const o of turnObservers) observers.add(o);
@@ -81,6 +85,7 @@ function heldRun(): { emit: (event: RunEvent) => Promise<void> } {
   });
   return {
     emit: async (event) => { for (const o of [...observers]) await o.onEvent(event); },
+    recorded: () => recorded,
   };
 }
 
@@ -164,4 +169,26 @@ test('web hold: background prose keeps its blockId, a held rate-limit card stays
   assert.ok(!messages().some((m) => m.text === RATE_LIMIT_TEXT), 'the rate-limit card waits for the seal');
   assert.equal(messages().find((m) => m.role === 'tool' && m.toolName === 'Grep')?.subagentId, 'toolu_bg');
   assert.ok(bus.some((e) => e.type === 'session.todos'));
+});
+
+test('no hold: the reply to a message injected after the result is written by the turn\'s own sink', async () => {
+  const adapter = new MockAdapter();
+  const channel = 'web:bg-injected-reply';
+  const run = heldRun(0);
+  await openTurn(input(channel, adapter));
+  assert.equal(sessionHolds.hasHoldHandles(`track-${channel}`), false, 'nothing left to hold');
+  assert.equal(run.recorded(), true, 'the turn declares itself the run\'s transcript recorder');
+
+  // The backend read an injected message after the result and answers it in a turn of its own.
+  await run.emit({ type: 'assistant_text', phase: 'background', text: 'stopping it now', blockId: 'blk-reply' });
+  await run.emit({ type: 'tool_use', phase: 'background', name: 'Bash', input: { command: 'kill 1' }, toolUseId: 'toolu_kill' });
+  await run.emit({ type: 'assistant_text', phase: 'background', text: 'released both GPUs' });
+  await settle();
+
+  assert.deepEqual(
+    messages().filter((m) => m.role === 'assistant' && m.text !== 'started it').map((m) => m.text),
+    ['stopping it now', 'released both GPUs'],
+    'every row of the reply is recorded, once',
+  );
+  assert.equal(messages().filter((m) => m.role === 'tool' && m.toolName === 'Bash').length, 1);
 });

@@ -20,15 +20,32 @@ import { useAllSessions } from '@/features/projects/useProjectSessions';
 import { setProjectsPanel } from '@/mobile/mobile-navigation';
 import { useDeleteProject } from '@/features/projects/useDeleteProject';
 
+type PanelQuery = { isError: boolean; data: unknown; refetch: () => Promise<unknown> };
+
+/** A panel query that failed with nothing to show: its count would read as a real zero. */
+function failedQueries(queries: PanelQuery[]): PanelQuery[] {
+  return queries.filter((query) => query.isError && query.data === undefined);
+}
+
 function useProjectQueries(projectId: string) {
   const trpc = useTRPC();
+  const projects = useQuery({ ...trpc.projects.list.queryOptions({}), refetchOnMount: false });
+  const sessions = useAllSessions('direct');
+  const scopedCost = useQuery({ ...trpc.cost.summary.queryOptions({ projectId: projectId || undefined }), enabled: !!projectId });
+  const globalCost = useQuery(trpc.cost.summary.queryOptions({}));
+  const approvals = useQuery(trpc.approvals.list.queryOptions({ status: 'pending' }));
+  const issues = useQuery({ ...trpc.issues.list.queryOptions({ projectId }), enabled: !!projectId });
+  const failed = failedQueries([projects, sessions, scopedCost, globalCost, approvals, issues]);
   return {
-    projects: useQuery({ ...trpc.projects.list.queryOptions({}), refetchOnMount: false }).data ?? [],
-    sessions: useAllSessions('direct').data ?? [],
-    scopedCost: useQuery({ ...trpc.cost.summary.queryOptions({ projectId: projectId || undefined }), enabled: !!projectId }).data ?? null,
-    globalCost: useQuery(trpc.cost.summary.queryOptions({})).data,
-    approvals: useQuery(trpc.approvals.list.queryOptions({ status: 'pending' })).data ?? [],
-    issues: useQuery({ ...trpc.issues.list.queryOptions({ projectId }), enabled: !!projectId }).data ?? [],
+    projects: projects.data ?? [],
+    sessions: sessions.data ?? [],
+    scopedCost: scopedCost.data ?? null,
+    globalCost: globalCost.data,
+    approvals: approvals.data ?? [],
+    issues: issues.data ?? [],
+    loadError: failed.length > 0
+      ? { onRetry: () => { for (const query of failed) void query.refetch(); } }
+      : undefined,
   };
 }
 
@@ -95,7 +112,7 @@ export function MProjectScreen() {
     onOpenRateLimit: () => setRateOpen(true), onIssues: () => navigate('/m/issues'), onNotes: () => navigate('/m/notes'), onAddNote: addNote,
     onApprovals: () => navigate('/m/approvals'), onMemory: () => navigate('/m/memory'),
     onUsage: () => navigate('/m/settings/usage', { state: { from: 'project' } satisfies UsageNavState }), onSettings: () => navigate('/m/settings'), onSwitch, onNewProject: project.show,
-    onDeleteProject,
+    onDeleteProject, loadError: queries.loadError,
   };
   return <><MProjectView {...viewProps} /><ProjectOverlays rate={rate} rateOpen={rateOpen} closeRate={() => setRateOpen(false)} project={project} /></>;
 }

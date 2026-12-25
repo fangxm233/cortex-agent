@@ -32,6 +32,7 @@ import {
   type UsageWindowPolicyView,
   type UsageWindowView,
 } from '@/features/usage/usage-vm';
+import { isImeKey } from '@/lib/ime';
 
 const SEVERITY_FILL: Record<UsageSeverity, string> = {
   normal: 'var(--proto-accent)',
@@ -123,7 +124,7 @@ function PercentField(props: {
         disabled={props.disabled}
         onChange={(event) => props.onChange(event.target.value)}
         onBlur={props.onCommit}
-        onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+        onKeyDown={(event) => { if (event.key === 'Enter' && !isImeKey(event)) event.currentTarget.blur(); }}
         style={props.disabled ? POLICY_INPUT_DISABLED : POLICY_INPUT}
       />
       <span style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', fontSize: 12, fontWeight: 500, color: 'var(--proto-muted-2)' }}>%</span>

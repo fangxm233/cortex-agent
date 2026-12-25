@@ -6,9 +6,10 @@ import {
 } from '@/features/settings/vm/accounts-vm';
 import { SLinkAction, S_CONTROL_STYLE } from './settings-ui';
 import {
-  ACTIONS_STYLE, AccountButton, ConfirmStrip, HealthStatus, LEAD_STYLE, META_STYLE, NAME_STYLE, Row,
+  ACTIONS_STYLE, AccountButton, ConfirmStrip, HealthStatus, LEAD_STYLE, META_STYLE, NAME_STYLE, RefreshAction, Row,
   quietExpiry, targetAttrs, type AccountRowHandlers, type LogoutConfirm,
 } from './account-row-kit';
+import { isImeKey } from '@/lib/ime';
 
 // Accounts added beside a provider's default login, and the row that adds one. They sit at the end
 // of the provider's group; `indent` lines them up with the provider name when its row leads with an
@@ -95,6 +96,7 @@ function NamedAccountActions({ group, account, handlers, confirm }: {
   const canLogout = account.canLogout && !!handlers.onLogout;
   return (
     <span style={ACTIONS_STYLE}>
+      {account.connected ? <RefreshAction target={target} health={account.health} handlers={handlers} /> : null}
       <LoginAction account={account} target={target} handlers={handlers} />
       {canLogout ? (
         <SLinkAction tone="muted" {...targetAttrs('logout', target)} disabled={handlers.disabled}
@@ -166,8 +168,9 @@ export function AddAccountRow({ group, types, handlers }: {
     });
   };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (isImeKey(event)) return;
     if (event.key === 'Escape') setDraft(null);
-    if (event.key === 'Enter' && !event.nativeEvent.isComposing && types.length < 2) submit(types[0] ?? 'oauth');
+    if (event.key === 'Enter' && types.length < 2) submit(types[0] ?? 'oauth');
   };
   return (
     <Row data-account-add-form={`${group.backend}:${group.provider}`} style={indentStyle(group)}>

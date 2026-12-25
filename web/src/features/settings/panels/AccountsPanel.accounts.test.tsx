@@ -7,6 +7,7 @@ const harness = vi.hoisted(() => ({
   loginCalls: [] as unknown[],
   mutations: [] as Array<{ kind: string; variables: unknown }>,
   toasts: [] as unknown[],
+  outcome: 'fresh',
 }));
 
 const oauth = { authType: 'oauth' as const, state: 'logged-in' as const, source: 'credentials.json', expiresAt: null, refreshExpiresAt: null, manageable: true };
@@ -40,7 +41,7 @@ vi.mock('@/lib/trpc', () => {
   const mutation = (kind: string) => ({ mutationOptions: (options: object) => ({ __kind: kind, ...options }) });
   return { useTRPC: () => ({
     auth: {
-      status: query('auth.status'), logout: mutation('auth.logout'),
+      status: query('auth.status'), logout: mutation('auth.logout'), refreshLogin: mutation('auth.refreshLogin'),
       removeAccount: mutation('auth.removeAccount'), syncModels: mutation('auth.syncModels'),
     },
     connections: { list: query('connections.list'), upsert: mutation('connections.upsert'), remove: mutation('connections.remove') },
@@ -59,7 +60,7 @@ vi.mock('@tanstack/react-query', async importOriginal => ({
     mutate: (variables: unknown, call?: { onSuccess?: (...args: unknown[]) => void }) => {
       harness.mutations.push({ kind: options.__kind, variables });
       options.onSuccess?.({}, variables);
-      call?.onSuccess?.({}, variables);
+      call?.onSuccess?.({ outcome: harness.outcome }, variables);
     },
     isPending: false,
   }),
@@ -68,9 +69,13 @@ vi.mock('@tanstack/react-query', async importOriginal => ({
 
 import { AccountsPanel } from './AccountsPanel';
 
-function mount(): ReactTestRenderer {
+function mount(onEndpoint?: (provider: string) => void): ReactTestRenderer {
   let renderer!: ReactTestRenderer;
-  act(() => { renderer = create(<LangProvider><AccountsPanel onLogin={(target) => harness.loginCalls.push(target)} /></LangProvider>); });
+  act(() => {
+    renderer = create(<LangProvider>
+      <AccountsPanel onLogin={(target) => harness.loginCalls.push(target)} onEndpoint={onEndpoint} />
+    </LangProvider>);
+  });
   return renderer;
 }
 
@@ -138,6 +143,29 @@ describe('named accounts in Settings → Accounts', () => {
     }]);
   });
 
+  it('refreshes a signed-in login by its connection and says how it went', () => {
+    const renderer = mount();
+    const press = () => act(() => { button(renderer, { 'data-auth-action': 'refresh', 'data-connection': 'school' }).props.onClick(); });
+    press();
+    expect(harness.mutations).toEqual([{
+      kind: 'auth.refreshLogin', variables: { backend: 'claude', provider: 'anthropic', connection: 'school' },
+    }]);
+    harness.outcome = 'rejected';
+    press();
+    harness.outcome = 'failed';
+    press();
+    harness.outcome = 'fresh';
+    expect(harness.toasts).toEqual([
+      { title: 'Claude Code (School) is up to date', tone: 'done' },
+      { title: 'Claude Code (School) needs you to log in again', tone: 'failed' },
+      { title: "Couldn't refresh Claude Code (School) right now. Try again later", tone: 'waiting' },
+    ]);
+    const refreshable = renderer.root.findAll(node => node.type === 'button' && node.props['data-auth-action'] === 'refresh');
+    expect(refreshable.map(node => [node.props['data-provider'], node.props['data-connection']])).toEqual([
+      ['anthropic', undefined], ['anthropic', 'school'], ['openai', undefined],
+    ]);
+  });
+
   it('adds an account by name and starts its login', () => {
     const renderer = mount();
     const add = renderer.root.find(node => node.props['data-account-add'] === 'claude:anthropic');
@@ -162,5 +190,18 @@ describe('named accounts in Settings → Accounts', () => {
     expect(harness.loginCalls).toEqual([{
       backend: 'pi', provider: 'openai', authType: 'oauth', newAccount: 'Lab', label: 'OpenAI (Lab)',
     }]);
+  });
+
+  it('offers a PI provider\'s endpoint beside its key, where the host edits endpoints', () => {
+    const opened: string[] = [];
+    const renderer = mount(provider => opened.push(provider));
+    const endpoint = renderer.root.findAll(node => node.props['data-auth-action'] === 'endpoint' && node.type === 'button');
+    expect(endpoint.map(node => node.props['data-provider'])).toEqual(['openai']);
+    expect(rowText(renderer, 'openai')).toContain('Endpoint');
+    act(() => { endpoint[0]!.props.onClick(); });
+    expect(opened).toEqual(['openai']);
+
+    const plain = mount();
+    expect(plain.root.findAll(node => node.props['data-auth-action'] === 'endpoint')).toHaveLength(0);
   });
 });

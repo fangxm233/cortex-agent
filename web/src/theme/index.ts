@@ -18,6 +18,7 @@ export {
   useSetTheme,
   useToggleTheme,
 } from './ThemeProvider';
+export { prefersReducedMotion } from './theme';
 export {
   type AccentHue,
   type AccentIntensity,

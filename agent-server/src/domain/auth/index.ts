@@ -7,6 +7,8 @@ export * from './auth-format.js';
 export * from './auth-status.js';
 export * from './auth-watch.js';
 export * from './login-flow.js';
+export type { LoginRef } from './login-health.js';
+export * from './login-refresh.js';
 export * from './login-service.js';
 export * from './logout.js';
 export * from './pi-login.js';

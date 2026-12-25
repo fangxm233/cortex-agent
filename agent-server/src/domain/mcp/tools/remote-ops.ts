@@ -7,6 +7,7 @@ import { pathToFileURL } from 'url';
 import { WORKSPACE_DIR } from '@core/paths.js';
 import { requestLoopbackJson } from '@core/loopback-http.js';
 import { agentsMDContentBlocks } from './agents-md.js';
+import { processImage } from './remote-image.js';
 import { isAbsoluteFilePath } from './remote-file.js';
 import { webhookAuthHeaders, type CortexToolContext } from './context.js';
 import { describeDeviceCatalog, readKnownDevices, withOnlineDevices } from './remote-devices.js';
@@ -61,117 +62,6 @@ function persistLargeResult(toolName: keyof typeof RESULT_SIZE_THRESHOLDS, text:
     '...',
     '</persisted-output>',
   ].join('\n');
-}
-
-// --- Image processing pipeline ---
-// sharp — optional image processing (resize/compress for token budget)
-let sharpModule: typeof import('sharp').default | null = null;
-try {
-  sharpModule = (await import('sharp')).default;
-} catch {
-  // sharp not installed — image reads will pass through raw base64
-}
-
-const IMAGE_TOKEN_BUDGET = 25_000;
-const IMAGE_MAX_LONG_SIDE = 1568;
-
-function estimateTokens(base64Length: number): number {
-  return Math.ceil(base64Length * 0.125);
-}
-
-interface ProcessedImage {
-  data: string;
-  mimeType: string;
-  width: number;
-  height: number;
-}
-
-async function processImage(
-  rawBase64: string,
-  mimeType: string,
-  origWidth?: number,
-  origHeight?: number,
-): Promise<ProcessedImage> {
-  if (!sharpModule) {
-    return { data: rawBase64, mimeType, width: origWidth || 0, height: origHeight || 0 };
-  }
-
-  const inputBuf = Buffer.from(rawBase64, 'base64');
-  const meta = await sharpModule(inputBuf).metadata();
-  let w = meta.width || origWidth || 0;
-  let h = meta.height || origHeight || 0;
-  let currentMime = mimeType;
-
-  // Step 1: Standard resize — long side > 1568px → scale down
-  const longSide = Math.max(w, h);
-  let resizedBuf: Buffer<ArrayBufferLike> = inputBuf;
-  if (longSide > IMAGE_MAX_LONG_SIDE) {
-    const scale = IMAGE_MAX_LONG_SIDE / longSide;
-    w = Math.round(w * scale);
-    h = Math.round(h * scale);
-    resizedBuf = await sharpModule(inputBuf).resize(w, h, { fit: 'inside', withoutEnlargement: true }).toBuffer();
-  }
-
-  // Step 2: Initial encode
-  let outputBuf: Buffer<ArrayBufferLike>;
-  if (currentMime === 'image/png') {
-    outputBuf = await sharpModule(resizedBuf).png({ compressionLevel: 6 }).toBuffer();
-  } else if (currentMime === 'image/webp') {
-    outputBuf = await sharpModule(resizedBuf).webp({ quality: 85 }).toBuffer();
-  } else {
-    outputBuf = await sharpModule(resizedBuf).jpeg({ quality: 85 }).toBuffer();
-    currentMime = 'image/jpeg';
-  }
-
-  let base64 = outputBuf.toString('base64');
-  let tokens = estimateTokens(base64.length);
-
-  // Step 3: Aggressive compression if over budget
-  if (tokens > IMAGE_TOKEN_BUDGET) {
-    // PNG → JPEG conversion first
-    if (currentMime === 'image/png' || currentMime === 'image/webp') {
-      outputBuf = await sharpModule(outputBuf).jpeg({ quality: 80 }).toBuffer();
-      currentMime = 'image/jpeg';
-      base64 = outputBuf.toString('base64');
-      tokens = estimateTokens(base64.length);
-    }
-
-    // Reduce quality iteratively
-    const qualitySteps = [70, 55, 40, 30];
-    for (const q of qualitySteps) {
-      if (tokens <= IMAGE_TOKEN_BUDGET) break;
-      outputBuf = await sharpModule(resizedBuf)
-        .resize(w, h, { fit: 'inside', withoutEnlargement: true })
-        .jpeg({ quality: q })
-        .toBuffer();
-      currentMime = 'image/jpeg';
-      base64 = outputBuf.toString('base64');
-      tokens = estimateTokens(base64.length);
-    }
-
-    // Reduce dimensions if still over budget
-    const dimScaleSteps = [0.75, 0.5, 0.35];
-    for (const s of dimScaleSteps) {
-      if (tokens <= IMAGE_TOKEN_BUDGET) break;
-      const newW = Math.round(w * s);
-      const newH = Math.round(h * s);
-      outputBuf = await sharpModule(inputBuf)
-        .resize(newW, newH, { fit: 'inside', withoutEnlargement: true })
-        .jpeg({ quality: 30 })
-        .toBuffer();
-      base64 = outputBuf.toString('base64');
-      tokens = estimateTokens(base64.length);
-    }
-  }
-
-  // Final dimensions
-  const finalMeta = await sharpModule(outputBuf).metadata();
-  return {
-    data: base64,
-    mimeType: currentMime,
-    width: finalMeta.width || w,
-    height: finalMeta.height || h,
-  };
 }
 
 /** The client clamps to the same cap; `MCP_INFRASTRUCTURE_TIMEOUT_MS` must stay above it. */
@@ -252,7 +142,7 @@ export function registerRemoteOpsTools(server: McpServer, ctx: CortexToolContext
           const { data, mimeType, width, height, originalSize } = result.image;
           try {
             const processed = await processImage(data, mimeType, width, height);
-            const tokens = estimateTokens(processed.data.length);
+            const tokens = processed.tokens === null ? '?' : String(processed.tokens);
 
             const metaParts = [
               `Image: ${file_path}`,

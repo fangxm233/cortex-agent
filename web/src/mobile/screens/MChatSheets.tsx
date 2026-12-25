@@ -1,3 +1,4 @@
+import { isImeComposing } from '@/mobile/ime';
 import { useNavigate } from 'react-router-dom';
 import type { SessionContextUsage } from '@cortex-agent/ui-contract';
 import { ContextCompactFooter, ContextUsageDetails, type ContextCompactAction } from '@/features/session/composer/ContextUsageControl';
@@ -25,7 +26,7 @@ export function MoreMenu({ onClose, onSessionId, onSessionStats, metadataItems }
   metadataItems?: ReactNode;
 }): JSX.Element {
   useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => { if (event.key === 'Escape') onClose(); };
+    const onKey = (event: KeyboardEvent): void => { if (event.key === 'Escape' && !isImeComposing(event)) onClose(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);

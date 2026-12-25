@@ -5,6 +5,7 @@ import { IconButton } from '@/design';
 import { useVocabOptional, type Vocab } from '@/i18n';
 import type { NoteRowVm, NotesVm } from './notes-vm';
 import { useNotes } from './NotesProvider';
+import { isImeKey } from '@/lib/ime';
 
 // Times and counts are numbers, not code: UI face with tabular figures.
 const TIME_STYLE: CSSProperties = { marginLeft: 'auto', fontSize: 12, color: 'var(--proto-muted)', fontVariantNumeric: 'tabular-nums', flex: 'none' };
@@ -161,7 +162,7 @@ function usePaneEffects(targetId: string | null, onClose: () => void, visible: b
   }, [targetId, visible]);
   useEffect(() => {
     if (!visible) return;
-    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape' && !isImeKey(event)) onClose(); };
     window.addEventListener('keydown', closeOnEscape);
     return () => window.removeEventListener('keydown', closeOnEscape);
   }, [onClose, visible]);

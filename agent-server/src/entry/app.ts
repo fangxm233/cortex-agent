@@ -83,7 +83,8 @@ import {
 import { initResumeRegistry, getResumeCount, pendingDirectTrackSessionIds } from '@domain/costs/resume-registry.js';
 import { usageService } from '@domain/costs/usage-service.js';
 import {
-  dispatchPendingResumes,
+  hasHeldWork,
+  requestResumeDispatch,
   registerResumeWakeOnAgentSettle,
 } from '../orchestration/resume-dispatcher.js';
 import { providerStateRepo } from '@store/provider-state-repo.js';
@@ -372,7 +373,8 @@ const adapter: PlatformAdapter = createHotReloadingAdapter();
 // settling hours later) that hold neither. Everything under `orchestration/` reads them from
 // here; the scheduled-jobs context below stays, but only for `domain/scheduling`'s own jobs.
 setOrchestrationRuntime({ adapter, bus });
-registerResumeWakeOnAgentSettle(bus, adapter);
+// Wakes only when held work waits; overlapping wakes share one pass (resume-dispatcher).
+registerResumeWakeOnAgentSettle(bus, adapter, undefined, hasHeldWork);
 
 // Wire injected dependencies into the TUI gateway before start() so it can
 // resolve sessions during its own start()/handshake lifecycle.
@@ -594,7 +596,7 @@ let quotaRecoveryReady = false;
   await initRateLimitThrottle(adapter, {
     save: (state) => providerStateRepo.setRateLimitThrottle(state),
     load: () => providerStateRepo.getRateLimitThrottle(),
-  }, () => { void dispatchPendingResumes(adapter); },
+  }, () => { void requestResumeDispatch(adapter); },
   () => { bus.publish({ type: 'rate-limit.changed' }); });
   // The five-hour stop arms that throttle before it stops a turn, so it starts after it; a throttle
   // change (a manual clear, a policy edit) re-evaluates it.
@@ -627,7 +629,7 @@ let quotaRecoveryReady = false;
     }
   });
   log.info(`Startup: evaluating ${getResumeCount()} legacy resumes and durable delivery backlog`);
-  await dispatchPendingResumes(adapter);
+  await requestResumeDispatch(adapter);
 
   // The first sweep runs in the background so boot never waits on it; the session registry
   // serializes it against every other session mutation.

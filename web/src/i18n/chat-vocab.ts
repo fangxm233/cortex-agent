@@ -1,6 +1,6 @@
 // Chat surface (desktop and mobile): composer, context usage, slash commands, transcript chrome.
 export const chatEn = {
-  noticeQuotaPausedHard: 'Quota exhausted — new requests are waiting for reset or confirmed recovery. Human input is retained unsent without automatic retry; automatic reports stay queued. Active tools and external jobs continue.',
+  noticeQuotaPausedHard: 'Quota exhausted — new requests are waiting for reset or confirmed recovery. Human input is retained unsent: web chats keep it for you to resend, Slack and Feishu messages are sent again once quota allows when auto-resume is on; automatic reports stay queued. Active tools and external jobs continue.',
   noticeQuotaPausedSoft: 'Automatic turns are paused at the configured quota threshold. Reports are durably queued; active work continues.',
   noticeQuotaPausedSoftDetail: 'Automatic turns paused: {account} {window} is at {pct}, past its {threshold} line. It resets {at}. Reports wait here; running work continues.',
   noticeQuotaPausedHardDetail: '{account} {window} is used up and the provider refuses requests until {at}. Your messages stay unsent; reports stay queued.',
@@ -157,7 +157,7 @@ export const chatEn = {
   chatTailWaitMany: 'Waiting on {n} external jobs — the agent wakes when they report.',
 };
 export const chatZh: Record<keyof typeof chatEn, string> = {
-  noticeQuotaPausedHard: '配额已耗尽，新请求需等待重置或确认恢复。人工输入保留为未发送，不会自动重试；自动报告保留在队列中。运行中的工具和外部任务继续执行。',
+  noticeQuotaPausedHard: '配额已耗尽，新请求需等待重置或确认恢复。人工输入保留为未发送：网页对话里由你重新发送，开启自动恢复时 Slack 和飞书消息会在额度恢复后自动重发；自动报告保留在队列中。运行中的工具和外部任务继续执行。',
   noticeQuotaPausedSoft: '已达到配置的配额阈值，自动轮次已暂停。报告已持久排队，正在进行的工作继续执行。',
   noticeQuotaPausedSoftDetail: '自动回合已暂停：{account} 的{window}额度 {pct}，已过 {threshold} 线，{at} 重置。报告在此暂存，正在进行的工作不受影响。',
   noticeQuotaPausedHardDetail: '{account} 的{window}额度已用尽，provider 在 {at} 前拒绝请求。你的消息保留为未发送，报告保留在队列中。',
@@ -320,6 +320,9 @@ export const messageEn = {
   msgEditFailed: 'Could not save edit',
   msgHistoryFailed: 'Could not load messages',
   msgRetry: 'Retry',
+  msgLoadingHistory: 'Loading messages…',
+  msgLoadingOlder: 'Loading earlier messages…',
+  msgOlderFailed: 'Could not load earlier messages',
   msgEditDisabled: 'Running — stop the turn to edit',
   msgSendRewind: 'Send & rewind',
   msgEscHint: 'Esc cancel · ⌘↩ send',
@@ -343,6 +346,9 @@ export const messageZh: Record<keyof typeof messageEn, string> = {
   msgEditFailed: '保存编辑失败',
   msgHistoryFailed: '加载消息失败',
   msgRetry: '重试',
+  msgLoadingHistory: '正在加载消息…',
+  msgLoadingOlder: '正在加载更早的消息…',
+  msgOlderFailed: '更早的消息加载失败',
   msgEditDisabled: '运行中不可编辑 — 暂停后可用',
   msgSendRewind: '发送并回退',
   msgEscHint: 'Esc 取消 · ⌘↩ 发送',

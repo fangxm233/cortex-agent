@@ -15,6 +15,7 @@ import { loadPdfEngine, type ViewerPage } from './pdf-engine';
 import { PDF_RENDER_SCALE, PdfPreview, type PdfPageCanvas, type PdfPageSize, type PdfRenderTaskLike } from './pdf-preview';
 import { mountTextLayer, pdfTextSelectable, type PageTextLayer, type TextLayerClass } from './pdf-text-layer';
 import { fetchWorkspaceBytes } from './workspace-bytes';
+import { isImeKey } from '@/lib/ime';
 import './pdf-page.css';
 
 // Shared in-app document previewer — the single inline viewer for agent-sent (and user-uploaded)
@@ -348,7 +349,7 @@ function PdfPager({ current, total, onJump, scale, onZoomIn, onZoomOut, onZoomRe
           aria-label={L.mediaPageNumber}
           onChange={(e) => setDraft(e.target.value.replace(/[^0-9]/g, ''))}
           onFocus={(e) => e.currentTarget.select()}
-          onKeyDown={(e) => { if (e.key === 'Enter') { commit(); e.currentTarget.blur(); } }}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !isImeKey(e)) { commit(); e.currentTarget.blur(); } }}
           onBlur={commit}
           style={{
             width: 44,

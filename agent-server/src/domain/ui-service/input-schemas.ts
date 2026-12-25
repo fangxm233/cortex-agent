@@ -259,6 +259,13 @@ export const authSyncModelsInput = z.object({
   backend: z.enum(['claude', 'pi']).optional(),
 });
 
+// auth.refreshLogin — renew a subscription login's access token without running a conversation.
+export const authRefreshLoginInput = z.object({
+  backend: z.enum(['claude', 'pi']),
+  provider: z.string().min(1),
+  connection: accountConnection,
+});
+
 export const authLogoutInput = z.object({
   backend: z.enum(['claude', 'pi']),
   provider: z.string().min(1),
@@ -275,6 +282,9 @@ const connectionName = z.string().min(1).regex(CUSTOM_PROVIDER_NAME_RE);
 const modelIds = z.array(z.string().min(1));
 
 export const connectionsListInput = z.object({});
+
+/** connections.endpoint — a built-in PI provider's own URL and Cortex's override of it. */
+export const connectionsEndpointInput = z.object({ provider: connectionName });
 
 export const connectionsUpsertInput = z.discriminatedUnion('kind', [
   z.object({
@@ -999,6 +1009,7 @@ export const queryInputSchemas = {
   'auth.status': authStatusInput,
   'auth.flowState': authFlowStateInput,
   'connections.list': connectionsListInput,
+  'connections.endpoint': connectionsEndpointInput,
   'usageSharing.get': usageSharingGetInput,
   'telemetry.info': telemetryInfoInput,
   'models.catalog': modelsCatalogInput,
@@ -1078,6 +1089,7 @@ export const mutateInputSchemas = {
   'auth.respondPrompt': authRespondPromptInput,
   'auth.cancelFlow': authCancelFlowInput,
   'auth.logout': authLogoutInput,
+  'auth.refreshLogin': authRefreshLoginInput,
   'auth.syncModels': authSyncModelsInput,
   'auth.addAccount': authAddAccountInput,
   'auth.removeAccount': authRemoveAccountInput,

@@ -10,6 +10,7 @@ import {
   bindAuthNoticeFlow,
   isLoginFlowError,
   logoutAccount,
+  refreshLogin,
   removeAccount,
   resolveAuthNoticeFlow,
   resumableNoticeFlow,
@@ -22,6 +23,7 @@ import {
 import type {
   AuthAddAccountReturn,
   AuthLogoutReturn,
+  AuthRefreshLoginReturn,
   AuthRemoveAccountReturn,
   AuthSyncModelsReturn,
   Result,
@@ -171,6 +173,15 @@ export async function handleAuthRemoveAccount(
   const result = await removeAccount(args, { logout, onRemoved: forgetAccountState, ...deps.accounts });
   if (result.ok === false) return accountFailure(result.errors);
   return { ok: true, data: { account: result.account, loggedOut: result.loggedOut } };
+}
+
+/** An account that is not stored has no login of its own to refresh. */
+export async function handleAuthRefreshLogin(
+  deps: UiServiceDeps,
+  args: MutateArgs<'auth.refreshLogin'>,
+): Promise<Result<AuthRefreshLoginReturn>> {
+  const outcome = await (deps.refreshLogin ?? refreshLogin)(args);
+  return { ok: true, data: { outcome } };
 }
 
 /**

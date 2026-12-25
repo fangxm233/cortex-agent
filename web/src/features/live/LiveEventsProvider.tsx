@@ -36,6 +36,9 @@ import {
 // ends the tRPC observable for good, so this provider re-opens it on a backoff (`liveRetryDelayMs`)
 // and immediately on an `online` / tab-visible wake. Nothing else in the app can bring it back.
 
+/** How long the page may be hidden before a stream that looks healthy is reopened anyway on return. */
+export const LIVE_STALE_AFTER_HIDDEN_MS = 15_000;
+
 interface LiveEventsContextValue {
   /** Register a listener; returns the unregister callback. */
   register: (l: LiveListener) => () => void;
@@ -132,23 +135,45 @@ export function LiveEventsProvider({ children }: { children: ReactNode }): JSX.E
 
   // Wake triggers: coming back online, or returning to a tab that was backgrounded (laptop asleep,
   // phone locked) is exactly when a dead stream should be retried NOW instead of at the end of a
-  // 30s backoff. Only acts on a stream known to be dead, so a healthy one is never disturbed.
+  // 30s backoff. A stream that LOOKS healthy is reopened too after a long absence or a network
+  // change: a sleep or a network switch leaves a half-open socket that reports nothing until the
+  // server's 45s idle timeout, and meanwhile the transcript stands still. The reopen counts as a
+  // reconnect (epoch), so consumers resync; a long absence also refetches whatever is on screen,
+  // since window focus no longer does (providers.tsx). A short tab switch is left alone.
   useEffect(() => {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
-    const wake = (): void => {
-      if (!deadRef.current) return;
-      if (document.visibilityState === 'hidden') return;
+    let hiddenAt: number | null = document.visibilityState === 'hidden' ? Date.now() : null;
+    const reopen = (): void => {
       clearRetry();
       failuresRef.current = 0; // a wake is a new situation, not the next failed attempt
+      // Mark the link down first so the next handshake bumps the epoch even if the old stream never
+      // reported its own end.
+      setConn((prev) => ({ state: 'connecting', accum: applyConnState(prev.accum, 'connecting') }));
       setGeneration((n) => n + 1);
     };
-    window.addEventListener('online', wake);
-    document.addEventListener('visibilitychange', wake);
-    return () => {
-      window.removeEventListener('online', wake);
-      document.removeEventListener('visibilitychange', wake);
+    const onVisibility = (): void => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAt ??= Date.now();
+        return;
+      }
+      const awayMs = hiddenAt === null ? 0 : Date.now() - hiddenAt;
+      hiddenAt = null;
+      if (deadRef.current) { reopen(); return; }
+      if (awayMs < LIVE_STALE_AFTER_HIDDEN_MS) return;
+      reopen();
+      void queryClient.invalidateQueries(undefined, { cancelRefetch: false });
     };
-  }, [clearRetry]);
+    const onOnline = (): void => {
+      if (document.visibilityState === 'hidden') return;
+      reopen();
+    };
+    window.addEventListener('online', onOnline);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [clearRetry, queryClient]);
 
   // Telemetry: the first connection is when the page became usable; each epoch is one reconnect.
   useEffect(() => {

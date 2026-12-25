@@ -16,7 +16,7 @@ import {
 } from '@/features/settings/vm/accounts-vm';
 import { SLinkAction, SMeta, SRowGroup, S_CONTROL_STYLE } from './settings-ui';
 import {
-  ACTIONS_STYLE, AccountButton, ConfirmStrip, HealthStatus, LEAD_STYLE, META_STYLE, NAME_STYLE, Row,
+  ACTIONS_STYLE, AccountButton, ConfirmStrip, HealthStatus, LEAD_STYLE, META_STYLE, NAME_STYLE, RefreshAction, Row,
   quietExpiry, targetAttrs, type AccountRowHandlers, type LogoutConfirm,
 } from './account-row-kit';
 import { AddAccountRow, DefaultTag, NamedAccountRow, type AccountGroup } from './named-account-rows';
@@ -106,9 +106,20 @@ function ManageActions(props: ManageProps) {
         : L.accountsLogout}
     </SLinkAction>
   )) : [];
+  // A provider's endpoint belongs with its API key; its accounts all share it.
+  const endpoint = props.backend === 'pi' && props.handlers.onEndpoint && props.loginTypes.includes('api_key') ? (
+    <SLinkAction key="endpoint" tone="muted" data-auth-action="endpoint" data-backend={props.backend}
+      data-provider={props.provider} disabled={props.handlers.disabled}
+      onClick={() => props.handlers.onEndpoint?.(props.provider)}>
+      {L.endpointEdit}
+    </SLinkAction>
+  ) : null;
   return (
     <span style={ACTIONS_STYLE}>
+      {props.activeType && !props.external
+        ? <RefreshAction target={target(props.activeType)} health={props.health} handlers={props.handlers} /> : null}
       {logins}
+      {endpoint}
       {logouts}
       {props.external && logouts.length === 0 ? <ExternalNote /> : null}
     </span>

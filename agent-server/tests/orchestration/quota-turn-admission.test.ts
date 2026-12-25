@@ -81,3 +81,14 @@ test('pinned deferred delivery never follows a rebound channel into a different 
   assert.equal(await admitOrDeferTurn(r.ctx, r.deps), true);
   assert.equal(uncertain, 1); assert.equal(r.saved.length, 0);
 });
+
+test('one routing pass reads the quota context and the source-retry check once', async () => {
+  const r = setup(); let contexts = 0; const ids: string[] = [];
+  r.deps.context = async () => { contexts++; return { target, selection }; };
+  r.deps.hasItem = async id => { ids.push(id); return false; };
+  assert.equal(await alreadyDeferredAutomatic(r.ctx, r.deps), false);
+  assert.equal(await admitOrDeferTurn(r.ctx, r.deps), true);
+  assert.equal(contexts, 1);
+  assert.deepEqual(ids, ['delivery:source:1']);
+  assert.equal(r.saved.length, 1);
+});

@@ -18,6 +18,8 @@ export interface PiOAuthAuth {
 export interface PiProvider {
   readonly id: string;
   readonly name: string;
+  /** The URL the provider's requests go to, where it has a single one. */
+  readonly baseUrl?: string;
   readonly auth: { apiKey?: PiApiKeyAuth; oauth?: PiOAuthAuth };
 }
 

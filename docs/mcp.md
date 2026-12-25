@@ -81,8 +81,11 @@ The remote tools share some behavior:
   ancestor chain on that device to their result, once per file per session,
   except in a clean session (see
   [cross-machine.md](./cross-machine.md#remote-agentsmd-files)).
-- `remote_read` returns images and PDFs as media; the server downscales large
-  images when `sharp` is available.
+- `remote_read` returns images and PDFs as media. When `sharp` is available,
+  an image over 1568 px on its long edge or about 1.15 megapixels is scaled down
+  to fit (the model would see no more), and one still over the API's 5 MB
+  limit is recompressed; anything else is sent as read. The reply names the
+  image's approximate token cost, about width × height / 750.
 - Output above 30,000 characters (`remote_bash`), 20,000 (`remote_grep`) or
   100,000 (`remote_glob`) is saved under `$CORTEX_HOME/tmp/tool-results/`, and
   the tool returns the path with a 2 KB preview.

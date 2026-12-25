@@ -160,3 +160,27 @@ test('a waiting entry whose conversation can switch logins is taken as a failove
   assert.deepEqual(mod.pendingResumes().map((entry) => entry.channel), ['C1']);
   assert.equal(mod.takeReadyResumes([])[0]?.failover, undefined);
 });
+
+test('peekReadyResumes leaves entries queued; takeResume removes one silently, only if unchanged', async (t) => {
+  const mod = await freshModuleWithCleanup(t);
+  const persistence = makePersistenceStub();
+  let changes = 0;
+  await mod.initResumeRegistry(persistence as any, () => { changes++; });
+  mod.recordResume({ kind: 'direct', provider: 'p1', channel: 'C1', userMessage: 'a', recordedAt: 1 });
+  mod.recordResume({ kind: 'direct', provider: 'p2', channel: 'C2', userMessage: 'b', recordedAt: 2 });
+  changes = 0;
+
+  const ready = mod.peekReadyResumes(['p2']);
+  assert.deepEqual(ready.map((entry) => entry.channel), ['C1']);
+  assert.equal(mod.getResumeCount(), 2, 'a peek takes nothing');
+
+  mod.recordResume({ kind: 'direct', provider: 'p1', channel: 'C1', userMessage: 'newer', recordedAt: 3 });
+  changes = 0;
+  assert.equal(mod.takeResume(ready[0]!), false, 'a replaced entry is not taken');
+  const fresh = mod.peekReadyResumes(['p2'])[0]!;
+  assert.equal(mod.takeResume(fresh), true);
+  assert.equal(mod.takeResume(fresh), false, 'taken once');
+  assert.deepEqual(mod.pendingResumes().map((entry) => entry.channel), ['C2']);
+  assert.deepEqual(persistence.getSaved().map((entry: any) => entry.channel), ['C2'], 'the take is persisted');
+  assert.equal(changes, 0, 'the dispatcher announces once per pass instead');
+});

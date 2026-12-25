@@ -7,6 +7,7 @@ import {
   loginClaudeAuth,
   logoutClaudeAuth,
   readClaudeAuthStatus,
+  renewClaudeAuth,
   type ClaudeAuthCliDependencies,
 } from '../../src/domain/auth/cc-auth-cli.js';
 
@@ -288,4 +289,24 @@ test('logout delegates to Claude and verifies the scrubbed logged-out postcondit
     ['auth', 'logout'],
     ['auth', 'status', '--json'],
   ]);
+});
+
+test('renewing starts a session with nothing to answer on the login\'s own config dir', async () => {
+  const { dependencies, calls } = fakeDependencies(call => queueMicrotask(() => call.child.close(0)));
+  await renewClaudeAuth({ ...dependencies, configDir: '/fixture/school', env: { PATH: '/bin', ANTHROPIC_API_KEY: 'fake' } });
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].args[0], '-p');
+  assert.deepEqual(calls[0].child.writes, [], 'no message, so no model request');
+  assert.equal(calls[0].child.stdin.end.mock.calls.length, 1);
+  assert.equal(calls[0].env.CLAUDE_CONFIG_DIR, '/fixture/school');
+  assert.equal(calls[0].env.ANTHROPIC_API_KEY, undefined);
+  const settings = JSON.parse(calls[0].args[calls[0].args.indexOf('--settings') + 1]);
+  assert.equal(settings.disableAllHooks, true);
+  assert.ok(settings.cleanupPeriodDays > 365, 'it never clears transcripts');
+});
+
+test('a renewal that fails reports it', async () => {
+  const { dependencies } = fakeDependencies(call => queueMicrotask(() => call.child.close(1)));
+  await assert.rejects(renewClaudeAuth(dependencies), { code: 'claude_auth_renew_failed' });
 });

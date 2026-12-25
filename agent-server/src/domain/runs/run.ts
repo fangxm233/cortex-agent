@@ -21,6 +21,7 @@ import { resolveRunRoute } from './config-resolver.js';
 import {
   announceFailover, loginLabel, preflightFailover, resumeFailover, type FailoverTarget,
 } from './account-failover.js';
+import { announceLoginFallback } from './login-fallback.js';
 import { AttemptNoticeTracker, assistantNoticeLevel } from './notices.js';
 import { startAttempt, type RunAttempt } from './attempt.js';
 import type { RunObserver, RunRequest, RunResult } from './request.js';
@@ -72,14 +73,22 @@ export interface AgentRun {
   cancel(reason: 'user' | 'supersede' | 'shutdown'): void;
   subscribe(observer: RunObserver): () => void;
   /**
-   * True once a background surface (`turn/hold-render-platform` / `hold-render-web`) has claimed the
-   * background turn's rows. Only one consumer may write them — the engine binds exactly one
-   * background-turn sink — and this flag keeps that guarantee now that several observers can watch
-   * the same run.
+   * True once a recorder writes this run's whole transcript: every row of every phase, foreground
+   * and background, from the run's start until it closes. The conversation turn is that recorder
+   * (`orchestration/turn/turn.ts`); nothing else writes a run's rows, so a message injected into a
+   * run without one would have no record of its reply (`orchestration/mid-turn-inject.ts`).
    */
-  readonly backgroundTranscriptOwned: boolean;
-  /** Claim the background transcript for a hold. Idempotent. */
-  claimBackgroundTranscript(): void;
+  readonly transcriptRecorded: boolean;
+  /** Declare the run's one transcript recorder. Called once, by the recorder, as it subscribes. */
+  markTranscriptRecorded(): void;
+  /**
+   * True once a background hold (`turn/hold-render-platform` / `hold-render-web`) shows the
+   * background turn on its surface. The rows are still the recorder's; this only tells the
+   * mid-turn injection ledger not to stream the same prose to the platform a second time.
+   */
+  readonly backgroundRendered: boolean;
+  /** Claim the background phase's rendering for a hold. Idempotent. */
+  claimBackgroundRender(): void;
   /**
    * Push an event produced outside this run's own turn into its stream (see
    * `EngineSession.ingestExternal`). False once the run is over.
@@ -128,7 +137,8 @@ export class AgentRunImpl implements AgentRun {
   private attemptValue: { index: number; config: EngineSelection };
   /** Reporting model of the latest assistant event, restamped onto the synthesized notices. */
   private lastAssistantModel: string | null = null;
-  private backgroundTranscriptOwnedValue = false;
+  private transcriptRecordedValue = false;
+  private backgroundRenderedValue = false;
   private statusValue: RunStatus = 'running';
   private phaseValue: RunPhase = 'foreground';
   private numTurnsValue: number | null = null;
@@ -214,9 +224,13 @@ export class AgentRunImpl implements AgentRun {
   private adoptBackendSessionId(id: string | null | undefined): void {
     if (id && this.onSessionBackend) this.backendSessionIdValue = id;
   }
-  get backgroundTranscriptOwned(): boolean { return this.backgroundTranscriptOwnedValue; }
+  get transcriptRecorded(): boolean { return this.transcriptRecordedValue; }
 
-  claimBackgroundTranscript(): void { this.backgroundTranscriptOwnedValue = true; }
+  markTranscriptRecorded(): void { this.transcriptRecordedValue = true; }
+
+  get backgroundRendered(): boolean { return this.backgroundRenderedValue; }
+
+  claimBackgroundRender(): void { this.backgroundRenderedValue = true; }
 
   /** Begin the run. Called exactly once by `startRun`, synchronously. */
   start(): void {
@@ -256,12 +270,25 @@ export class AgentRunImpl implements AgentRun {
     const selection = requested.backend === 'claude'
       ? { ...requested, connection: routeName(requested) } : requested;
     this.attemptValue = { index: 0, config: selection };
+    this.noteLoginFallback(selection);
     if (!getSettings().accountFailover) return selection;
     const target = preflightFailover(selection, { quotaPurpose: runQuotaPurpose(this.request.context) });
     this.noteFailover(target);
     if (!target) return selection;
     this.attemptValue = { index: 0, config: target.selection };
     return target.selection;
+  }
+
+  /** The conversation's own login needs signing in again and another one runs instead: its first run
+   *  says so, the runs after it do not. */
+  private noteLoginFallback(selection: EngineSelection): void {
+    const channel = this.request.context.channel ?? '';
+    const from = this.request.standsInFor ?? null;
+    const pair = from === null ? null : { from, to: loginLabel(selection) };
+    if (!announceLoginFallback(channel, pair) || !pair) return;
+    log.warn(`Login '${pair.from}' needs signing in again; ${channel || '(no channel)'} runs on '${pair.to}'`);
+    if (!channel.startsWith('web:')) return;
+    this.notices.observe(t('notify.loginFallback', pair), undefined, 'info');
   }
 
   /** The first run of a switch tells the session; the runs after it on the same pair do not. */

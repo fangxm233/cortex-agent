@@ -61,6 +61,13 @@ function underfilled(el: HTMLElement | null, start: number): boolean {
   return !!el && start > 0 && el.clientHeight > 0 && el.scrollHeight <= el.clientHeight;
 }
 
+/** Within this many px of the bottom the reader is at the latest message (the pin's slack). */
+const AT_BOTTOM_PX = 40;
+
+function atBottom(el: HTMLElement | null): boolean {
+  return !!el && el.clientHeight > 0 && el.scrollHeight - el.scrollTop - el.clientHeight < AT_BOTTOM_PX;
+}
+
 function nearTop(el: HTMLElement | null, start: number): boolean {
   return !!el && start > 0 && el.scrollTop < WINDOW_LOAD_MARGIN_PX;
 }
@@ -150,7 +157,15 @@ export function useTranscriptWindow({ total, streamKey, settled, scrollRef, keyA
   useLayoutEffect(loadOlder, [settled, hasMore, start, total]);
 
   const onScroll = (): void => {
-    if (nearTop(scrollRef.current, start)) growUp();
+    const el = scrollRef.current;
+    // Back at the latest message after reading far up: let go of the rows mounted on the way, so a
+    // long read does not leave hundreds of rows re-rendering with every live update. At least a
+    // more than one chunk beyond the tail must be mounted, so a small scroll up and back does not churn.
+    if (atBottom(el) && start + WINDOW_STEP_ROWS < windowStart(total, null)) {
+      setPin(null);
+      return;
+    }
+    if (nearTop(el, start)) growUp();
     else loadOlder();
   };
   const reveal = (row: number, then?: () => void): void => {

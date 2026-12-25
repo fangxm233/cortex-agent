@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { claudeLoginExpired } from '@core/claude-credentials.js';
 import { t } from '@core/i18n.js';
 import { loadClaudeAccountCredentials } from '@domain/auth/claude-account-credentials.js';
+import { refreshStaleClaudeLogin } from '@domain/auth/login-refresh.js';
 import type { UsageResetCredit, UsageResetCredits } from './usage-store.js';
 import type { AccountReading, AccountRedeemOutcome, AccountWindow, ResetAccount } from './reset-account.js';
 
@@ -203,13 +204,14 @@ export class HttpClaudeAccountClient implements ResetAccount {
 
 /** The daemon's Claude account, signed in through Claude Code's own OAuth login. */
 export const claudeAccountClient: ResetAccount = new HttpClaudeAccountClient({
-  credentials: () => loadClaudeAccountCredentials(), loginExpired: () => claudeLoginExpired(),
+  credentials: () => loadClaudeAccountCredentials({ refresh: () => refreshStaleClaudeLogin(null) }),
+  loginExpired: () => claudeLoginExpired(),
 });
 
 /** One additional Claude account, signed in on its own config dir. */
-export function claudeAccountClientFor(claudeConfigDir: string): ResetAccount {
+export function claudeAccountClientFor(id: string, claudeConfigDir: string): ResetAccount {
   return new HttpClaudeAccountClient({
-    credentials: () => loadClaudeAccountCredentials({ claudeConfigDir }),
+    credentials: () => loadClaudeAccountCredentials({ claudeConfigDir, refresh: () => refreshStaleClaudeLogin(id) }),
     loginExpired: () => claudeLoginExpired({ claudeConfigDir }),
   });
 }

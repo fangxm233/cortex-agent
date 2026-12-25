@@ -21,6 +21,10 @@ export interface PendingInjectionRecord {
    *  without it the full text would flash as a user bubble until the commit re-keyed the row. */
   systemOrigin?: SystemTurnOrigin;
   createdAt: string;
+  /** The platform sender and thread of a message a quota hold kept, so the automatic re-send
+   *  arrives as the same person in the same place. */
+  senderId?: string;
+  threadAnchorId?: string | null;
   /** Set when the run it went into ended without the model reading it. It then waits for the user
    *  to resend it or take it back to edit, and is never committed on its own. */
   unsentAt?: string;

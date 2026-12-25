@@ -1,5 +1,5 @@
 import type {
-  ConfigAgentEntry, ConfigModels, EngineSelection, ModelCatalogSnapshot, ModelRef,
+  AuthAccountStatus, AuthType, ConfigAgentEntry, ConfigModels, EngineSelection, ModelCatalogSnapshot, ModelRef,
 } from '@cortex-agent/ui-contract';
 import { fmt } from '@/i18n/fmt';
 import {
@@ -9,6 +9,9 @@ import {
 import type { SelectionChange } from '@/features/session/state/selected-session';
 
 export type EffectiveSelection = EngineSelection;
+/** The id of Claude's default login among its connections. */
+const SUBSCRIPTION = 'subscription';
+const CLAUDE_LABEL = 'Claude Code';
 export interface ModelOption {
   id: string;
   backend: EngineSelection['backend'];
@@ -28,7 +31,23 @@ export interface AgentOption {
 }
 export interface ThinkingOption { level: string | null; active: boolean }
 /** A Claude connection the current model can run on; `id: null` follows the default connection. */
-export interface ConnectionOption { id: string | null; label: string; active: boolean }
+export interface ConnectionOption {
+  id: string | null;
+  label: string;
+  active: boolean;
+  /** Set when this login has to be signed in again: picking the option opens that login. */
+  login?: ConnectionLogin;
+}
+/** What the login dialog needs to sign a connection in; `connection: null` is the default login. */
+export interface ConnectionLogin {
+  backend: EngineSelection['backend'];
+  provider: string;
+  authType: AuthType;
+  connection: string | null;
+  providerLabel: string;
+  /** The account's own name; null on the default login. */
+  accountLabel: string | null;
+}
 
 function modelOption(
   ref: ModelRef, models: ConfigModels | null, current: EngineSelection,
@@ -84,18 +103,58 @@ function isDefaultLogin(current: EngineSelection, id: string | null): boolean {
   return id === null || (current.backend === 'pi' && id === current.provider);
 }
 
-/** Offered only when more than one connection serves the current model. `defaultLabel` names the
- *  row that follows the default connection; accounts show their label. */
+/** Whether a login has to be signed in again. A signed-out account counts, since it was kept to be
+ *  used; a default login counts only when its credential stopped working, because a host may simply
+ *  not have one. */
+function needsLogin(account: AuthAccountStatus): boolean {
+  if (account.connection) return account.state === 'expired' || account.state === 'logged-out';
+  return (account.credentials ?? []).some((credential) => credential.authType === 'oauth' && credential.state === 'expired');
+}
+
+/** A Claude login serves the Anthropic models and whatever no connection claims. The catalog lists
+ *  only connections that work now, so a model with its own list is a login's when it is Claude's. */
+function loginServes(catalog: ModelCatalogSnapshot, current: EngineSelection, account: AuthAccountStatus): boolean {
+  if (account.backend !== current.backend) return false;
+  if (current.backend === 'pi') return account.provider === current.provider;
+  return !routeOf(catalog, current)?.modelConnections?.[current.model] || current.model.startsWith('claude');
+}
+
+/** The current model's logins that need signing in again, by the id their option has. */
+function loginsNeeded(
+  catalog: ModelCatalogSnapshot | null | undefined, current: EngineSelection,
+  accounts: readonly AuthAccountStatus[],
+): Map<string | null, ConnectionLogin> {
+  if (!catalog) return new Map();
+  const providerLabel = (login: AuthAccountStatus): string => (login.backend === 'claude' ? CLAUDE_LABEL
+    : accounts.find((account) => !account.connection && account.backend === 'pi' && account.provider === login.provider)?.label
+      ?? login.provider);
+  const defaultId = current.backend === 'claude' ? SUBSCRIPTION : null;
+  return new Map(accounts.filter((account) => loginServes(catalog, current, account) && needsLogin(account))
+    .map((account) => [account.connection ?? defaultId, {
+      backend: account.backend, provider: account.provider, connection: account.connection ?? null,
+      authType: account.connection ? account.authType ?? account.capabilities[0] ?? 'oauth' : 'oauth',
+      providerLabel: providerLabel(account), accountLabel: account.connection ? account.label : null,
+    }]));
+}
+
+/** Offered when more than one connection serves the current model, or when one of its logins has to
+ *  be signed in again: that login stays listed, so the way back in is where it is missed.
+ *  `defaultLabel` names the row that follows the default connection; accounts show their label. */
 export function buildConnectionOptions(
   catalog: ModelCatalogSnapshot | null | undefined, current: EngineSelection, defaultLabel: string,
-  names: ConnectionNames = {},
+  names: ConnectionNames = {}, accounts: readonly AuthAccountStatus[] = [],
 ): ConnectionOption[] {
   const serving = servingConnections(catalog, current);
-  if (serving.length < 2) return [];
+  const logins = loginsNeeded(catalog, current, accounts);
+  if (serving.length < 2 && logins.size === 0) return [];
   const active = isDefaultLogin(current, current.connection ?? null) ? null : current.connection;
-  return [null, ...serving.filter((id) => !isDefaultLogin(current, id))].map((id) => ({
-    id, label: id === null ? defaultLabel : connectionName(names, id), active: id === active,
-  }));
+  const listed = [null, ...serving.filter((id) => !isDefaultLogin(current, id))];
+  const missing = [...logins.keys()].filter((id) => !listed.includes(id));
+  return [...listed, ...missing].map((id) => {
+    const login = logins.get(id);
+    const label = id === null ? defaultLabel : Object.hasOwn(names, id) ? names[id] : login?.accountLabel ?? id;
+    return { id, label, active: id === active, ...(login ? { login } : {}) };
+  });
 }
 
 /** What the Default row reads. Claude's names the connection it runs on, which can change with the
@@ -149,9 +208,14 @@ export interface SelectionRowCopy {
 }
 export function selectionRootRows(
   current: EngineSelection, copy: SelectionRowCopy,
-  opts: { hasThinking: boolean; hasConnections: boolean; connectionNames?: ConnectionNames },
+  opts: {
+    hasThinking: boolean; hasConnections: boolean; connectionNames?: ConnectionNames;
+    /** Shown instead of the connection's name, when there is more to say about it. */
+    connectionValue?: string | null;
+  },
 ): SelectionRootRow[] {
-  const connection = current.connection ? connectionName(opts.connectionNames ?? {}, current.connection) : null;
+  const connection = opts.connectionValue
+    ?? (current.connection ? connectionName(opts.connectionNames ?? {}, current.connection) : null);
   return [
     { key: 'model', label: copy.model, value: current.model || '—' },
     ...(opts.hasThinking ? [{ key: 'thinking' as const, label: copy.thinking, value: current.thinking ?? copy.default ?? '—' }] : []),

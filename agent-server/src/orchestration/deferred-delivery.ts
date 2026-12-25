@@ -9,8 +9,6 @@ import {
 } from '@store/deferred-delivery-repo.js';
 
 export type DeliveryPurpose = 'human' | 'automatic';
-/** Batch states still owed a delivery. `uncertain` is retained for inspection, not owed. */
-const OPEN_STATES = new Set<DeferredDeliveryBatch['state']>(['pending', 'inflight']);
 const AUTOMATIC = new Set([
   'monitor', 'reminder', 'external-signal', 'team-lead', 'worker-result', 'worker-question',
   'agent-result', 'resume', 'deferred', 'scheduled',
@@ -66,8 +64,7 @@ export class DeferredDeliveries {
   }
 
   async hasWaiting(sessionId: string): Promise<boolean> {
-    if ((await this.repo.pendingTargets()).some(t => t.sessionId === sessionId)) return true;
-    return (await this.repo.listBatches()).some(b => b.target.sessionId === sessionId && OPEN_STATES.has(b.state));
+    return this.repo.hasOpenWork(sessionId);
   }
 
   async claim(target: DeferredDeliveryTarget, originalSessionId = target.sessionId): Promise<DeferredDeliveryBatch | null> {
@@ -86,7 +83,7 @@ export class DeferredDeliveries {
   }
 
   async notifyUncertain(notify: (batch: DeferredDeliveryBatch) => Promise<void>): Promise<void> {
-    const uncertain = (await this.repo.listBatches()).filter(b => b.state === 'uncertain' && !b.uncertainNotified);
+    const uncertain = await this.repo.unnotifiedUncertain();
     for (const batch of uncertain) {
       // The notification sink uses a stable history timestamp, making a crash-safe retry idempotent.
       await notify(batch);

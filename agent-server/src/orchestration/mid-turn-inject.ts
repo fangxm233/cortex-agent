@@ -81,6 +81,8 @@ export function isInjectableMessage(opts: { text: string; senderId: string; hasF
  * The newest live run on the channel that belongs to the channel's own session. Background subagent
  * children share the parent's channel and outlive the parent's turn; picking one of them sent the
  * user's message into the child's stdin, where it was swallowed and the conversation never answered.
+ * A run nobody records (a session hook's follow-up turn) is skipped too: the ledger writes no rows,
+ * so the reply would leave no record — the message takes the queue and gets a turn of its own.
  * Capability is enforced by `run.steer()`, not inspected here.
  */
 function selectInjectRun(
@@ -89,7 +91,7 @@ function selectInjectRun(
 ): { run: AgentRun; backend: string } | null {
   let best: { run: AgentRun; backend: string } | null = null;
   for (const exec of execs) {
-    if (exec.run && exec.trackSessionId === sessionId) best = { run: exec.run, backend: exec.backend };
+    if (exec.run?.transcriptRecorded && exec.trackSessionId === sessionId) best = { run: exec.run, backend: exec.backend };
   }
   return best;
 }

@@ -57,12 +57,12 @@ function codexAccountFor(connection: string): ResetAccount {
   if (account?.backend !== 'pi' || account.provider !== 'openai-codex') {
     throw new Error(`No Codex account named ${connection}`);
   }
-  return codexAccountClientFor(piAccountAuthPath(account.id));
+  return codexAccountClientFor(account.id, piAccountAuthPath(account.id));
 }
 
 const ACCOUNT_CLIENTS: Record<ResetProvider, (connection: string) => ResetAccount> = {
   'openai-codex': codexAccountFor,
-  anthropic: (connection) => claudeAccountClientFor(claudeAccountDir(connection)),
+  anthropic: (connection) => claudeAccountClientFor(connection, claudeAccountDir(connection)),
 };
 
 /** The login a redeem spends on: an injected account, one account's own, or the default. */

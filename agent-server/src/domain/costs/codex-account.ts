@@ -208,6 +208,6 @@ export const codexAccountClient: CodexAccountClient = new HttpCodexAccountClient
 });
 
 /** One additional Codex account, signed in to the auth.json of its own PI agent dir. */
-export function codexAccountClientFor(authPath: string): CodexAccountClient {
-  return new HttpCodexAccountClient({ credentials: () => loadCodexCredentials({ authPath }) });
+export function codexAccountClientFor(connection: string, authPath: string): CodexAccountClient {
+  return new HttpCodexAccountClient({ credentials: () => loadCodexCredentials({ authPath, connection }) });
 }

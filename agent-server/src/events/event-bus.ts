@@ -12,10 +12,15 @@ type AnyHandler = (e: CortexEvent) => void | Promise<void>;
 interface HandlerEntry {
   matchType: string;  // event type string or '*'
   handler: AnyHandler;
+  /** Registration order across the typed and the wildcard lists. */
+  seq: number;
 }
 
 export class EventBus {
-  private _entries: HandlerEntry[] = [];
+  /** Subscriptions by event type, so publish visits only the handlers it calls. */
+  private _byType = new Map<string, HandlerEntry[]>();
+  private _wildcard: HandlerEntry[] = [];
+  private _seq = 0;
   private _closeHooks: Array<() => Promise<void>> = [];
   /** Guard against re-entrant event-bus.handler-failed loops. */
   private _inHandlerFailed = false;
@@ -36,14 +41,43 @@ export class EventBus {
     handler: (e: CortexEvent) => void | Promise<void>,
   ): Subscription;
   subscribe(type: string, handler: AnyHandler): Subscription {
-    const entry: HandlerEntry = { matchType: type, handler };
-    this._entries.push(entry);
+    const entry: HandlerEntry = { matchType: type, handler, seq: this._seq++ };
+    const list = this._listFor(type, true)!;
+    list.push(entry);
     return {
       unsubscribe: () => {
-        const idx = this._entries.indexOf(entry);
-        if (idx !== -1) this._entries.splice(idx, 1);
+        // Replace rather than splice, so a publish already iterating its snapshot is unaffected.
+        const current = this._listFor(type, false);
+        if (!current) return;
+        const next = current.filter((candidate) => candidate !== entry);
+        if (type === '*') this._wildcard = next;
+        else if (next.length > 0) this._byType.set(type, next);
+        else this._byType.delete(type);
       },
     };
+  }
+
+  private _listFor(type: string, create: boolean): HandlerEntry[] | undefined {
+    if (type === '*') return this._wildcard;
+    let list = this._byType.get(type);
+    if (!list && create) this._byType.set(type, list = []);
+    return list;
+  }
+
+  /** The handlers for one event, typed and wildcard merged back into registration order. */
+  private _matching(type: string): HandlerEntry[] {
+    const typed = this._byType.get(type) ?? [];
+    const wild = this._wildcard;
+    if (wild.length === 0) return typed.slice();
+    if (typed.length === 0) return wild.slice();
+    const merged: HandlerEntry[] = [];
+    let i = 0;
+    let j = 0;
+    while (i < typed.length || j < wild.length) {
+      if (j >= wild.length || (i < typed.length && typed[i]!.seq < wild[j]!.seq)) merged.push(typed[i++]!);
+      else merged.push(wild[j++]!);
+    }
+    return merged;
   }
 
   /**
@@ -62,11 +96,9 @@ export class EventBus {
     const event = { ts: new Date().toISOString(), ...e } as CortexEvent;
 
     // Snapshot to avoid mutation during iteration (unsubscribe inside a handler is safe)
-    const entries = this._entries.slice();
+    const entries = this._matching(event.type);
 
     for (const entry of entries) {
-      if (entry.matchType !== '*' && entry.matchType !== event.type) continue;
-
       let result: void | Promise<void>;
       try {
         result = entry.handler(event);

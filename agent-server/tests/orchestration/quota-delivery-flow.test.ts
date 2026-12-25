@@ -48,7 +48,7 @@ function liveRun(f: Awaited<ReturnType<typeof fixture>>, accepted = true) {
   const calls: Array<{ text: string; id: string }> = []; const observers = new Set<any>();
   const key = `live:${f.sessionId}`; liveKeys.push(key);
   const run = {
-    status: 'running', backgroundTranscriptOwned: false,
+    status: 'running', transcriptRecorded: true, backgroundRendered: false,
     steer: async (message: any, id: string) => {
       calls.push({ text: message.text, id });
       return accepted ? 'folded' : 'refused';

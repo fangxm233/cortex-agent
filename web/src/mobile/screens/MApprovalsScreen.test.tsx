@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   reject: vi.fn<(id: string, feedback?: string) => Promise<void>>(),
   entries: [] as ApprovalInfo[],
   location: { search: '', key: 'initial' },
+  toast: vi.fn(),
 }));
 
 vi.mock('@/features/approvals/useApprovalQueue', () => ({
@@ -22,7 +23,11 @@ vi.mock('@/features/approvals/useApprovalQueue', () => ({
 vi.mock('@/features/projects/CurrentProjectProvider', () => ({
   useCurrentProject: () => ({ currentProjectId: null }),
 }));
-vi.mock('@/i18n', () => ({ useLang: () => 'en' }));
+vi.mock('@/i18n', () => ({
+  useLang: () => 'en',
+  useVocab: () => ({ apToastApproveFailed: 'approve failed', apToastRejectFailed: 'reject failed' }),
+}));
+vi.mock('@/design/Toast', () => ({ useToastOptional: () => ({ toast: state.toast }) }));
 vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn(), useLocation: () => state.location }));
 vi.mock('./usePendingPlans', () => ({ usePendingPlans: () => [] }));
 vi.mock('./MApprovalsView', () => ({
@@ -58,6 +63,7 @@ beforeEach(() => {
   state.entries = [approval('apr-1'), approval('apr-2')];
   state.approve.mockReset().mockResolvedValue();
   state.reject.mockReset().mockResolvedValue();
+  state.toast.mockReset();
 });
 
 describe('MApprovalsScreen', () => {
@@ -112,5 +118,18 @@ describe('MApprovalsScreen', () => {
       await new Promise((done) => setTimeout(done, 0));
     });
     expect((state.viewProps as MApprovalsViewProps).feedback).toBe('');
+  });
+
+  it('keeps the feedback and says so when the rejection fails', async () => {
+    state.reject.mockRejectedValue(new Error('server down'));
+    act(() => { create(<MApprovalsScreen />); });
+    act(() => (state.viewProps as MApprovalsViewProps).onFeedback('reduce scope'));
+    const props = state.viewProps as MApprovalsViewProps;
+    await act(async () => {
+      props.onReject('apr-1', props.feedback);
+      await new Promise((done) => setTimeout(done, 0));
+    });
+    expect((state.viewProps as MApprovalsViewProps).feedback).toBe('reduce scope');
+    expect(state.toast).toHaveBeenCalledWith({ title: 'reject failed', description: 'server down', tone: 'failed' });
   });
 });

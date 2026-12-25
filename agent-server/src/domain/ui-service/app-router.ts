@@ -87,9 +87,11 @@ import {
   authRespondPromptInput,
   authCancelFlowInput,
   authLogoutInput,
+  authRefreshLoginInput,
   authSyncModelsInput,
   authAddAccountInput,
   authRemoveAccountInput,
+  connectionsEndpointInput,
   connectionsListInput,
   connectionsUpsertInput,
   connectionsRemoveInput,
@@ -408,6 +410,7 @@ function authRouter(service: UiService) {
     respondPrompt: makeMutation(service, 'auth.respondPrompt', authRespondPromptInput),
     cancelFlow: makeMutation(service, 'auth.cancelFlow', authCancelFlowInput),
     logout: makeMutation(service, 'auth.logout', authLogoutInput),
+    refreshLogin: makeMutation(service, 'auth.refreshLogin', authRefreshLoginInput),
     syncModels: makeMutation(service, 'auth.syncModels', authSyncModelsInput),
     addAccount: makeMutation(service, 'auth.addAccount', authAddAccountInput),
     removeAccount: makeMutation(service, 'auth.removeAccount', authRemoveAccountInput),
@@ -419,6 +422,7 @@ function authRouter(service: UiService) {
 function connectionsRouter(service: UiService) {
   return router({
     list: makeQuery(service, 'connections.list', connectionsListInput),
+    endpoint: makeQuery(service, 'connections.endpoint', connectionsEndpointInput),
     upsert: makeMutation(service, 'connections.upsert', connectionsUpsertInput),
     remove: makeMutation(service, 'connections.remove', connectionsRemoveInput),
   });

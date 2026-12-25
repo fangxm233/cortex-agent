@@ -12,6 +12,7 @@ import { DRAFT_SENTINEL } from '@/features/session/state/selected-session';
 import { draftStorageKey, saveDraft } from '@/features/session/composer/composer-draft';
 import { defaultSelectedId } from '@/features/approvals/approval-center-vm';
 import { toIssueDetail, buildIssuePrompt } from './issues-vm';
+import { isImeKey } from '@/lib/ime';
 
 // Issues modal (design sec-24 24b), isomorphic to the approval center 7a overlay: backdrop +
 // centered shell, left queue + right detail. Differences BY DESIGN: no amber anywhere (issues never
@@ -424,7 +425,7 @@ export function IssueCenterModal({
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !isImeKey(e)) onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

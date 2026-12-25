@@ -1,8 +1,9 @@
-import { Fragment, useRef, type CSSProperties, type ReactNode } from 'react';
+import { Fragment, memo, useRef, type CSSProperties, type ReactNode } from 'react';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
 import { useVocabOptional } from '@/i18n';
 import { parseBlocks, type Block, type InlineNode } from '@/lib/markdown';
+import { memoByString } from '@/lib/string-memo';
 import { TABLE_AUTO_WIDTH, useFitTableColumns } from './table-fit';
 import { useClipboardFeedback } from './useClipboardFeedback';
 import { ChatMarkdownMedia } from './ChatMediaContext';
@@ -16,14 +17,24 @@ type InlineRenderers = {
   [K in InlineNode['type']]: (node: Extract<InlineNode, { type: K }>, key: number) => ReactNode;
 };
 
+// A streamed reply re-renders several times a second, and every committed message re-renders with
+// each live update of its transcript. Parsing and typesetting are pure functions of the text, so
+// both are remembered by string: an unchanged message costs a lookup, not a parse or a KaTeX run.
+// Caches are bounded (dropped whole when full) so the partial texts of a long stream do not pile up.
+const katexMarkup = (display: boolean) => memoByString((text: string) => katex.renderToString(text, {
+  displayMode: display,
+  throwOnError: false,
+  trust: false,
+  maxExpand: 1000,
+  maxSize: 50,
+}), 1000);
+const KATEX_INLINE = katexMarkup(false);
+const KATEX_DISPLAY = katexMarkup(true);
+const PARSE_PLAIN = memoByString((text: string) => parseBlocks(text, { math: false }), 500);
+const PARSE_MATH = memoByString((text: string) => parseBlocks(text, { math: true }), 500);
+
 function MathMarkup({ text, display }: { text: string; display: boolean }): JSX.Element {
-  const markup = katex.renderToString(text, {
-    displayMode: display,
-    throwOnError: false,
-    trust: false,
-    maxExpand: 1000,
-    maxSize: 50,
-  });
+  const markup = (display ? KATEX_DISPLAY : KATEX_INLINE)(text);
   const style: CSSProperties = display
     ? { overflowX: 'auto', overflowY: 'hidden', maxWidth: '100%' }
     : { display: 'inline-block', maxWidth: '100%', overflowX: 'auto', overflowY: 'hidden', verticalAlign: 'bottom' };
@@ -255,7 +266,7 @@ function BlockView({ block, ctx }: { block: Block; ctx: RenderCtx }): JSX.Elemen
   return BLOCK_RENDERERS[block.type](block, ctx);
 }
 
-export function ChatMarkdown({ text, dropTrailingHr = false, renderMath = false, wideTables = false }: {
+export const ChatMarkdown = memo(function ChatMarkdown({ text, dropTrailingHr = false, renderMath = false, wideTables = false }: {
   text: string;
   dropTrailingHr?: boolean;
   renderMath?: boolean;
@@ -264,7 +275,8 @@ export function ChatMarkdown({ text, dropTrailingHr = false, renderMath = false,
    *  mobile stream — are unaffected. */
   wideTables?: boolean;
 }): JSX.Element {
-  let blocks = parseBlocks(text, { math: renderMath });
+  // Shared, cached result: read only (the trailing-hr trim below slices, never mutates).
+  let blocks = (renderMath ? PARSE_MATH : PARSE_PLAIN)(text);
   // Opt-in (mobile chat): assistant messages often close with a `---` separator, which renders as a
   // dangling horizontal rule at the bottom of the bubble. Trim any trailing hr block(s). Default off,
   // so the desktop renderer is unchanged.
@@ -280,4 +292,4 @@ export function ChatMarkdown({ text, dropTrailingHr = false, renderMath = false,
       ))}
     </div>
   );
-}
+});

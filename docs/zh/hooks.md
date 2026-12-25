@@ -166,11 +166,11 @@ bus 如何处理 stdout 取决于 `result`：
 
 ## 会话事件与提示注入 {#session-events-and-prompt-injection}
 
-`cortex:session.new` 在会话被 `!new` 或 "New" 状态按钮拆除之前触发，前提是有钩子声明了该事件且频道上有活跃会话。`cortex:session.messageEnd` 在带有实时流的会话每次完成助手回合后触发。二者与其他钩子一样以声明方式配置；内置的 `session-new-hook` 声明指向 `new-session-hook.mjs`，`result` 为 `stdout-as-prompt`。
+`cortex:session.new` 在会话被 `!new` 或 "New" 状态按钮拆除之前触发，前提是有钩子声明了该事件且频道上有活跃会话；用户轮次少于四轮且上下文不足 5 万 token 的会话直接关闭，不运行该钩子。`cortex:session.messageEnd` 在带有实时流的会话每次完成助手回合后触发。二者与其他钩子一样以声明方式配置；内置的 `session-new-hook` 声明指向 `new-session-hook.mjs`，`result` 为 `stdout-as-prompt`。
 
 `sessionId` 是 Cortex 会话 id——会话注册表的键，`cortex-hook` 辅助工具据此解析出频道。`backendSessionId` 是后端为该会话的对话分配的 id（即其 transcript 的名字），会话尚无任何回合时为 `null`；一旦后端分配了自己的 id，或回退（rewind）移动了对话，两者就会不同。
 
-除了 stdin 上的 JSON payload，会话钩子还会在环境变量中收到 `CORTEX_HOOK_CHANNEL`、`CORTEX_HOOK_SESSION_ID`、`CORTEX_HOOK_TRIGGER` 和 `CORTEX_HOOK_EXECUTION_ID`，会话已有后端对话时还会收到 `CORTEX_HOOK_BACKEND_SESSION_ID`。非空 stdout 会作为一次新的智能体回合注入，续接这段对话——对 `session.new`，注入到一个事后关闭的隔离会话键上，使这次关闭前的回合不会把旧会话复活到该频道下；对 `session.messageEnd`，直接注入到频道本身，使后续回合延续实时对话，其输出也挂在触发它的那条回复的线程之下。没有后端对话的会话无可续接，因此其钩子输出只展示、不注入。
+除了 stdin 上的 JSON payload，会话钩子还会在环境变量中收到 `CORTEX_HOOK_CHANNEL`、`CORTEX_HOOK_SESSION_ID`、`CORTEX_HOOK_TRIGGER` 和 `CORTEX_HOOK_EXECUTION_ID`，会话已有后端对话时还会收到 `CORTEX_HOOK_BACKEND_SESSION_ID`。非空 stdout 会作为一次新的智能体回合注入，续接这段对话——对 `session.new`，注入到一个事后关闭的隔离会话键上，使这次关闭前的回合不会把旧会话复活到该频道下，但沿用会话自己的智能体提示、工具和插件，使旧对话从提示缓存读取；对 `session.messageEnd`，直接注入到频道本身，使后续回合延续实时对话，其输出也挂在触发它的那条回复的线程之下。没有后端对话的会话无可续接，因此其钩子输出只展示、不注入。
 
 ## hook-bridge：经 HTTP 阻塞的调用 {#the-hook-bridge-blocking-calls-over-http}
 

@@ -705,3 +705,37 @@ describe('Composer # conversation references', () => {
     act(() => renderer.unmount());
   });
 });
+
+describe('Composer input method guard', () => {
+  const input = (renderer: ReactTestRenderer) => renderer.root.findByProps({ 'data-composer-input': true });
+  const press = (renderer: ReactTestRenderer, event: Record<string, unknown>) => {
+    const preventDefault = vi.fn();
+    act(() => input(renderer).props.onKeyDown({ shiftKey: false, preventDefault, ...event }));
+    return preventDefault;
+  };
+
+  it('leaves the Enter that picks a candidate to the input method, then sends on a plain Enter', () => {
+    harness.send.mockReset();
+    harness.send.mockResolvedValue({ accepted: true, acceptedAt: 'now' });
+    const renderer = mountComposer(() => {}, { running: false });
+    act(() => input(renderer).props.onChange({ target: { value: 'ni hao' } }));
+    expect(press(renderer, { key: 'Enter', nativeEvent: { isComposing: true } })).not.toHaveBeenCalled();
+    // WebKit commits the candidate with an Enter that is no longer composing but carries keyCode 229.
+    expect(press(renderer, { key: 'Enter', keyCode: 229, nativeEvent: { isComposing: false, keyCode: 229 } })).not.toHaveBeenCalled();
+    expect(harness.send).not.toHaveBeenCalled();
+    expect(input(renderer).props.value).toBe('ni hao');
+    press(renderer, { key: 'Enter', nativeEvent: { isComposing: false, keyCode: 13 } });
+    expect(harness.send).toHaveBeenCalledWith({ sessionId: 's1', text: 'ni hao' });
+    act(() => renderer.unmount());
+  });
+
+  it('does not stop the running turn on the Escape that closes the candidate list', () => {
+    harness.cancel.mockReset();
+    const renderer = mountComposer(() => {}, { running: true });
+    press(renderer, { key: 'Escape', nativeEvent: { isComposing: true } });
+    expect(harness.cancel).not.toHaveBeenCalled();
+    press(renderer, { key: 'Escape', nativeEvent: { isComposing: false } });
+    expect(harness.cancel).toHaveBeenCalled();
+    act(() => renderer.unmount());
+  });
+});

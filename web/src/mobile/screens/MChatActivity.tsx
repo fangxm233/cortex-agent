@@ -11,7 +11,7 @@ import { useBoardLive } from '@/features/board/useBoard';
 import { AgentBrowserChip } from '@/features/agent-browser/AgentBrowserCapsule';
 import { useAgentBrowser } from '@/features/agent-browser/useAgentBrowsers';
 import { MBottomSheet, M_NUM } from '@/mobile/ui/kit';
-import { hasActiveWorker, MTeamChip } from './MChatTeam';
+import { hasWorkers, MTeamChip } from './MChatTeam';
 import type { MChatViewProps } from './MChatView.types';
 import type { ChatOverlay } from './useChatOverlay';
 
@@ -79,7 +79,7 @@ function useActivity(props: MChatViewProps) {
     wait: live && props.waitpoints
       ? waitRailViewModel(props.waitpoints.waitpoints, Date.now(), pickVocab(lang), lang, props.waitpoints.monitors ?? [])
       : null,
-    team: !!props.onOpenWorker && hasActiveWorker(props.workers),
+    team: !!props.onOpenWorker && hasWorkers(props.workers),
   };
 }
 

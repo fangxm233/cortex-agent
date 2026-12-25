@@ -1,5 +1,7 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { Button, IconButton } from '@/design';
+import { Modal } from '@/design/Modal';
+import { isImeKey } from '@/lib/ime';
 import { useDaemonResource } from '@/features/daemon/useDaemonResource';
 import { useVocab } from '@/i18n';
 import { isNativeShell } from '@/lib/desktop-config';
@@ -18,7 +20,7 @@ export interface DaemonStatusModalProps {
 }
 
 const SHEET_STYLE: CSSProperties = {
-  position: 'fixed', left: '50%', top: '50%', transform: 'translate(-50%, -50%)', zIndex: 50,
+  position: 'fixed', left: '50%', top: '50%', transform: 'translate(-50%, -50%)',
   width: 470, maxHeight: '90vh', display: 'flex', flexDirection: 'column',
   background: 'var(--glass-2)', backdropFilter: 'var(--glass-filter)',
   WebkitBackdropFilter: 'var(--glass-filter)', borderRadius: 'var(--r-float)',
@@ -127,10 +129,21 @@ export function DaemonStatusModal({ open, onClose }: DaemonStatusModalProps) {
 
   if (!open) return null;
 
+  // The shared Radix dialog in bare chrome: aria-modal, focus trap, initial focus and focus restore;
+  // Escape (never an input method's) and a click outside close it.
   return (
-    <>
-      <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 40, background: 'var(--overlay-scrim-medium)' }} />
-      <div role="dialog" aria-label={L.dmDaemon} data-daemon-status-modal="" style={SHEET_STYLE}>
+    <Modal
+      chrome="bare"
+      size="custom"
+      open
+      showClose={false}
+      title={L.dmDaemon}
+      onOpenChange={(next) => { if (!next) onClose(); }}
+      onEscapeKeyDown={(event) => { if (isImeKey(event)) event.preventDefault(); }}
+      contentDataAttributes={{ 'data-daemon-status-modal': '' }}
+      bodyStyle={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1 }}
+      contentStyle={SHEET_STYLE}
+    >
         <SheetHeader onClose={onClose} />
         <div style={{ overflowY: 'auto', padding: '0 20px 14px' }}>
           <LoadState loading={daemon.loading} failed={!!daemon.error} />
@@ -147,7 +160,6 @@ export function DaemonStatusModal({ open, onClose }: DaemonStatusModalProps) {
           />
           <ShellActions />
         </div>
-      </div>
-    </>
+    </Modal>
   );
 }

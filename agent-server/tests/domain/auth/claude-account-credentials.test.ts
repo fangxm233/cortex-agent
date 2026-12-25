@@ -51,6 +51,15 @@ describe('loadClaudeAccountCredentials', () => {
     assert.equal(asked, false, 'the CLI is not run without a usable login');
   });
 
+  test('an expired login is renewed before it is read, where the caller can do that', async () => {
+    const files = { [LOGIN]: login(NOW_MS - 1), [CONFIG]: config };
+    const credentials = await loadClaudeAccountCredentials({
+      env: {}, claudeConfigDir: CLAUDE_DIR, readFile: (filePath) => reader(files)(filePath), now: () => NOW_MS,
+      cliVersion: async () => null, refresh: async () => { files[LOGIN] = login(); },
+    });
+    assert.equal(credentials?.headers.authorization, 'Bearer login-token');
+  });
+
   test('an API key is not an account login', async () => {
     const credentials = await loadClaudeAccountCredentials({
       env: { ANTHROPIC_API_KEY: 'sk-ant-real' }, claudeConfigDir: CLAUDE_DIR,

@@ -18,6 +18,7 @@ import { WORKSPACE_DIR } from '../../src/core/paths.js';
 import { runRegistry } from '../../src/core/run-registry.js';
 import { sessionStore } from '../../src/store/session-registry-repo.js';
 import { conversationHistory } from '../../src/store/conversation-history-repo.js';
+import { createTranscriptSink, isBackgroundRowEvent } from '../../src/orchestration/transcript-sink.js';
 
 const CHANNEL = 'web:sess-1';
 const SESSION = 'track-sess-1';
@@ -42,7 +43,8 @@ interface FakeRun {
   backend: string;
   injectedTexts: string[];
   injectedMessages: any[];
-  backgroundTranscriptOwned: boolean;
+  transcriptRecorded: boolean;
+  backgroundRendered: boolean;
   status: string;
   steer(msg: any, injectionId?: string): Promise<'folded' | 'queued' | 'refused'>;
   subscribe(observer: RunObserverLike): () => void;
@@ -78,7 +80,8 @@ function fakeRun(opts: { accepts?: boolean; backend?: string } = {}): FakeRun {
     backend,
     injectedTexts,
     injectedMessages,
-    backgroundTranscriptOwned: false,
+    transcriptRecorded: true,
+    backgroundRendered: false,
     status: 'running',
     close: async (status) => {
       run.status = status;
@@ -198,15 +201,26 @@ function recorder(overrides: Partial<MidTurnInjectDeps> = {}, run?: FakeRun): Re
     unmarkPending: async (record) => { unmarked.push(record.messageId); },
     track: (d) => track.push(d),
     now,
-    // The continuation's rows go through the real transcript sink; only its store/bus edges are faked.
-    transcript: {
-      appendAssistant: async (sessionId, o) => { history.push({ kind: 'assistant', sessionId, ...o }); },
-      appendTool: async (sessionId, o) => { history.push({ kind: 'tool', sessionId, ...o }); },
-      publishMessage: (ev) => published.push(ev),
-      persistContextUsage: async (input) => { contexts.push(input); },
-    },
     ...overrides,
   };
+  // The run's one transcript recorder, as the conversation turn subscribes it at the run's start:
+  // the reply to an injected message is a background turn of the run, written by the real
+  // transcript sink (only its store/bus edges are faked). The ledger writes none of it.
+  if (run?.transcriptRecorded) {
+    const sink = createTranscriptSink({
+      sessionId: SESSION, channel: CHANNEL, debug: false,
+      deps: {
+        appendAssistant: async (sessionId, o) => { history.push({ kind: 'assistant', sessionId, ...o }); },
+        appendTool: async (sessionId, o) => { history.push({ kind: 'tool', sessionId, ...o }); },
+        publishMessage: (ev) => published.push(ev),
+        persistContextUsage: async (input) => { contexts.push(input); },
+      },
+    });
+    run.subscribe({
+      onEvent: (event) => (isBackgroundRowEvent(event) ? sink.onEvent(event) : undefined),
+      onClose: () => sink.onClose?.(),
+    });
+  }
   return { deps, history, published, delivered, status, ledger, persisted, track, streamed, marked, unmarked, contexts, unsent };
 }
 
@@ -683,6 +697,46 @@ test('post-result continuation routes tool calls to the transcript too', async (
   assert.equal(toolRows[0].toolDevice, 'hub');
   assert.ok(r.published.some((p) => p.role === 'tool'
     && p.toolName === 'remote_bash' && p.toolDevice === 'hub'));
+});
+
+test('a reply still going when the wait cap fires keeps being recorded, streamed and sealed', async () => {
+  vi.useFakeTimers();
+  try {
+    const run = fakeRun();
+    const r = recorder({ maxWaitMs: 5000 }, run);
+    await tryInjectIntoLiveTurn(r.deps, baseCtx);
+    await run.deliver('skip the rest', false);
+    await run.backgroundAssistantText('stopping the job');
+
+    // Ten minutes after the message was sent, the reply is still being written.
+    await vi.advanceTimersByTimeAsync(5001);
+    assert.deepEqual(r.track, [+1, -1], 'the cap releases the busy gate, and only that');
+
+    await run.backgroundToolUse('remote_bash', { device: 'hub', command: 'nvidia-smi' });
+    await run.backgroundAssistantText('both GPUs are free');
+    assert.deepEqual(
+      r.history.filter((h) => h.kind !== 'user').map((h) => h.text || h.toolName),
+      ['stopping the job', 'remote_bash', 'both GPUs are free'],
+      'rows after the cap are recorded like the ones before it',
+    );
+    assert.deepEqual(r.streamed, ['stopping the job', 'both GPUs are free'], 'and still streamed');
+
+    await run.backgroundResult({ pendingBackgroundTasks: 0 });
+    assert.equal(r.status.at(-1)?.running, false, 'the reply\'s end still seals the session idle');
+    assert.deepEqual(r.track, [+1, -1], 'the gate is not released twice');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('a run nobody records is not injected into — the message takes the queue instead', async () => {
+  const run = fakeRun();
+  run.transcriptRecorded = false;
+  const r = recorder({}, run);
+
+  assert.equal(await tryInjectIntoLiveTurn(r.deps, baseCtx), false);
+  assert.deepEqual(run.injectedTexts, [], 'nothing was written to the backend');
+  assert.deepEqual(r.published, [], 'and nothing surfaced');
 });
 
 test('busy gate is released exactly once even if ack and continuation result both fire', async () => {

@@ -35,7 +35,7 @@ import { handleStatsQuotaWindows, handleStatsTools, handleStatsUsage } from './q
 import { handlePlatformSettingsSet } from './mutate/platform-settings.js';
 import { handleConfigGet } from './query/config.js';
 import { handleAuthFlowState, handleAuthStatus } from './query/auth.js';
-import { handleConnectionsList } from './query/connections.js';
+import { handleConnectionsEndpoint, handleConnectionsList } from './query/connections.js';
 import { handleUsageSharingGet } from './query/usage-sharing.js';
 import { handleTelemetryInfo } from './query/telemetry.js';
 import { handleTelemetryReport } from './mutate/telemetry.js';
@@ -135,6 +135,7 @@ import {
   handleAuthCancelFlow,
   handleAuthLogout,
   handleAuthRemoveAccount,
+  handleAuthRefreshLogin,
   handleAuthSyncModels,
   handleAuthRespondPrompt,
   handleAuthStartLogin,
@@ -195,6 +196,7 @@ export const queryHandlers = {
   'auth.status': (deps, params) => handleAuthStatus(params, deps.getAuthStatus),
   'auth.flowState': (deps, params) => handleAuthFlowState(params, deps.authLogin?.getState),
   'connections.list': (deps, params) => handleConnectionsList(deps, params),
+  'connections.endpoint': (deps, params) => handleConnectionsEndpoint(deps, params),
   'usageSharing.get': (deps, params) => handleUsageSharingGet(deps, params),
   'telemetry.info': (deps, params) => handleTelemetryInfo(deps, params),
   'models.catalog': (deps, params) => handleModelsCatalog(deps, params),
@@ -274,6 +276,7 @@ export const mutateHandlers = {
   'auth.respondPrompt': (deps, args) => handleAuthRespondPrompt(deps, args),
   'auth.cancelFlow': (deps, args) => handleAuthCancelFlow(deps, args),
   'auth.logout': (deps, args) => handleAuthLogout(deps, args),
+  'auth.refreshLogin': (deps, args) => handleAuthRefreshLogin(deps, args),
   'auth.syncModels': (deps, args) => handleAuthSyncModels(deps, args),
   'auth.addAccount': (deps, args) => handleAuthAddAccount(deps, args),
   'auth.removeAccount': (deps, args) => handleAuthRemoveAccount(deps, args),

@@ -449,11 +449,15 @@ behind. Accounts are added only in the Web UI; chat signs existing ones in
 again.
 
 **Managing accounts.** Each account row shows the label, the email and plan of
-the signed-in account, and the login state, with **Log in again**, **Log out**
-and **Delete**. Once a provider has named accounts, its default login carries a
+the signed-in account, and the login state, with **Refresh**, **Log in again**,
+**Log out** and **Delete**. Access tokens are renewed by Claude Code or PI when
+they are used; **Refresh** does it right away for a subscription or OAuth login
+and says whether the login still works. One the vendor refuses to renew shows as
+**Expired** and needs a new login. Once a provider has named accounts, its default login carries a
 **default** tag. A logged-out account stays listed for a later login; deleting
 one signs it out and removes it after a confirmation. Sessions, schedules and
-defaults that chose a logged-out or deleted account run on the default account.
+defaults that chose a logged-out, expired or deleted account run on the default
+account, and a web conversation says so when its login has to be signed in again.
 In chat, `!login status` lists every account with its id, `!login cc <account>`
 and `!login pi <provider> <account>` sign an account in again by id or label,
 and `!connection <id>` moves a channel onto it.
@@ -509,6 +513,14 @@ The Claude `api` row and the API key slot in the Claude Code section are the
 same record, so an edit or deletion in one shows in the other. Deleting a Claude
 connection moves sessions that used it to the default connection; deleting an
 override sends the provider's requests back to its own endpoint and login.
+
+An override of a built-in provider can also be set where its key is: the API
+key login for a PI provider shows an **Endpoint** field, filled with the
+provider's own URL, and a changed URL is saved as that provider's override
+before the key is sent. **Endpoint** on a signed-in provider's row in
+**Settings → Accounts** changes it later without signing in again, and **Use
+default** puts the provider's own URL back. A provider has one endpoint, so the
+change applies to its default login and every account added to it.
 
 A definition needs four things: a name, the request protocol the endpoint
 speaks (`anthropic-messages`, `openai-completions`, `openai-responses`, or
@@ -568,13 +580,15 @@ on. For Claude Code that is the subscription, a named
 **Settings → Accounts**. Accounts appear by their label, and the subscription
 by the email it is signed in as (**Claude subscription** when that is unknown).
 The picker shows the
-connection row only when more than one connection can run the current model. Its
+connection row when more than one connection can run the current model, or when
+one of its logins has to be signed in again: that login stays in the list, and
+picking it opens its login. The
 **Default** row names no connection: each run then uses the default connection
 (the subscription when signed in) if it serves the model, otherwise the first
 connection that does. A connection with its own model list serves only those
 models. Picking another model keeps the chosen connection while it serves that
-model. A chosen connection that is later removed, or an account that is logged out,
-falls back to the default instead of failing the conversation. For PI the
+model. A chosen connection that is later removed, or an account that is logged out
+or expired, falls back to the default instead of failing the conversation. For PI the
 provider is the connection: the row appears once the provider has a signed-in
 named account, and lists **Default**, the provider's own login, and those
 accounts. Picking a model of another provider returns to Default. Claude Code and PI's built-in `anthropic` provider are separate
@@ -705,9 +719,9 @@ screen, or **Refresh** — reads two subscription accounts directly:
   as **7 days (Fable)**. That model window is the one Claude Code reports as
   `seven_day_overage_included`, so its threshold control is the policy that
   window's throttle uses. Cortex uses the
-  access token Claude Code stores and cannot refresh it, so with an expired
-  token, an API-key setup, or no login the row keeps the windows it last
-  read; a failed read keeps them too and adds a note.
+  access token Claude Code stores and has Claude Code renew an expired one
+  first. When that fails, and with an API-key setup or no login, the row keeps
+  the windows it last read; a failed read keeps them too and adds a note.
   The account offers resets only to a current Claude Code client, so these
   requests identify as the installed `claude` CLI version.
 

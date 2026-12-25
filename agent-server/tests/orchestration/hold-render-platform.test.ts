@@ -4,7 +4,10 @@
 // of the terminal handler, which now only decides that the turn MAY be held.
 import { beforeEach, test } from 'vitest';
 import assert from 'node:assert/strict';
-import { holdBackgroundContinuation } from '../../src/orchestration/turn/background-hold.js';
+import {
+  holdBackgroundContinuation, renderBackgroundRow, type HoldRenderer,
+} from '../../src/orchestration/turn/background-hold.js';
+import { isBackgroundRowEvent } from '../../src/orchestration/transcript-sink.js';
 import { platformHoldRenderer } from '../../src/orchestration/turn/hold-render-platform.js';
 import { sessionHolds } from '../../src/core/session-holds.js';
 import { MockAdapter, MockOutputStream } from '../../src/platform/testing.js';
@@ -41,15 +44,12 @@ function harness() {
   let observer: RunObserver | null = null;
   let claimed = false;
   const backgroundRun = {
-    claimBackgroundTranscript(): void { claimed = true; },
+    claimBackgroundRender(): void { claimed = true; },
     subscribe(o: RunObserver): () => void { observer = o; return () => { observer = null; }; },
   };
-  const emit = (event: RunEvent): void => {
-    assert.ok(observer, 'no observer subscribed — the hold did not install');
-    observer!.onEvent(event);
-  };
   const contexts: number[] = [];
-  // The turn's transcript sink: the hold forwards every background row to it unchanged.
+  // The run's transcript recorder (the turn's sink): it writes every background row, after the
+  // hold's renderer has shown it (`renderBackgroundRow`), as `turn.ts` does.
   const forwarded: RunEvent[] = [];
   const transcript: RunObserver = {
     onEvent(event: RunEvent): void {
@@ -63,6 +63,15 @@ function harness() {
     channel: 'slack:D1', executionId: `exec-bg-${statusSeq}`,
     trackSessionId: `session-bg-${statusSeq}`,
   };
+  let renderer: HoldRenderer | null = null;
+  const emit = (event: RunEvent): void => {
+    assert.ok(observer, 'no observer subscribed — the hold did not install');
+    if (isBackgroundRowEvent(event)) {
+      if (renderBackgroundRow(renderer!, event)) transcript.onEvent(event);
+      return;
+    }
+    observer!.onEvent(event);
+  };
   /** Open the hold the way the Turn does: one lifecycle, this surface's renderer. */
   const hold = (result: Record<string, unknown>) => holdBackgroundContinuation({
     run: backgroundRun, result: result as any, channel: args.channel,
@@ -71,8 +80,7 @@ function harness() {
     // The busy bracket itself is `background-hold.test.ts`'s; muted here so the status rendering
     // does not signal the supervisor over IPC.
     track: () => {},
-    transcript,
-    renderer: platformHoldRenderer({
+    renderer: renderer = platformHoldRenderer({
       adapter: adapter as any, statusMsg: statusMsg as any, channel: args.channel, stream,
       ownedCallback: onAssistantMessage,
       sessionId: (result.sessionId as string) ?? null,
@@ -108,7 +116,7 @@ test('undelivered-only completions hold the status waiting and subscribe to the 
   await h.hold(baseResult({ pendingBackgroundTasks: 0, undeliveredBackgroundTasks: 1 }));
 
   assert.ok(h.held(), 'hold subscribed to the run for an undelivered-only result');
-  assert.ok(h.claimedTranscript(), 'the hold claims the background transcript so nothing double-writes it');
+  assert.ok(h.claimedTranscript(), 'the hold claims the background rendering so the ledger does not stream it again');
   assert.match(h.lastStatus(), /Background task running/i, 'status held in waiting state');
   h.emit({
     type: 'context_usage', phase: 'background',

@@ -15,6 +15,8 @@ import { deferredDeliveries, deferredOrigin, deferredPrompt } from './deferred-d
 import { quotaTurnContext } from './quota-turn-admission.js';
 import { orchestrationBus } from './runtime.js';
 import { deliverToSession } from './session-gateway.js';
+import { dropSessionAutoResend, isQuotaHeld, sendSessionUnsentNow } from './quota-unsent-resend.js';
+import { orchestrationAdapter } from './runtime.js';
 
 const log = createLogger('quota-held');
 
@@ -117,24 +119,31 @@ function sendResume(entry: ResumeEntry): void {
   }).catch((error) => log.warn(`Hand-sent resume on ${entry.channel} failed: ${String(error)}`));
 }
 
-/** Send a session's held work on now, as the person's turn. Held deliveries go first (they carry
- *  the continuation); a queued resume goes when there are none, and is dropped either way. */
+/** Send a session's held work on now, as the person's turn. The person's own held messages go
+ *  first; then held deliveries (they carry the continuation); a queued resume goes when there are
+ *  none of either, and is dropped either way. */
 export async function sendHeldNow(sessionId: string): Promise<HeldSendOutcome> {
   const entry = pendingResumes().find((item) => resumeSession(item) === sessionId);
-  const channel = entry?.channel ?? (await deferredDeliveryRepo.heldSummary()).find((row) => row.sessionId === sessionId)?.channel;
+  const unsent = (await pendingInjectionRepo.listBySession(sessionId)).filter(isQuotaHeld);
+  const channel = entry?.channel ?? (await deferredDeliveryRepo.heldSummary()).find((row) => row.sessionId === sessionId)?.channel
+    ?? unsent[0]?.channel;
   if (!channel) return 'nothing';
   if (channelBusy(channel)) return 'busy';
+  const adapter = orchestrationAdapter();
+  const human = unsent.length > 0 && adapter ? await sendSessionUnsentNow(sessionId, adapter) : 0;
   if (entry) removeDirectResume(entry.channel);
   const sent = await sendDeferred(sessionId, channel);
-  if (!sent && entry) sendResume(entry);
-  log.info(`Held work sent by hand: session=${sessionId}, deliveries=${sent}, resume=${!!entry}`);
+  if (!sent && !human && entry) sendResume(entry);
+  log.info(`Held work sent by hand: session=${sessionId}, unsent=${human}, deliveries=${sent}, resume=${!!entry}`);
   changed();
-  return sent || entry ? 'started' : 'nothing';
+  return sent || human || entry ? 'started' : 'nothing';
 }
 
-/** Drop a session's held deliveries and its queued resume. Unsent input stays in the chat. */
+/** Drop a session's held deliveries and its queued resume, and the chat-platform messages that
+ *  would otherwise be sent again on their own. A web chat's unsent input stays in the chat. */
 export async function discardHeld(sessionId: string): Promise<{ discarded: number; resumeCancelled: boolean }> {
-  const discarded = await deferredDeliveryRepo.discardSession(sessionId);
+  const discarded = await deferredDeliveryRepo.discardSession(sessionId)
+    + await dropSessionAutoResend(sessionId, orchestrationAdapter());
   const entry = pendingResumes().find((item) => resumeSession(item) === sessionId);
   const resumeCancelled = entry ? removeDirectResume(entry.channel) : false;
   log.info(`Held work discarded: session=${sessionId}, items=${discarded}, resume=${resumeCancelled}`);

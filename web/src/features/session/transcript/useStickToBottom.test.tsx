@@ -1,10 +1,11 @@
 import { useRef } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { useStickToBottom, type StickToBottom } from './useStickToBottom';
+import { forgetReadingPositions, useStickToBottom, type StickToBottom } from './useStickToBottom';
 
 const scroller = { scrollTop: 0, scrollHeight: 2000, clientHeight: 500 };
 const observers: Array<() => void> = [];
+const observed: unknown[] = [];
 let api!: StickToBottom;
 
 function Stream({ streamKey, rows, freezeMs }: { streamKey: string; rows: number; freezeMs?: number }): JSX.Element {
@@ -30,7 +31,7 @@ function grow(height: number): void { scroller.scrollHeight = height; act(() => 
 
 vi.stubGlobal('ResizeObserver', class {
   constructor(callback: () => void) { observers.push(callback); }
-  observe = vi.fn();
+  observe = vi.fn((target: unknown) => { observed.push(target); });
   disconnect = vi.fn();
 });
 
@@ -38,6 +39,8 @@ afterEach(() => {
   Object.assign(scroller, { scrollTop: 0, scrollHeight: 2000, clientHeight: 500 });
   delete (scroller as { scrollTo?: unknown }).scrollTo;
   observers.length = 0;
+  observed.length = 0;
+  forgetReadingPositions();
   vi.useRealTimers();
 });
 
@@ -131,5 +134,51 @@ describe('useStickToBottom', () => {
     expect(api.pinned()).toBe(false);
     grow(2400);
     expect(scroller.scrollTop).toBe(1000);
+  });
+
+  it('watches the scroll box too, so a keyboard shrinking it keeps the latest line in view', () => {
+    mount({ streamKey: 'a', rows: 1 });
+    expect(observed).toContain(scroller);
+    // A real box clamps scrollTop to its range, so the pinned view sits at 2000 - 500.
+    scroller.scrollTop = 1500;
+    // The keyboard opens: the box gets shorter, the content stays the same — nothing scrolled, but
+    // the latest 300px are now under the bottom edge until the box's own resize re-pins it.
+    scroller.clientHeight = 200;
+    act(() => observers.forEach((fire) => fire()));
+    expect(scroller.scrollTop).toBe(2000);
+  });
+
+  it('comes back to where the reader was in a stream they had scrolled up in', () => {
+    const r = mount({ streamKey: 'a', rows: 1 });
+    scrollTo(900); // 600px above the bottom of a 2000px stream in a 500px box
+    act(() => r.update(<Stream streamKey="b" rows={1} />));
+    expect(scroller.scrollTop).toBe(2000);
+    scroller.scrollHeight = 2400; // stream a grew while away; the place is kept from the bottom
+    act(() => r.update(<Stream streamKey="a" rows={1} />));
+    expect(scroller.scrollTop).toBe(2400 - 500 - 600);
+    expect(api.pinned()).toBe(false);
+  });
+
+  it('opens a stream left pinned at its latest message', () => {
+    const r = mount({ streamKey: 'a', rows: 1 });
+    scrollTo(2000 - 500 - 10);
+    act(() => r.update(<Stream streamKey="b" rows={1} />));
+    scroller.scrollHeight = 2600;
+    act(() => r.update(<Stream streamKey="a" rows={1} />));
+    expect(scroller.scrollTop).toBe(2600);
+    expect(api.pinned()).toBe(true);
+  });
+
+  it('restores a remembered place once the rows land, when they were not in yet', () => {
+    const r = mount({ streamKey: 'a', rows: 1 });
+    scrollTo(900);
+    act(() => r.update(<Stream streamKey="b" rows={1} />));
+    scroller.scrollHeight = 500; // stream a not loaded yet: nothing to scroll
+    scroller.scrollTop = 0;
+    act(() => r.update(<Stream streamKey="a" rows={0} />));
+    expect(scroller.scrollTop).toBe(0);
+    scroller.scrollHeight = 2000;
+    act(() => r.update(<Stream streamKey="a" rows={5} />));
+    expect(scroller.scrollTop).toBe(2000 - 500 - 600);
   });
 });

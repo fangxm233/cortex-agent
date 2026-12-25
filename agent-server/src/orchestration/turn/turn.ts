@@ -3,6 +3,8 @@ import type { Destination, PlatformAdapter, MessageRef, IncomingMessage, OutputS
 import { resolveDestinationConduit } from '@platform/types.js';
 import type { AgentResult, SystemTurnOrigin, TodoSnapshot } from '@core/types/agent-types.js';
 import { createLogger } from '@core/log.js';
+import { Icons } from '@core/icons.js';
+import { t } from '@core/i18n.js';
 import { isDebugMode } from '@core/debug-mode.js';
 import { renderTodoProgress } from '@core/todo.js';
 import type { ToolUseSubagent } from '../../agent-adapter/normalize/event-types.js';
@@ -33,12 +35,13 @@ import {
   publishSessionMessage, publishSessionMessageDelivered, publishSessionMessageUnsent,
   publishSessionStatus, publishSessionTurn, publishSessionTurnCompleted,
 } from '../session-events.js';
-import { createTranscriptSink, recordHistory } from '../transcript-sink.js';
+import { createTranscriptSink, isBackgroundRowEvent, recordHistory } from '../transcript-sink.js';
+import { onContextAutoCompacted } from '../session-compact.js';
 import { createSessionDeltaStream } from '../delta-coalescer.js';
 import { tryInjectIntoLiveTurn, type MidTurnInjectDeps } from '../mid-turn-inject.js';
 import { commitPendingInjection } from '../pending-injection-recovery.js';
 import {
-  holdBackgroundContinuation, shouldHoldForBg, type HoldRenderer,
+  holdBackgroundContinuation, renderBackgroundRow, shouldHoldForBg, type HoldRenderer,
 } from './background-hold.js';
 import { platformHoldRenderer } from './hold-render-platform.js';
 import { webHoldRenderer } from './hold-render-web.js';
@@ -162,6 +165,8 @@ export class Turn {
    *  surface). The hold owns the terminal running:false publish, so the finally must NOT seal the
    *  session idle. */
   private bgHeld = false;
+  /** The installed hold's renderer: background rows are shown through it before they are written. */
+  private bgRenderer: HoldRenderer | null = null;
   /** How the turn ended, once it has; null until then and for an end that is not one (superseded,
    *  queued for rate-limit resume). Published from the finally, or by the hold once it seals. */
   private ending: { status: 'completed' | 'failed' | 'stopped'; finalOutput: string } | null = null;
@@ -193,43 +198,60 @@ export class Turn {
     //    stream, which has its own retries and WAL — so the failure degrades to "no status
     //    message": `messageId: ''` is the sentinel the ledger already carries for that case
     //    (pending-injection-recovery.ts), and writeStatus / sealStatus treat it as nothing to edit.
-    let statusMsg: MessageRef;
-    try {
-      statusMsg = this.input.statusMessage ?? await adapter.postMessage(dest, {
-        text: statusText,
-        richBlocks: buildSealedStatusActionBlocks(statusText, blocksTemplate),
-      }, threadAnchorId ? { threadId: threadAnchorId } : undefined);
-    } catch (e) {
-      log.error(`status message post failed on ${channel}; running the turn without one: ${(e as Error).message}`);
-      statusMsg = { conduit: channel, messageId: '' };
-    }
+    //    The post is a network round trip, so it runs while the ledger turn opens and the request
+    //    is prepared: `statusMsg` starts as that sentinel and is filled in place once the post
+    //    lands, which is always before the run starts (step 7) and before any seal.
+    const statusMsg: MessageRef = this.input.statusMessage ?? { conduit: channel, messageId: '' };
+    const statusPosted: Promise<void> = this.input.statusMessage ? Promise.resolve() : adapter.postMessage(dest, {
+      text: statusText,
+      richBlocks: buildSealedStatusActionBlocks(statusText, blocksTemplate),
+    }, threadAnchorId ? { threadId: threadAnchorId } : undefined).then(
+      (posted) => { Object.assign(statusMsg, posted); },
+      (e) => { log.error(`status message post failed on ${channel}; running the turn without one: ${(e as Error).message}`); },
+    );
 
     // 2. Ledger turn tracking (ledger begin + pre-turn snapshot + acceptUserMessage), unless this
     //    turn keeps no ledger row, or the caller already opened it.
     const userMessageTs = ledger?.userMessageTs ?? null;
     const opensTracking = !!ledger && !ledger.token;
     if (ledger) {
-      this.trackingToken = ledger.token ?? await initTurnTracking(
-        channel, sessionId, backendSessionId,
-        ledger.userMessageTs, this.input.user.text, statusMsg.messageId,
-        {
-          mutationRelease: this.input.mutationRelease,
-          onAccepted: () => acceptUserMessage({
-            sessionId: sessionId ?? '', channel,
-            text: this.input.user.text,
-            attachments: this.input.user.attachments,
-            ...(this.input.user.systemOrigin ? { systemOrigin: this.input.user.systemOrigin } : {}),
-          }),
-        },
-      );
+      try {
+        this.trackingToken = ledger.token ?? await initTurnTracking(
+          channel, sessionId, backendSessionId,
+          ledger.userMessageTs, this.input.user.text, statusMsg.messageId,
+          {
+            mutationRelease: this.input.mutationRelease,
+            onAccepted: () => acceptUserMessage({
+              sessionId: sessionId ?? '', channel,
+              text: this.input.user.text,
+              attachments: this.input.user.attachments,
+              ...(this.input.user.systemOrigin ? { systemOrigin: this.input.user.systemOrigin } : {}),
+            }),
+          },
+        );
+      } catch (error) {
+        await statusPosted;
+        throw error;
+      }
+      // The ledger turn opened before the post landed: record the status message on it then.
+      if (!this.input.statusMessage) {
+        void statusPosted.then(() => statusMsg.messageId
+          ? conversationLedger.setStatusMessageTs(channel, ledger.userMessageTs, statusMsg.messageId)
+          : undefined).catch((e) => log.error(`recording the status message on ${channel} failed:`, e));
+      }
     }
 
     // 3. Superseded while the ledger turn was still pending: the edit that replaced this message
     //    already killed nothing (there is no run yet), so the turn simply stops here. Deliberately
     //    OUTSIDE the try/finally below — no running:true was published, so there is no bracket to
-    //    close and no status to seal (see tests/orchestration/turn-tracking.test.ts).
+    //    close and no status to seal (see tests/orchestration/turn-tracking.test.ts). The edit's
+    //    cleanup may have run before this turn's status post landed, so it is marked here.
     if (opensTracking && this.trackingToken && consumePendingTurnSupersession(channel, this.trackingToken)) {
       finishTurnTracking(channel, this.trackingToken);
+      await statusPosted;
+      if (statusMsg.messageId && !this.input.statusMessage) {
+        await adapter.updateMessage(statusMsg, { text: `${Icons.superseded} ${t('status.supersededByEdit')}` }).catch(() => {});
+      }
       return;
     }
 
@@ -273,11 +295,19 @@ export class Turn {
             }
           },
         };
-    // 5e. The conversation path's one foreground observer. Background-phase events are deliberately
-    //     NOT forwarded to the sink here: the background hold forwards them (`turn/background-hold.ts`),
-    //     so forwarding them here too would double-append the transcript.
+    // 5e. The run's one transcript recorder. Subscribed at start and closed with the run, it writes
+    //     every row of every phase through the sink: the foreground turn, and the background turns
+    //     that follow it (a background task's continuation, or the reply to a message injected
+    //     after the result). A hold only shows background rows first (`renderBackgroundRow`); the
+    //     mid-turn injection ledger writes none. One writer for the run's whole life, so no row is
+    //     written twice and none stops being written while the run still speaks.
+    const recordBackgroundRow = (event: RunEvent): void | Promise<void> => {
+      if (this.bgRenderer && !renderBackgroundRow(this.bgRenderer, event)) return;
+      return sink.onEvent(event);
+    };
     const foregroundObserver: RunObserver = {
       onEvent: (event: RunEvent): void | Promise<void> => {
+        if (sessionId && isBackgroundRowEvent(event)) return recordBackgroundRow(event);
         switch (event.type) {
           case 'tool_use':
             if (event.phase !== 'foreground') return;
@@ -313,10 +343,13 @@ export class Turn {
               { num_turns: event.numTurns },
             );
             return;
+          // The engine compacted on its own: forget the context it dropped, as /compact does.
+          case 'context_compacted':
+            if (sessionId) void onContextAutoCompacted(sessionId);
+            return;
           // The run synthesizes the chat notices for compaction and model fallback and
           // delivers them as assistant_text, so the sink already has them; these events are the
           // machine-readable twin, for observers that want the fact rather than the prose.
-          case 'context_compacted':
           case 'model_fallback':
           case 'api_retry':
           case 'phase':
@@ -336,7 +369,8 @@ export class Turn {
           case 'background_timeout':
             return;
           default:
-            // assistant_text / tool_result / todo_update / context_usage / subagent_end
+            // assistant_text / tool_result / todo_update / context_usage / subagent_end. A turn with
+            // no session record has nothing to persist a background turn against.
             if (event.phase === 'background') return;
             return sink.onEvent(event);
         }
@@ -349,6 +383,8 @@ export class Turn {
       const { request } = await this.input.prepareRequest({
         sessionId, backendSessionId, projectId,
       });
+      // The status message exists (or has failed) before the run can write to it.
+      await statusPosted;
 
       if (this.input.delivery && backendSessionId) request.session.requireExisting = true;
 
@@ -369,6 +405,7 @@ export class Turn {
       this.dispatchStarted = true;
       const run = startRun(request, observers);
       started = run;
+      if (sessionId) run.markTranscriptRecorded();
       this.currentRun = run;
       // Claude mints its `--session-id` at spawn, so the id is already on the run here; PI names
       // itself a moment later and arrives through the sink's `engine_started`.
@@ -379,15 +416,17 @@ export class Turn {
       //    earliest either is observable.
       this.executionId = run.executionId;
       const blocksTemplateWithExec = { ...blocksTemplate, executionId: run.executionId };
+      initStatusBlocks(statusMsg, blocksTemplateWithExec);
+      // The channel's mutation lock and the lease go before the Cancel-button round trip: a
+      // message sent meanwhile no longer waits on the platform.
+      if (this.trackingToken) finishTurnTracking(channel, this.trackingToken);
+      this.releaseLease();
       if (statusMsg.messageId) {
         await adapter.updateMessage(statusMsg, {
           text: statusText,
           richBlocks: buildStatusActionBlocks(statusText, blocksTemplateWithExec),
         }).catch(() => {});
       }
-      initStatusBlocks(statusMsg, blocksTemplateWithExec);
-      if (this.trackingToken) finishTurnTracking(channel, this.trackingToken);
-      this.releaseLease();
 
       // 9. Await the turn.
       let result: AgentResult;
@@ -431,7 +470,6 @@ export class Turn {
               baseResult: result, userMessageTs, executionId: run.executionId,
               onToolUse: callbacks.onToolUse,
             }),
-            transcript: sink,
           })
           : null,
       });
@@ -441,7 +479,7 @@ export class Turn {
       // already published and the continuation streams as new messages.
       if (holdKind === 'web' && sessionId) {
         await this.installHold({
-          result, run, transcript: sink, renderer: webHoldRenderer({
+          result, run, renderer: webHoldRenderer({
             // Notices carry the level/action the plain assistant path drops. The foreground turn's
             // AttemptNoticeTracker has already retired by now, so without this a continuation that
             // hits the provider limit is queued for resume with nothing said about it in the chat.
@@ -455,6 +493,8 @@ export class Turn {
         });
       }
     } catch (error) {
+      // A request that failed to assemble may beat the status post: the error renders on it.
+      await statusPosted;
       await this.input.delivery?.failed(!this.dispatchStarted, (error as { code?: string }).code === 'PINNED_BACKEND_UNAVAILABLE');
       activeTurns.releaseStreamingCallback(channel, callbacks.onAssistantMsg);
       const outcome = await handleAgentError({
@@ -517,17 +557,19 @@ export class Turn {
     result: AgentResult;
     run: AgentRun;
     renderer: HoldRenderer;
-    transcript: RunObserver;
   }): Promise<boolean> {
     const hold = await holdBackgroundContinuation({
-      run: args.run, result: args.result, channel: this.channel, transcript: args.transcript,
+      run: args.run, result: args.result, channel: this.channel,
       sessionId: this.sessionId, userMessage: this.input.user.text, selection: args.run.request?.selection ?? null,
       // A run keeps its execution registered for the whole of its background phase, so the hold's
       // own run must not veto its own idle publish.
       executionId: args.run.executionId,
       renderer: this.reportingOnSeal(args.renderer, args.result),
     });
-    if (hold) this.bgHeld = true;
+    if (hold) {
+      this.bgHeld = true;
+      this.bgRenderer = args.renderer;
+    }
     return !!hold;
   }
 
