@@ -94,11 +94,13 @@ await check('Pi SDK and private model resolver', async () => {
   const models = runtime.getModels();
   assert(models.length > 100); return { exports: Object.keys(sdk).length, defaults: Object.keys(defaults).length, models: models.length };
 });
-await check('All nine lazy OAuth modules (no login)', async () => {
+await check('All lazy OAuth modules (no login)', async () => {
   const oauth = await load('vendor/pi-ai/oauth-load.js');
   const names = Object.keys(oauth).filter(name => name.startsWith('load'));
+  // PI adds providers over time: every exported loader must resolve, however many there are.
+  assert(names.length >= 9, `Only ${names.length} OAuth loaders exported`);
   for (const name of names) assert.equal(typeof (await oauth[name]({})).login, 'function');
-  assert.equal(names.length, 9); return names;
+  return names;
 });
 await check('Jiti TypeScript extension with virtual TypeBox', async () => {
   const file = path.join(home, 'bundle-smoke-extension.ts');
