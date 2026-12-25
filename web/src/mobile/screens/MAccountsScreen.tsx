@@ -36,7 +36,8 @@ export function MAccountsScreen() {
               <div style={{ color: MC.fail }}>{L.accountsLoadFailed}</div></MSettingsPage>
           : <MAccountsView vm={vm} filter={filter} onFilter={setFilter} onBack={() => mobileHeaderBack(navigate, '/m/settings')}
               onLogin={openLogin} onEndpoint={openEndpoint} onLogout={accounts.logout} onRemove={accounts.remove}
-              actionsDisabled={accounts.logoutPending || accounts.removePending}
+              onRefresh={accounts.refresh}
+              actionsDisabled={accounts.logoutPending || accounts.removePending || accounts.refreshPending}
               onRescan={accounts.syncModels} rescanning={accounts.syncPending}
               connections={{
                 rows: connections.rows, confirmingDelete: connections.confirmingDelete,

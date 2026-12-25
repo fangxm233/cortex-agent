@@ -12,9 +12,12 @@ export interface AccountsController {
   logout: (target: AccountActionTarget) => void;
   /** Deletes a named account: it is signed out and its sessions move to the default account. */
   remove: (target: AccountActionTarget) => void;
+  /** Renews a subscription login now and says how it went. */
+  refresh: (target: AccountActionTarget) => void;
   syncModels: () => void;
   logoutPending: boolean;
   removePending: boolean;
+  refreshPending: boolean;
   syncPending: boolean;
 }
 
@@ -50,6 +53,44 @@ function useAccountMutations() {
   return { logout, remove };
 }
 
+const REFRESH_TOASTS = {
+  fresh: { key: 'accountsRefreshDone', tone: 'done' },
+  rejected: { key: 'accountsRefreshRejected', tone: 'failed' },
+  'signed-out': { key: 'accountsRefreshRejected', tone: 'failed' },
+  failed: { key: 'accountsRefreshFailed', tone: 'waiting' },
+} as const;
+
+function useRefreshLogin() {
+  const L = useVocab();
+  const trpc = useTRPC();
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const mutation = useMutation(trpc.auth.refreshLogin.mutationOptions({
+    onSuccess: () => {
+      void queryClient.invalidateQueries(trpc.auth.status.queryFilter({}));
+      void queryClient.invalidateQueries(trpc.connections.list.queryFilter({}));
+      void queryClient.invalidateQueries(trpc.models.catalog.queryFilter({}));
+      void queryClient.invalidateQueries(trpc.system.usageStatus.queryFilter({}));
+    },
+  }));
+  const refresh = (target: AccountActionTarget) => mutation.mutate(
+    {
+      backend: target.backend, provider: target.provider,
+      ...(target.connection ? { connection: target.connection } : {}),
+    },
+    {
+      onSuccess: ({ outcome }) => {
+        const { key, tone } = REFRESH_TOASTS[outcome];
+        toast({ title: fmt(L[key], { account: accountLabel(target) }), tone });
+      },
+      onError: error => toast({
+        title: `${fmt(L.accountsRefreshFailed, { account: accountLabel(target) })}: ${error.message}`, tone: 'failed',
+      }),
+    },
+  );
+  return { refresh, pending: mutation.isPending };
+}
+
 function useSyncModels() {
   const L = useVocab();
   const trpc = useTRPC();
@@ -73,6 +114,7 @@ export function useAccountsController(): AccountsController {
   const { toast } = useToast();
   const status = useQuery(trpc.auth.status.queryOptions({}));
   const { logout, remove } = useAccountMutations();
+  const refreshing = useRefreshLogin();
   const sync = useSyncModels();
   return {
     status: status.data, statusLoading: status.isLoading, statusError: status.error,
@@ -90,7 +132,9 @@ export function useAccountsController(): AccountsController {
         { onSuccess: () => toast({ title: fmt(L.accountsRemoveDone, { account: accountLabel(target) }), tone: 'done' }) },
       );
     },
+    refresh: refreshing.refresh,
     syncModels: () => sync.mutate({}),
-    logoutPending: logout.isPending, removePending: remove.isPending, syncPending: sync.isPending,
+    logoutPending: logout.isPending, removePending: remove.isPending, refreshPending: refreshing.pending,
+    syncPending: sync.isPending,
   };
 }

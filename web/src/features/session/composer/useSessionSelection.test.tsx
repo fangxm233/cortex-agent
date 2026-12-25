@@ -5,7 +5,7 @@ import { LangProvider } from '@/i18n';
 import { modelKey } from '@/lib/model-selection';
 
 const harness = vi.hoisted(() => ({
-  config: null as unknown, catalog: null as unknown, connections: [] as unknown[], status: undefined as unknown, writes: vi.fn(), invalidate: vi.fn(), fetch: vi.fn(),
+  config: null as unknown, catalog: null as unknown, connections: [] as unknown[], status: undefined as unknown, openLogin: vi.fn(), writes: vi.fn(), invalidate: vi.fn(), fetch: vi.fn(),
 }));
 vi.mock('@tanstack/react-query', () => ({
   useQuery: (opts: { kind: string }) => {
@@ -18,6 +18,7 @@ vi.mock('@tanstack/react-query', () => ({
     mutate: (input: unknown) => { harness.writes(opts.kind, input); opts.onSuccess(); },
   }),
 }));
+vi.mock('@/features/auth/LoginFlowProvider', () => ({ useOptionalLoginFlow: () => ({ openLogin: harness.openLogin }) }));
 vi.mock('@/lib/trpc', () => ({ useTRPC: () => {
   const mutation = (kind: string) => ({ mutationOptions: (options: object) => ({ kind, ...options }) });
   return {
@@ -94,6 +95,23 @@ describe('shared selection controller', () => {
     expect(value.connectionOptions.map(option => option.label)).toEqual(['Default (api)', 'api', 'me@home.com']);
     expect(value.rootRows.find(row => row.key === 'connection')?.value).toBe('me@home.com');
     act(() => named.unmount());
+  });
+  it('opens the login of an account that has to be signed in again instead of switching to it', () => {
+    harness.catalog = { ...catalog, routes: [{ ...catalog.routes[0]!, connections: ['subscription'] }] };
+    harness.status = { accounts: [
+      { backend: 'claude', provider: 'anthropic', connection: null, label: 'Anthropic', state: 'logged-in', credentials: [] },
+      { backend: 'claude', provider: 'anthropic', connection: 'school', label: 'School', state: 'expired', authType: 'oauth', capabilities: ['oauth'], credentials: [] },
+    ] };
+    const tree = mount({ currentSelection: { ...current, connection: 'school' } });
+    expect(value.rootRows.find(row => row.key === 'connection')?.value).toBe('School · log in again');
+    act(() => value.pickConnection(value.connectionOptions.find(option => option.id === 'school')!));
+    expect(harness.openLogin).toHaveBeenCalledWith({
+      backend: 'claude', provider: 'anthropic', authType: 'oauth', connection: 'school', label: 'Claude Code (School)',
+    });
+    expect(harness.writes).not.toHaveBeenCalled();
+    act(() => value.pickConnection(value.connectionOptions.find(option => option.id === 'subscription')!));
+    expect(harness.writes).toHaveBeenCalledWith('selection', { sessionId: 's1', selection: current });
+    act(() => tree.unmount());
   });
   it('uses remembered thinking for a PI pick without requiring the catalog', async () => {
     harness.catalog = null;

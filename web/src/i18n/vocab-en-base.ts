@@ -108,6 +108,8 @@ export const enBase = {
   wbConnection: 'Connection',
   wbConnectionDefault: 'Default ({connection})',
   // Claude's default login in a connection list, when the email it is signed in as is unknown.
+  wbConnectionNeedsLogin: 'Log in again',
+  wbConnectionLapsed: '{connection} · log in again',
   wbConnectionSubscription: 'Claude subscription',
   // The environment axis: which agent template a conversation runs in (prompt, tools, skills).
   wbAgent: 'Agent',

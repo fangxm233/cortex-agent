@@ -118,7 +118,7 @@ export interface SelectionMenuProps {
   onPickModel: (option: ModelOption) => void;
   onToggleFavorite: (option: ModelOption) => void;
   onPickThinking: (level: string | null) => void;
-  onPickConnection: (connection: string | null) => void;
+  onPickConnection: (option: ConnectionOption) => void;
 }
 
 function FavoriteRow({ option, onPick, hover, setHover }: { option: ModelOption; onPick: () => void } & HoverProps) {
@@ -213,7 +213,8 @@ function DetailPane({ props, shared }: { props: SelectionMenuProps; shared: Hove
     {thinking ? props.thinking.map((option) => <MenuRow key={option.level ?? 'default'} id={`thinking:${option.level ?? 'default'}`}
       label={option.level ?? L.wbThinkingDefault} active={option.active} onPick={() => props.onPickThinking(option.level)} {...shared} />)
       : props.connections.map((option) => <MenuRow key={option.id ?? 'default'} id={`connection:${option.id ?? 'default'}`}
-        label={option.label} active={option.active} onPick={() => props.onPickConnection(option.id)} {...shared} />)}
+        label={option.label} sub={option.login ? L.wbConnectionNeedsLogin : null} active={option.active}
+        onPick={() => props.onPickConnection(option)} {...shared} />)}
   </>;
 }
 

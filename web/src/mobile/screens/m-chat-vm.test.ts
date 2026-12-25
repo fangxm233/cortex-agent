@@ -24,7 +24,7 @@ const catalog: ModelCatalogSnapshot = {
 };
 const copy = {
   favorites: 'Favorites', model: 'model', thinking: 'thinking', connection: 'connection',
-  defaultThinking: 'Default', crossBackend: 'New conversation only · {backend}',
+  defaultThinking: 'Default', crossBackend: 'New conversation only · {backend}', needsLogin: 'Log in again',
 };
 function sheet(hasHistory = false, source: ModelCatalogSnapshot | null = catalog) {
   const thinkingOptions = buildThinkingOptions(source, current);
@@ -124,6 +124,17 @@ describe('buildSelectionSheet', () => {
     const rows = sheet().sections.find((section) => section.key === 'connection')!.rows;
     expect(rows[0]).toMatchObject({ id: 'connection:default', label: 'Default (subscription)', change: { selection: { ...current, connection: null } } });
     expect(rows[2].change).toEqual({ selection: { ...current, connection: 'api' } });
+    expect(rows.map((row) => row.sub)).toEqual([null, null, null]);
+  });
+
+  it('says which connection has to be signed in again and hands the pick its option', () => {
+    const login = { backend: 'claude' as const, provider: 'anthropic', authType: 'oauth' as const, connection: 'school', providerLabel: 'Claude', accountLabel: 'School' };
+    const option = { id: 'school', label: 'School', active: false, login };
+    const vm = buildSelectionSheet({
+      effective: current, copy, favoriteOptions: [], modelGroups: [], thinkingOptions: [], connectionOptions: [option], rootRows: [],
+    });
+    expect(vm.sections.find((section) => section.key === 'connection')!.rows[0])
+      .toMatchObject({ label: 'School', sub: 'Log in again', connectionOption: option });
     const single = { ...catalog, routes: catalog.routes.map((route) => ({ ...route, connections: route.connections.slice(0, 1) })) };
     expect(sheet(false, single).rootRows.map((row) => row.key)).toEqual(['model', 'thinking']);
   });

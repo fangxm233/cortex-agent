@@ -34,6 +34,7 @@ const home = await loadThrottleHome('run-account-failover-test');
 const { updateSettings } = await import('../../../src/core/settings.js');
 const { startRun } = await import('../../../src/domain/runs/service.js');
 const { _resetFailoverAnnouncements } = await import('../../../src/domain/runs/account-failover.js');
+const { _resetLoginFallbackAnnouncements } = await import('../../../src/domain/runs/login-fallback.js');
 const { runRequestFixture } = await import('../../run-request-fixture.js');
 const { writeConnections } = await import('../../../src/core/connections-file.js');
 writeConnections([{ id: 'school', backend: 'claude', type: 'account', label: 'School' }]);
@@ -48,6 +49,7 @@ beforeEach(() => {
   attempt.startAttempt.mockReset();
   attempt.startAttempt.mockImplementation(() => attemptOutcome());
   _resetFailoverAnnouncements();
+  _resetLoginFallbackAnnouncements();
 });
 afterEach(() => updateSettings({ accountFailover: false }));
 
@@ -141,6 +143,24 @@ describe('quota admission at the actual attempt', () => {
     expect((await run(req)).result.rateLimited).toBe(true);
     expect(attempt.startAttempt).not.toHaveBeenCalled();
     expect(quota.pause).toHaveBeenCalledWith(expect.objectContaining({ connection: 'subscription' }), 'human');
+  });
+});
+
+describe('when the conversation\'s own login has to be signed in again', () => {
+  const standIn = (channel?: string): RunRequest => ({ ...request(true, channel), standsInFor: 'School' });
+
+  it('tells the web chat once which login runs instead, and again after it was back', async () => {
+    const first = await run(standIn());
+    expect(first.started?.attempt.connection).toBe('subscription');
+    expect(first.notices).toHaveLength(1);
+    expect(JSON.stringify(first.notices[0])).toMatch(/School.*login:subscription/);
+    expect((await run(standIn())).notices).toEqual([]);
+    expect((await run(request(true))).notices).toEqual([]);
+    expect((await run(standIn())).notices).toHaveLength(1);
+  });
+
+  it('stays out of other channels', async () => {
+    expect((await run(standIn('C-slack'))).notices).toEqual([]);
   });
 });
 

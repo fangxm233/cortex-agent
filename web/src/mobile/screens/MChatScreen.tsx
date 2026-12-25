@@ -193,6 +193,7 @@ export function MChatScreen(): JSX.Element {
   });
   const onPickSelection = (row: SelectionSheetRow): void => {
     if (row.modelOption) selection.pickModel(row.modelOption);
+    else if (row.connectionOption) selection.pickConnection(row.connectionOption);
     else selection.apply(row.change);
   };
 

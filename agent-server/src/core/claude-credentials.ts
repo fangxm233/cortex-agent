@@ -158,16 +158,21 @@ function epochField(value: unknown): number | null {
   return Number.isNaN(new Date(value).getTime()) ? null : value;
 }
 
-/** Claude Code's stored credential JSON — the same shape in the file and the keychain item. */
-function parseClaudeStore(raw: string): ClaudeStoreCredential | null {
+/** The login record in Claude Code's credential JSON; null when there is none. */
+function claudeLoginRecord(raw: string): Record<string, unknown> | null {
   let oauth: unknown;
   try {
     oauth = (JSON.parse(raw) as { claudeAiOauth?: unknown } | null)?.claudeAiOauth;
   } catch {
     return null;
   }
-  if (!oauth || typeof oauth !== 'object' || Array.isArray(oauth)) return null;
-  const fields = oauth as Record<string, unknown>;
+  return oauth && typeof oauth === 'object' && !Array.isArray(oauth) ? oauth as Record<string, unknown> : null;
+}
+
+/** Claude Code's stored credential JSON — the same shape in the file and the keychain item. */
+function parseClaudeStore(raw: string): ClaudeStoreCredential | null {
+  const fields = claudeLoginRecord(raw);
+  if (!fields) return null;
   const store: ClaudeStoreCredential = {
     accessToken: stringField(fields.accessToken),
     refreshToken: stringField(fields.refreshToken),
@@ -184,6 +189,17 @@ export function readClaudeStore(deps: ClaudeCredentialDeps = {}): ClaudeStoreCre
   return raw === null ? null : parseClaudeStore(raw);
 }
 
+/**
+ * Whether Anthropic refused to refresh this login. Claude Code then keeps the login's record and
+ * blanks both tokens, while a logout removes the record, so the two can be told apart: only a new
+ * login helps here, but the user never signed out. Always false for a login in the macOS keychain,
+ * whose secret is not read here.
+ */
+export function claudeLoginRejected(deps: ClaudeCredentialDeps = {}): boolean {
+  const raw = readFileOrNull(fileReader(deps), claudeCredentialsPath(deps));
+  return raw !== null && claudeLoginRecord(raw) !== null && parseClaudeStore(raw) === null;
+}
+
 /** The access token, or null when there is none or it has already expired. */
 function liveAccessToken(store: ClaudeStoreCredential | null, deps: ClaudeCredentialDeps): string | null {
   if (!store?.accessToken) return null;
@@ -196,6 +212,12 @@ function liveAccessToken(store: ClaudeStoreCredential | null, deps: ClaudeCreden
  *  expired. */
 function claudeStoreToken(deps: ClaudeCredentialDeps): string | null {
   return liveAccessToken(readClaudeStore(deps), deps);
+}
+
+/** Whether the stored login's access token has expired while Claude Code can still refresh it. */
+export function claudeLoginStale(deps: ClaudeCredentialDeps = {}): boolean {
+  const store = readClaudeStore(deps);
+  return !!store?.refreshToken && liveAccessToken(store, deps) === null;
 }
 
 /** Request headers for Claude's own OAuth login (`claude login`), the only credential that carries

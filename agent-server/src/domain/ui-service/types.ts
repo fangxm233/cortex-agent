@@ -99,6 +99,7 @@ import type {
   AuthLogoutSuccess,
   AuthStatusSnapshot,
   LoginFlowState,
+  LoginRef,
   LogoutAccountInput,
 } from '@domain/auth/index.js';
 export type {
@@ -222,6 +223,12 @@ export interface AuthRemoveAccountReturn {
   /** False when there was no login to sign out of, or signing out failed; the account is gone
    *  either way. */
   loggedOut: boolean;
+}
+
+/** How a login came out of a refresh: usable, refused by the vendor (only a new login helps), not
+ *  refreshed for a passing reason, or not signed in at all. */
+export interface AuthRefreshLoginReturn {
+  outcome: 'fresh' | 'rejected' | 'failed' | 'signed-out';
 }
 
 export interface AuthSyncModelsReturn {
@@ -1982,6 +1989,7 @@ export interface MutateReturnMap {
   'auth.respondPrompt': LoginFlowState;
   'auth.cancelFlow': LoginFlowState;
   'auth.logout': AuthLogoutReturn;
+  'auth.refreshLogin': AuthRefreshLoginReturn;
   'auth.syncModels': AuthSyncModelsReturn;
   'auth.addAccount': AuthAddAccountReturn;
   'auth.removeAccount': AuthRemoveAccountReturn;
@@ -2061,6 +2069,8 @@ export interface UiServiceDeps {
   getAuthStatus?: () => Promise<AuthStatusSnapshot>;
   authLogin?: AuthLoginService;
   logoutAccount?: (input: LogoutAccountInput) => Promise<AuthLogoutResult>;
+  /** Renews one login's access token; defaults to the host's own. */
+  refreshLogin?: (login: LoginRef) => Promise<AuthRefreshLoginReturn['outcome']>;
   /** Adding and removing accounts; defaults to the host's own. */
   accounts?: AccountLifecycleDeps;
   /** Seeds favorites and a missing default from the model catalog; defaults to the host's own. */

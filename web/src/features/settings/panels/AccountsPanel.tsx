@@ -36,8 +36,8 @@ export function AccountsPanel({ onLogin, onEndpoint }: AccountsPanelProps) {
   }
   const vm = buildAccountsVm(controller.status, filter);
   const handlers = {
-    onLogin, onLogout: controller.logout, onRemove: controller.remove, onEndpoint,
-    disabled: controller.logoutPending || controller.removePending,
+    onLogin, onLogout: controller.logout, onRemove: controller.remove, onRefresh: controller.refresh, onEndpoint,
+    disabled: controller.logoutPending || controller.removePending || controller.refreshPending,
   };
   const rescan = (
     <SLinkAction data-accounts-sync disabled={controller.syncPending} onClick={controller.syncModels}>

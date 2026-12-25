@@ -28,6 +28,7 @@ function engineSheet(selection: MChatSelection, L: Vocab): MChatSelectionView['s
     copy: {
       favorites: L.chatFavoritesTitle, model: L.wbModel, thinking: L.wbThinking, connection: L.wbConnection,
       defaultThinking: L.chatThinkingDefault, crossBackend: L.chatModelCrossBackend,
+      needsLogin: L.wbConnectionNeedsLogin,
     },
   });
   return { vm, pending: selection.catalogLoading || !selection.modelsReady };

@@ -106,6 +106,7 @@ function commandError(code: string, detail = ''): ClaudeAuthCliError {
   const messages: Record<string, string> = {
     claude_auth_login_failed: 'Claude authentication login failed.',
     claude_auth_logout_failed: 'Claude authentication logout failed.',
+    claude_auth_renew_failed: 'Claude authentication renewal failed.',
     claude_auth_status_failed: 'Claude authentication status check failed.',
   };
   return cliError(code, withDetail(messages[code] ?? 'Claude authentication command failed.', detail));
@@ -232,6 +233,26 @@ export async function readClaudeAuthStatus(
   signal?: AbortSignal,
 ): Promise<ClaudeAuthStatus> {
   return parseStatus(await runStatusCommand(dependencies, signal));
+}
+
+// A session that is told nothing: before it starts, Claude Code renews an expired access token and
+// stores the new one, and with no message to answer it sends no model request. `auth status` renews
+// too, but can exit before the renewal is done. Other setting files stay out, so nothing of the
+// user's runs, and the retention keeps this start from clearing old transcripts.
+const RENEW_ARGS = [
+  '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
+  '--no-session-persistence', '--strict-mcp-config', '--tools', '', '--setting-sources', '',
+  '--settings', JSON.stringify({ cleanupPeriodDays: 36_500, disableAllHooks: true }),
+];
+
+/** Have Claude Code renew its login's access token if it has expired. Whether that worked is what
+ *  its store then says. */
+export async function renewClaudeAuth(dependencies: ClaudeAuthCliDependencies = {}): Promise<void> {
+  const child = spawnAuth(RENEW_ARGS, dependencies);
+  const output = captureOutput(child);
+  const exit = waitForExit(child, dependencies, { failureCode: 'claude_auth_renew_failed', output });
+  child.stdin.end();
+  await exit;
 }
 
 interface AuthorizationContext {

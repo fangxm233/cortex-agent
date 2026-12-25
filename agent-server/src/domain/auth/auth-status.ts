@@ -3,10 +3,11 @@
 // the `api` connection. Every other Claude connection is a connection, not an Anthropic slot.
 
 import {
-  claudeOwnsOAuthCredential, readClaudeAccountIdentity, readClaudeStore, type ClaudeSubscriptionSource,
+  claudeLoginRejected, claudeOwnsOAuthCredential, readClaudeAccountIdentity, readClaudeStore, type ClaudeSubscriptionSource,
 } from '@core/claude-credentials.js';
 import type { ClaudeAccountConnection, PiAccountConnection } from '@core/connections-file.js';
 import { claudeAccountDir } from '../connections/claude-account-dir.js';
+import { isLoginRejected } from './login-health.js';
 import { piAccountRows } from './pi-account-status.js';
 import { providerCapabilities } from './pi-providers.js';
 import type { Backend } from '../../agent-adapter/types.js';
@@ -125,6 +126,8 @@ type ClaudeStatusInventory = Pick<CredentialInventory, 'findClaude' | 'claudeSub
 interface ClaudeOAuthMetadata {
   expiresAt: number | null;
   refreshExpiresAt: number | null;
+  /** Whether Claude Code can renew the access token itself. */
+  refreshable: boolean;
 }
 
 interface InUseAccounts {
@@ -148,7 +151,9 @@ function validEpoch(value: unknown): number | null {
 
 function readClaudeOAuth(claudeConfigDir: string | undefined): ClaudeOAuthMetadata | null {
   const store = readClaudeStore({ claudeConfigDir });
-  return store ? { expiresAt: store.expiresAt, refreshExpiresAt: store.refreshExpiresAt } : null;
+  return store
+    ? { expiresAt: store.expiresAt, refreshExpiresAt: store.refreshExpiresAt, refreshable: store.refreshToken !== null }
+    : null;
 }
 
 function stateFromExpiry(nowMs: number, expiries: Array<number | null>): AuthAccountState {
@@ -167,8 +172,9 @@ function claudeOAuthCredential(
   nowMs: number,
 ): AuthCredentialStatus {
   // The access token auto-refreshes while the refresh token lives, so the
-  // credential's real lifetime is the refresh-token expiry when present.
-  const lifetime = oauth.refreshExpiresAt ?? oauth.expiresAt;
+  // credential's real lifetime is the refresh-token expiry when present, and
+  // unknown when the store does not record one.
+  const lifetime = oauth.refreshExpiresAt ?? (oauth.refreshable ? null : oauth.expiresAt);
   return {
     authType: 'oauth',
     state: stateFromExpiry(nowMs, [lifetime]),
@@ -179,10 +185,19 @@ function claudeOAuthCredential(
   };
 }
 
-/** Claude's login held where no expiry can be read: the macOS keychain. */
-function claudeKeychainCredential(): AuthCredentialStatus {
+/** A login Anthropic refused to refresh: only a new login brings it back. */
+function claudeRejectedCredential(): AuthCredentialStatus {
   return {
-    authType: 'oauth', state: 'logged-in', source: 'keychain',
+    authType: 'oauth', state: 'expired', source: 'credentials.json',
+    expiresAt: null, refreshExpiresAt: null, manageable: true,
+  };
+}
+
+/** Claude's login held where no expiry can be read: the macOS keychain. */
+function claudeKeychainCredential(connection: string | null): AuthCredentialStatus {
+  const rejected = isLoginRejected({ backend: 'claude', provider: 'anthropic', connection });
+  return {
+    authType: 'oauth', state: rejected ? 'expired' : 'logged-in', source: 'keychain',
     expiresAt: null, refreshExpiresAt: null, manageable: true,
   };
 }
@@ -211,13 +226,15 @@ interface ClaudeSlots {
   apiKey: boolean;
   subscription: ClaudeSubscriptionSource | null;
   oauth: ClaudeOAuthMetadata | null;
+  /** The subscription's login is on record, but Anthropic refused to refresh it. */
+  rejected: boolean;
   identity: AuthAccountIdentity | null;
 }
 
 function subscriptionCredential(slots: ClaudeSlots, nowMs: number): AuthCredentialStatus | null {
-  if (!slots.subscription) return null;
+  if (!slots.subscription) return slots.rejected ? claudeRejectedCredential() : null;
   if (slots.subscription !== 'claude-store') return claudeLegacyOAuthCredential();
-  return slots.oauth ? claudeOAuthCredential(slots.oauth, nowMs) : claudeKeychainCredential();
+  return slots.oauth ? claudeOAuthCredential(slots.oauth, nowMs) : claudeKeychainCredential(null);
 }
 
 function claudeCredentials(slots: ClaudeSlots, nowMs: number): AuthCredentialStatus[] {
@@ -263,17 +280,18 @@ function buildClaudeAccount(
   const credentials = claudeCredentials(slots, nowMs);
   const slot: AuthType = connection === API_KEY_CONNECTION ? 'api_key' : 'oauth';
   const current = credentials.find(item => item.authType === slot);
-  const identity = slots.oauth ? slots.identity : null;
+  const identity = slots.oauth || slots.rejected ? slots.identity : null;
   return current
     ? claudeAccountFromCredential(current, credentials, inUse, identity)
     : loggedOutClaudeAccount(credentials, inUse);
 }
 
 /** An account's login, read from its own config dir; null when it is signed out. */
-function claudeAccountCredential(configDir: string, nowMs: number): AuthCredentialStatus | null {
+function claudeAccountCredential(id: string, configDir: string, nowMs: number): AuthCredentialStatus | null {
   const oauth = readClaudeOAuth(configDir);
   if (oauth) return claudeOAuthCredential(oauth, nowMs);
-  return claudeOwnsOAuthCredential({ claudeConfigDir: configDir }) ? claudeKeychainCredential() : null;
+  if (claudeLoginRejected({ claudeConfigDir: configDir })) return claudeRejectedCredential();
+  return claudeOwnsOAuthCredential({ claudeConfigDir: configDir }) ? claudeKeychainCredential(id) : null;
 }
 
 function buildClaudeAccountRow(
@@ -283,7 +301,7 @@ function buildClaudeAccountRow(
   inUse: boolean,
 ): AuthAccountStatus {
   const configDir = claudeAccountDir(account.id, { accountsDir: options.claudeAccountsDir });
-  const credential = claudeAccountCredential(configDir, nowMs);
+  const credential = claudeAccountCredential(account.id, configDir, nowMs);
   return {
     backend: 'claude', provider: 'anthropic', connection: account.id, isDefault: false, label: account.label,
     identity: credential ? readClaudeAccountIdentity({ claudeConfigDir: configDir }) : null,
@@ -329,14 +347,20 @@ function unknownPiAccount(
   };
 }
 
+/** PI refreshes an OAuth login's access token by itself, so that token's expiry says nothing about
+ *  the login: it is expired once the vendor refused a refresh. Only a login that carries no refresh
+ *  token ends with its access token. */
 function storedPiCredential(
   credential: PiCredential,
   nowMs: number,
+  rejected: boolean,
 ): AuthCredentialStatus {
-  const expires = credential.type === 'oauth' ? validEpoch(credential.expires) : null;
+  const refreshable = credential.type === 'oauth' && !!credential.refresh;
+  const expires = credential.type === 'oauth' && !refreshable ? validEpoch(credential.expires) : null;
+  const refused = credential.type === 'oauth' && rejected;
   return {
     authType: credential.type,
-    state: credential.type === 'oauth' ? stateFromExpiry(nowMs, [expires]) : 'logged-in',
+    state: refused ? 'expired' : stateFromExpiry(nowMs, [expires]),
     source: 'stored',
     expiresAt: toIso(expires),
     refreshExpiresAt: null,
@@ -406,7 +430,8 @@ function buildPiAccount(
   }
   try {
     const credential = readStored(provider.id, authPath);
-    const stored = credential ? storedPiCredential(credential, nowMs) : null;
+    const rejected = isLoginRejected({ backend: 'pi', provider: provider.id });
+    const stored = credential ? storedPiCredential(credential, nowMs, rejected) : null;
     return normalizePiAccount(provider, status, stored, inUse);
   } catch {
     return unknownPiAccount(provider, status.source ?? null, inUse);
@@ -486,7 +511,9 @@ function piAccountStatusRows(
     .filter((account): account is PiAccountConnection => account.backend === 'pi');
   return piAccountRows(accounts, {
     providers: pi.runtime.getProviders(), readStored: pi.readStoredCredential,
-    credentialStatus: (credential) => storedPiCredential(credential, nowMs),
+    credentialStatus: (credential, account) => storedPiCredential(credential, nowMs, isLoginRejected({
+      backend: 'pi', provider: account.provider, connection: account.id,
+    })),
     capabilities: providerCapabilities, inUse: (provider) => inUse.has(provider),
     accountsDir: options.piAccountsDir,
   });
@@ -507,6 +534,7 @@ function claudeSlots(options: GetAuthStatusOptions): ClaudeSlots {
     apiKey: inventory.findClaude(API_KEY_CONNECTION) !== null,
     subscription: inventory.claudeSubscriptionSource(),
     oauth: readClaudeOAuth(options.claudeConfigDir),
+    rejected: claudeLoginRejected({ claudeConfigDir: options.claudeConfigDir }),
     identity: readClaudeAccountIdentity({ claudeConfigDir: options.claudeConfigDir }),
   };
 }

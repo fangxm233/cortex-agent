@@ -6,7 +6,7 @@ import {
 } from '@/features/settings/vm/accounts-vm';
 import { SLinkAction, S_CONTROL_STYLE } from './settings-ui';
 import {
-  ACTIONS_STYLE, AccountButton, ConfirmStrip, HealthStatus, LEAD_STYLE, META_STYLE, NAME_STYLE, Row,
+  ACTIONS_STYLE, AccountButton, ConfirmStrip, HealthStatus, LEAD_STYLE, META_STYLE, NAME_STYLE, RefreshAction, Row,
   quietExpiry, targetAttrs, type AccountRowHandlers, type LogoutConfirm,
 } from './account-row-kit';
 import { isImeKey } from '@/lib/ime';
@@ -96,6 +96,7 @@ function NamedAccountActions({ group, account, handlers, confirm }: {
   const canLogout = account.canLogout && !!handlers.onLogout;
   return (
     <span style={ACTIONS_STYLE}>
+      {account.connected ? <RefreshAction target={target} health={account.health} handlers={handlers} /> : null}
       <LoginAction account={account} target={target} handlers={handlers} />
       {canLogout ? (
         <SLinkAction tone="muted" {...targetAttrs('logout', target)} disabled={handlers.disabled}

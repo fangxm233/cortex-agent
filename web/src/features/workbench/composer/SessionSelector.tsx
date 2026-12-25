@@ -48,7 +48,7 @@ function SessionSelectionMenu({ selection, close }: { selection: SessionSelectio
     onToggleFavorite={selection.toggleFavorite}
     onPickModel={(option) => { backToRoot(); selection.pickModel(option); }}
     onPickThinking={(level) => { backToRoot(); selection.pickThinking(level); }}
-    onPickConnection={(connection) => { backToRoot(); selection.pickConnection(connection); }}
+    onPickConnection={(option) => { backToRoot(); selection.pickConnection(option); }}
   />;
 }
 

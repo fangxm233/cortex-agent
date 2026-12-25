@@ -27,6 +27,9 @@ export interface RunRequest {
     engineKey: string;
     };
   selection: EngineSelection;
+  /** The label of the login this selection stands in for: the conversation's own, when it has to be
+   *  signed in again. The chat says so once. */
+  standsInFor?: string | null;
   /** Benchmark-only output cap; ignored unless benchmark evidence is present and backend is PI. */
   benchmarkMaxOutputTokens?: number;
   spec: AgentSpec;

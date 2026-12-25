@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { DownloadedFile } from '@platform/index.js';
 import type { AttachmentFailure } from './routing/file-handler.js';
 import { getDefaultAgent } from '@domain/agents/index.js';
-import { resolveRunSelection } from '@domain/runs/config-resolver.js';
+import { resolveRunLogin } from '@domain/runs/config-resolver.js';
 import { FALLBACK_ENVIRONMENT, resolveEnvironmentByName } from '@domain/agents/environments/index.js';
 import {
   composeUserPrompt, TEAM_BLOCK_VERSION, userProfileBlock, WORKER_BLOCK_VERSION, type TeamPromptBlock,
@@ -439,7 +439,7 @@ function conversationShape(opts: ConversationEngineOptions): ConversationShape {
       // turn has opened its engine under — changing it would silently re-pool every live session.
       engineKey: channel,
     },
-    selection: resolveRunSelection({ channel, session }),
+    ...resolveRunLogin({ channel, session }),
     // A clean session runs in its workspace for life: Claude finds the transcript to resume by cwd.
     ...(workspace ? { cwd: workspace } : {}),
     spec: fromAgentSlot(agentConfig, { mcpComposition: policy.mcpComposition }),

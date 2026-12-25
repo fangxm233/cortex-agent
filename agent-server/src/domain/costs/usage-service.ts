@@ -621,7 +621,7 @@ function daemonClaudeAccounts(): AccountReader[] {
     .filter((account): account is ClaudeAccountConnection => account.backend === 'claude')
     .map((account) => ({
       id: account.id, label: account.label,
-      account: cachedClient(`claude:${account.id}`, () => claudeAccountClientFor(claudeAccountDir(account.id))),
+      account: cachedClient(`claude:${account.id}`, () => claudeAccountClientFor(account.id, claudeAccountDir(account.id))),
     }));
 }
 
@@ -631,7 +631,7 @@ function daemonCodexAccounts(): AccountReader[] {
     .filter((account): account is PiAccountConnection => account.backend === 'pi' && account.provider === CODEX_PROVIDER)
     .map((account) => ({
       id: account.id, label: account.label,
-      account: cachedClient(`pi:${account.id}`, () => codexAccountClientFor(piAccountAuthPath(account.id))),
+      account: cachedClient(`pi:${account.id}`, () => codexAccountClientFor(account.id, piAccountAuthPath(account.id))),
     }));
 }
 

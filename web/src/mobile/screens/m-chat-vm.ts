@@ -2,7 +2,7 @@ import type { ConfigAgentEntry, EngineSelection, SessionTranscript } from '@cort
 import {
   agentChange, agentRowSub, buildAgentOptions, connectionChange, groupModelOptions,
   modelChange, selectionChipParts, thinkingChange,
-  type ModelOption, type SelectionRootRow,
+  type ConnectionOption, type ModelOption, type SelectionRootRow,
 } from '@/features/session/list/selection-menu';
 import type { SessionSelection } from '@/features/session/composer/useSessionSelection';
 import type { SelectionChange } from '@/features/session/state/selected-session';
@@ -121,6 +121,8 @@ export interface SelectionSheetRow {
   group?: string;
   /** Model picks use the shared controller, including lazy route resolution. */
   modelOption?: ModelOption;
+  /** Connection picks use the shared controller, which opens the login of one that needs it. */
+  connectionOption?: ConnectionOption;
 }
 
 export interface SelectionSheetSection {
@@ -141,6 +143,7 @@ export interface SelectionSheetCopy {
   connection: string;
   defaultThinking: string;
   crossBackend: string;
+  needsLogin: string;
 }
 
 type SheetOptions = Pick<SessionSelection,
@@ -173,8 +176,9 @@ function detailSections(input: SheetOptions, copy: SelectionSheetCopy): Selectio
   const connection: SelectionSheetSection = {
     key: 'connection', title: copy.connection,
     rows: input.connectionOptions.map((option) => ({
-      id: `connection:${option.id ?? 'default'}`, label: option.label, sub: null,
-      current: option.active, change: connectionChange(input.effective, option.id),
+      id: `connection:${option.id ?? 'default'}`, label: option.label,
+      sub: option.login ? copy.needsLogin : null, current: option.active,
+      change: connectionChange(input.effective, option.id), connectionOption: option,
     })),
   };
   return [thinking, connection].filter((section) => section.rows.length > 0);

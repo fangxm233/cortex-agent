@@ -5,6 +5,7 @@ import { resolveDaemonSelection } from '../agents/model-selection.js';
 import type { EngineSelection } from '../agents/engine-selection.js';
 import { claudeRunConnection } from '../agents/resolve-selection.js';
 import { resolveClaudeRoute, type ClaudeRoute } from '../connections/claude-route.js';
+import { loginStoodInFor } from './login-fallback.js';
 
 export interface RunSelectionQuery {
   channel?: string | null;
@@ -12,7 +13,9 @@ export interface RunSelectionQuery {
   selection?: EngineSelection | null;
 }
 
-function resolveQuery(query: RunSelectionQuery): { selection: EngineSelection; effective: EngineSelection } {
+function resolveQuery(
+  query: RunSelectionQuery,
+): { selection: EngineSelection; effective: EngineSelection; base: EngineSelection | null } {
   const resolution = resolveDaemonSelection({
     request: query.selection,
     session: query.session?.selection,
@@ -34,6 +37,15 @@ function resolveQuery(query: RunSelectionQuery): { selection: EngineSelection; e
  */
 export function resolveRunSelection(query: RunSelectionQuery = {}): EngineSelection {
   return resolveQuery(query).effective;
+}
+
+/** The same selection, with the login it stands in for when the conversation's own needs signing in
+ *  again; null when the run is on the login it asked for. */
+export function resolveRunLogin(
+  query: Pick<RunSelectionQuery, 'channel' | 'session'> = {},
+): { selection: EngineSelection; standsInFor: string | null } {
+  const { base, effective } = resolveQuery(query);
+  return { selection: effective, standsInFor: loginStoodInFor(base, effective) };
 }
 
 /** What a new or resumed session records: the same layers, but the connection stays the user's
