@@ -46,6 +46,10 @@ interface FakeRun {
   transcriptRecorded: boolean;
   backgroundRendered: boolean;
   status: string;
+  /** Set only by the tests that care where the run is: absent, no turn is in progress. */
+  phase?: string;
+  /** The foreground turn is over and the run lives on in its background phase. */
+  endForeground(): Promise<void>;
   steer(msg: any, injectionId?: string): Promise<'folded' | 'queued' | 'refused'>;
   subscribe(observer: RunObserverLike): () => void;
   /** The run ends with `status`, closing its observers the way `AgentRun.finishTerminal` does. */
@@ -83,8 +87,13 @@ function fakeRun(opts: { accepts?: boolean; backend?: string } = {}): FakeRun {
     transcriptRecorded: true,
     backgroundRendered: false,
     status: 'running',
+    endForeground: async () => {
+      run.phase = 'background';
+      await emit({ type: 'phase', phase: 'background', pendingBackground: 0, undeliveredBackground: 0 });
+    },
     close: async (status) => {
       run.status = status;
+      run.phase = 'done';
       for (const observer of [...observers]) await observer.onClose?.();
     },
     steer: async (msg, injectionId) => {
@@ -710,7 +719,7 @@ test('a reply still going when the wait cap fires keeps being recorded, streamed
 
     // Ten minutes after the message was sent, the reply is still being written.
     await vi.advanceTimersByTimeAsync(5001);
-    assert.deepEqual(r.track, [+1, -1], 'the cap releases the busy gate, and only that');
+    assert.deepEqual(r.track, [+1], 'a restart waits for a reply in progress, however long it takes');
 
     await run.backgroundToolUse('remote_bash', { device: 'hub', command: 'nvidia-smi' });
     await run.backgroundAssistantText('both GPUs are free');
@@ -723,7 +732,87 @@ test('a reply still going when the wait cap fires keeps being recorded, streamed
 
     await run.backgroundResult({ pendingBackgroundTasks: 0 });
     assert.equal(r.status.at(-1)?.running, false, 'the reply\'s end still seals the session idle');
-    assert.deepEqual(r.track, [+1, -1], 'the gate is not released twice');
+    assert.deepEqual(r.track, [+1, -1], 'and its end releases the gate, once');
+    await vi.advanceTimersByTimeAsync(2 * 60 * 60 * 1000);
+    assert.deepEqual(r.track, [+1, -1]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('a message waiting behind a long foreground turn keeps the gate until its reply ends', async () => {
+  vi.useFakeTimers();
+  try {
+    const run = fakeRun();
+    run.phase = 'foreground';
+    const r = recorder({ maxWaitMs: 5000 }, run);
+    await tryInjectIntoLiveTurn(r.deps, baseCtx);
+
+    // One long tool call: the model cannot read the message before the turn is over.
+    await vi.advanceTimersByTimeAsync(20_000);
+    assert.deepEqual(r.track, [+1], 'the wait has not started: the turn is still running');
+    assert.deepEqual(r.delivered, [], 'and the message still shows as unread');
+
+    await run.endForeground();
+    await vi.advanceTimersByTimeAsync(4_000);
+    await run.deliver('skip the rest', false);
+    await vi.advanceTimersByTimeAsync(4_000);
+    await run.backgroundToolUse('remote_bash', { device: 'hub', command: 'make' });
+    await vi.advanceTimersByTimeAsync(20_000);
+    assert.deepEqual(r.track, [+1], 'the reply is one long tool call: still in progress');
+
+    await run.backgroundResult({ pendingBackgroundTasks: 0 });
+    assert.deepEqual(r.track, [+1, -1]);
+    assert.deepEqual(r.history.filter((h) => h.kind === 'user').map((h) => h.text), ['skip the rest']);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('a message never read after its turn ended still releases the gate', async () => {
+  vi.useFakeTimers();
+  try {
+    const run = fakeRun();
+    run.phase = 'foreground';
+    const r = recorder({ maxWaitMs: 5000 }, run);
+    await tryInjectIntoLiveTurn(r.deps, baseCtx);
+    await vi.advanceTimersByTimeAsync(20_000);
+    await run.endForeground();
+
+    // A background subagent speaks with no turn open: that is not the reply.
+    await vi.advanceTimersByTimeAsync(4_000);
+    await run.backgroundAssistantText('notes', 'sonnet', { parentToolUseId: 'toolu_1' });
+    assert.deepEqual(r.track, [+1]);
+    await vi.advanceTimersByTimeAsync(1_001);
+    assert.deepEqual(r.track, [+1, -1], 'a full wait after the turn, and no longer');
+    assert.deepEqual(r.history.filter((h) => h.kind === 'user').map((h) => h.text), ['skip the rest'], 'and it is not lost');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('a message read whose reply never starts, or falls silent for good, releases the gate', async () => {
+  vi.useFakeTimers();
+  try {
+    const run = fakeRun();
+    const r = recorder({ maxWaitMs: 5000 }, run);
+    await tryInjectIntoLiveTurn(r.deps, baseCtx);
+    await vi.advanceTimersByTimeAsync(4_000);
+    await run.deliver('skip the rest', false);
+    await vi.advanceTimersByTimeAsync(4_000);
+    assert.deepEqual(r.track, [+1], 'being read starts a new wait, for the reply');
+    await vi.advanceTimersByTimeAsync(1_001);
+    assert.deepEqual(r.track, [+1, -1], 'no reply came');
+
+    await tryInjectIntoLiveTurn(r.deps, { ...baseCtx, text: 'and now', messageId: 'web_2' });
+    await run.deliver('and now', false);
+    await run.backgroundAssistantText('working on it');
+    await vi.advanceTimersByTimeAsync(59 * 60 * 1000);
+    await run.backgroundAssistantText('still here');
+    await vi.advanceTimersByTimeAsync(59 * 60 * 1000);
+    assert.deepEqual(r.track, [+1, -1, +1], 'every sign of life renews the bound');
+    await vi.advanceTimersByTimeAsync(60 * 1000 + 1);
+    assert.deepEqual(r.track, [+1, -1, +1, -1], 'an hour of silence is a wedged process');
   } finally {
     vi.useRealTimers();
   }
