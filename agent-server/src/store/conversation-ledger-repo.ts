@@ -1,6 +1,6 @@
 //
 // The ledger no longer has a JSON file. Every method maps onto the registry's channel-keyed
-// conversation header + turn history, most under a single `registry.batch(...)` critical section so a
+// conversation header + turn history, most as a single `registry.batch(...)` so a
 // header + turn mutation is atomic (the same guarantee the old JsonRepository.mutate gave). The
 // exported names/signatures (ConversationLedgerRepo, conversationLedger, LedgerTurn, TurnStatus,
 // ChannelConversation, LedgerData) are unchanged so downstream callers compile untouched.
@@ -99,7 +99,7 @@ export class ConversationLedgerRepo {
     await this.registry.batch(async (ops) => {
       await ops.setConversation(channel, header);
       await ops.clearTurns(channel);
-    });
+    }, channel);
     return toChannelConversation(header, []);
   }
 
@@ -107,7 +107,7 @@ export class ConversationLedgerRepo {
     await this.registry.batch(async (ops) => {
       if (!ops.getConversationHeader(channel)) return;
       await ops.setConversation(channel, { sessionId, updatedAt: nowIso() });
-    });
+    }, channel);
   }
 
   async beginTurn(channel: string, opts: {
@@ -133,7 +133,7 @@ export class ConversationLedgerRepo {
       };
       await ops.beginTurn(channel, turn);
       return turn;
-    });
+    }, channel);
   }
 
   async addResponseTs(channel: string, userMessageTs: string, responseTs: string): Promise<void> {
@@ -144,7 +144,7 @@ export class ConversationLedgerRepo {
         responseMessageTimestamps: [...turn.responseMessageTimestamps, responseTs],
         updatedAt: nowIso(),
       });
-    });
+    }, channel);
   }
 
   /** Record a turn's status message once its post lands; the turn opens before it does. */
@@ -153,7 +153,7 @@ export class ConversationLedgerRepo {
       const turn = ops.getTurns(channel).find(t => t.userMessageTs === userMessageTs);
       if (!turn || turn.statusMessageTs) return;
       await ops.patchTurn(channel, turn.turnIndex, { statusMessageTs, updatedAt: nowIso() });
-    });
+    }, channel);
   }
 
   async completeTurn(channel: string, userMessageTs: string, opts?: {
@@ -167,7 +167,7 @@ export class ConversationLedgerRepo {
         ...(opts?.executionId ? { executionId: opts.executionId } : {}),
         updatedAt: nowIso(),
       });
-    });
+    }, channel);
   }
 
   async rollbackTo(channel: string, turnIndex: number): Promise<{
@@ -188,7 +188,7 @@ export class ConversationLedgerRepo {
         supersededTurns: updated.slice(turnIndex),
         conversation: toChannelConversation(header, updated),
       };
-    });
+    }, channel);
   }
 
   async truncateTurns(channel: string, fromIndex: number): Promise<void> {
@@ -199,7 +199,7 @@ export class ConversationLedgerRepo {
     await this.registry.batch(async (ops) => {
       await ops.clearConversation(channel);
       await ops.clearTurns(channel);
-    });
+    }, channel);
   }
 
   async listBySessionIds(sessionIds: Iterable<string>): Promise<Array<ChannelConversation & { channel: string }>> {
@@ -228,7 +228,7 @@ export class ConversationLedgerRepo {
     await this.registry.batch(async (ops) => {
       await ops.setConversation(channel, header);
       await ops.clearTurns(channel);
-    });
+    }, channel);
   }
 
   /**
@@ -270,7 +270,7 @@ export class ConversationLedgerRepo {
       };
       await ops.beginTurn(channel, turn);
       return { turn, turnIndex };
-    });
+    }, channel);
   }
 
   /** Wait for any in-flight registry mutation to complete. For graceful SIGTERM drain. */

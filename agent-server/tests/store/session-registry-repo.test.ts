@@ -5,7 +5,6 @@ import * as fssync from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { SessionRegistryRepo, type Session } from '../../src/store/session-registry-repo.js';
-import { appendSessionRegistryEvents, loadSessionRegistryState } from '../../src/store/session-registry-journal.js';
 
 let tmpDir = '';
 let testId = 0;
@@ -541,18 +540,6 @@ test('session registry does not compact on every append once its compacted state
   assert.equal(counts.compactions, 0);
 });
 
-test('a batch append rejects the same session twice before writing anything', async () => {
-  const { filePath } = nextPaths();
-  await seedExpired(filePath, 1);
-  const state = await loadSessionRegistryState(filePath);
-  const before = await fileText(filePath);
-  await assert.rejects(appendSessionRegistryEvents(filePath, state, [
-    { v: 1, op: 'patch', id: 'sess-0', fields: { label: 'a' } },
-    { v: 1, op: 'patch', id: 'sess-0', fields: { label: 'b' } },
-  ]), /twice/);
-  assert.equal(await fileText(filePath), before);
-});
-
 test('a turn anchor survives a journal reload, and a malformed one is dropped', async () => {
   const { filePath } = nextPaths();
   const repo = new SessionRegistryRepo(filePath);
@@ -604,4 +591,154 @@ test('beginDelete of a worker alone leaves its lead and siblings', async () => {
   await repo.registerSession({ ...registerOpts('w2'), teamLeadId: 'lead', workerName: 'w2' });
   assert.deepEqual((await repo.beginDelete(['w1'])).map(entry => entry.session.sessionId), ['w1']);
   assert.deepEqual((await repo.listWorkers('lead')).map(s => s.sessionId), ['w2']);
+});
+
+// --- Reads and writes that do not queue behind each other ---
+
+/** A registry whose appends stop at a gate until the test opens it. */
+function gatedRepo(filePath: string) {
+  const appends: string[][] = [];
+  let open: () => void = () => {};
+  let gate: Promise<void> | null = null;
+  let fail = false;
+  const repo = new SessionRegistryRepo(filePath, {
+    writeAppend: async (handle, text) => {
+      appends.push(text.trimEnd().split('\n').map(line => `${JSON.parse(line).op}:${JSON.parse(line).id ?? JSON.parse(line).channel}`));
+      if (gate) await gate;
+      if (fail) throw new Error('disk full');
+      await handle.writeFile(text, 'utf8');
+    },
+  });
+  return {
+    repo,
+    appends,
+    close: () => { gate = new Promise(resolve => { open = resolve; }); },
+    open: () => { gate = null; open(); },
+    failNext: () => { fail = true; },
+    recover: () => { fail = false; },
+  };
+}
+
+/** What `promise` has settled to after 20 ms, or 'waiting'. */
+function soon<T>(promise: Promise<T>): Promise<T | 'waiting'> {
+  return Promise.race([promise, new Promise<'waiting'>(resolve => setTimeout(() => resolve('waiting'), 20))]);
+}
+
+test('a read never waits for another session\'s write, and always sees its own', async () => {
+  const { filePath } = nextPaths();
+  await seedExpired(filePath, 3, 1);
+  const g = gatedRepo(filePath);
+  await g.repo.getById('sess-0');
+
+  g.close();
+  const rename = g.repo.rename('sess-0', 'renamed');
+  const turn = g.repo.patchTurn('web:sess-0', 0, { executionId: 'exec-1' });
+
+  const other = await soon(g.repo.getById('sess-1'));
+  assert.equal(other === 'waiting' ? other : other?.sessionId, 'sess-1');
+  assert.equal(await soon(g.repo.getBoundSessionId('web:sess-2')), 'sess-2');
+
+  const own = g.repo.getById('sess-0');
+  const listed = g.repo.listRecentSessions(10);
+  const ownTurns = g.repo.getTurns('web:sess-0');
+  assert.equal(await soon(own), 'waiting', 'a write requested first is seen, awaited or not');
+  g.open();
+  assert.equal((await own)?.label, 'renamed');
+  assert.equal((await listed).find(s => s.sessionId === 'sess-0')?.label, 'renamed', 'a listing covers every session');
+  assert.equal((await ownTurns)[0].executionId, 'exec-1');
+  await Promise.all([rename, turn]);
+});
+
+test('writes queued during an fsync share the next append; a refused one takes nothing with it', async () => {
+  const { filePath } = nextPaths();
+  await seedExpired(filePath, 4);
+  const g = gatedRepo(filePath);
+  await g.repo.getById('sess-0');
+
+  g.close();
+  const first = g.repo.setStarred('sess-0', true);
+  await soon(first);
+  const queued = [
+    g.repo.markRead('sess-1'),
+    g.repo.batch(async (ops) => {
+      await ops.bindChannel('web:new', 'sess-2');
+      throw new Error('changed my mind');
+    }),
+    g.repo.markRead('sess-2'),
+    g.repo.rename('sess-1', 'twice in one append'),
+  ];
+  const settled = Promise.allSettled(queued);
+  g.open();
+  assert.deepEqual((await settled).map(s => s.status), ['fulfilled', 'rejected', 'fulfilled', 'fulfilled']);
+  assert.deepEqual(g.appends, [['patch:sess-0'], ['patch:sess-1', 'patch:sess-2', 'patch:sess-1']]);
+
+  const reopened = new SessionRegistryRepo(filePath);
+  for (const repo of [g.repo, reopened]) {
+    assert.equal((await repo.getById('sess-1'))?.label, 'twice in one append');
+    assert.ok((await repo.getById('sess-2'))?.lastReadAt);
+    assert.equal(await repo.getBoundSessionId('web:new'), null, 'the failed batch left no trace');
+  }
+});
+
+test('a failed append rejects everything it carried, and later writes start from what is on disk', async () => {
+  const { filePath } = nextPaths();
+  await seedExpired(filePath, 2);
+  const g = gatedRepo(filePath);
+  await g.repo.getById('sess-0');
+  const before = await fileText(filePath);
+
+  g.failNext();
+  const settled = await Promise.allSettled([g.repo.rename('sess-0', 'lost'), g.repo.bindChannel('web:x', 'sess-1')]);
+  assert.deepEqual(settled.map(s => s.status), ['rejected', 'rejected']);
+  assert.equal(await fileText(filePath), before);
+  assert.equal((await g.repo.getById('sess-0'))?.label, 'label');
+
+  g.recover();
+  await g.repo.bindChannel('web:x', 'sess-1');
+  assert.equal(await new SessionRegistryRepo(filePath).getBoundSessionId('web:x'), 'sess-1', 'not skipped as already bound');
+});
+
+test('a batch lands as one append and reaches readers whole', async () => {
+  const { filePath } = nextPaths();
+  await seedExpired(filePath, 1, 2);
+  const g = gatedRepo(filePath);
+  await g.repo.getById('sess-0');
+
+  g.close();
+  const batch = g.repo.batch(async (ops) => {
+    await ops.setConversation('web:sess-0', { sessionId: 'sess-9' });
+    await ops.clearTurns('web:sess-0');
+    assert.deepEqual(ops.getTurns('web:sess-0'), [], 'the batch sees its own writes');
+  }, 'web:sess-0');
+  const reading = g.repo.readConversation('web:sess-0');
+  assert.equal(await soon(reading), 'waiting');
+  g.open();
+  await batch;
+  assert.deepEqual(await reading, { header: (await g.repo.getConversationHeader('web:sess-0')), turns: [] });
+  assert.equal((await reading)?.header.sessionId, 'sess-9');
+  assert.deepEqual(g.appends, [['conversation:web:sess-0', 'turn:web:sess-0']]);
+});
+
+test('preparing a deletion holds nobody up, and a session used meanwhile stays', async () => {
+  const { filePath } = nextPaths();
+  await seedExpired(filePath, 2, 1);
+  const repo = new SessionRegistryRepo(filePath);
+  let release!: () => void;
+  const slowDisk = new Promise<void>(resolve => { release = resolve; });
+  const cleanupOf = async (id: string) => { await slowDisk; return { claudeBackupPaths: [`/b/${id}`] }; };
+
+  const sweep = repo.beginDeleteExpired(new Date('2021-01-01T00:00:00.000Z'), [], s => cleanupOf(s.sessionId));
+  assert.equal(await soon(repo.touchSessionUse('sess-0')), true, 'a turn opens while the sweep looks at the disk');
+  release();
+  assert.deepEqual((await sweep).map(e => [e.session.sessionId, e.cleanup.claudeBackupPaths]), [['sess-1', ['/b/sess-1']]]);
+  assert.equal((await repo.getById('sess-0'))?.sessionId, 'sess-0');
+
+  // An explicit delete takes the session anyway, with a cleanup that matches how it looks now.
+  let calls = 0;
+  const removed = await repo.beginDelete(['sess-0'], async (_session, turns) => {
+    calls += 1;
+    if (calls === 1) await repo.patchTurn('web:sess-0', 0, { backupPath: '/b/late' });
+    return { claudeBackupPaths: turns.flatMap(t => t.backupPath ?? []) };
+  });
+  assert.deepEqual(removed.map(e => e.cleanup.claudeBackupPaths), [['/b/late']]);
 });
