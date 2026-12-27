@@ -47,15 +47,20 @@ export interface InjectionLedgerDeps {
   maxWaitMs?: number;
 }
 
-/** Leak guard: a wedged process must not hold the daemon restart gate forever. It bounds the busy
- *  gate and the provisional row, never what is recorded: the run's subscription outlives it. */
+/** Leak guard: a wedged process must not hold the daemon restart gate forever. It bounds a WAIT —
+ *  for the model to read the message, then for its reply to start — never a turn in progress, and
+ *  never what is recorded: the run's subscription outlives it. */
 function defaultMaxWaitMs(): number {
   return getSettings().injectWaitMaxS * 1000;
 }
 
+/** How long a reply already being written may stay silent before it counts as wedged: as long as a
+ *  foreground turn may (the backends kill one after 60 idle minutes). */
+const REPLY_SILENCE_MAX_MS = 60 * 60 * 1000;
+
 /** The run an injection was steered into; it is also the key its ledger subscription is kept under.
  *  Absent in tests that drive the ledger without one. */
-type InjectRun = Partial<Pick<AgentRun, 'backgroundRendered' | 'status'>>;
+type InjectRun = Partial<Pick<AgentRun, 'backgroundRendered' | 'phase' | 'status'>>;
 
 /** An injected message written to the backend but not yet read by the model. */
 interface PendingInjection {
@@ -73,7 +78,8 @@ interface PendingInjection {
   release: () => Promise<void>;
   /** The model never read it and never will: keep it as an unsent row instead of committing it. */
   unsend: () => Promise<void>;
-  isReleased: () => boolean;
+  /** Restart the wait that releases the busy gate, for what the entry's run is doing now. */
+  rearmWait: () => void;
 }
 
 /** Per-channel bookkeeping for messages injected into the live turn but not yet replied to. */
@@ -84,6 +90,8 @@ interface ChannelInjectState {
   live: Set<PendingInjection>;
   /** True once the spontaneous turn has been marked running, so we publish that edge only once. */
   continuationRunning: boolean;
+  /** Runs whose spontaneous turn has started speaking and has not returned its result yet. */
+  replying: Set<InjectRun | undefined>;
 }
 
 /** One run-event subscription per run injected into. Keyed by run: a later turn on the channel runs
@@ -97,7 +105,7 @@ const channelStates = new Map<string, ChannelInjectState>();
 function stateFor(channel: string): ChannelInjectState {
   let s = channelStates.get(channel);
   if (!s) {
-    s = { pending: [], live: new Set(), continuationRunning: false };
+    s = { pending: [], live: new Set(), continuationRunning: false, replying: new Set() };
     channelStates.set(channel, s);
   }
   return s;
@@ -118,6 +126,9 @@ class PendingLifecycle implements PendingInjection {
   private markerPromise: Promise<void> = Promise.resolve();
   private markerStarted = false;
   private markerCleared = false;
+  /** Read when the message is accepted: a later settings change applies to later messages. */
+  private readonly capMs: number;
+  private waitTimer: NodeJS.Timeout | null = null;
 
   constructor(
     readonly record: PendingInjectionRecord,
@@ -126,11 +137,35 @@ class PendingLifecycle implements PendingInjection {
     readonly run?: InjectRun,
   ) {
     this.ts = record.createdAt;
+    this.capMs = deps.maxWaitMs ?? defaultMaxWaitMs();
     this.active = new Promise<void>((resolve) => { this.activeResolve = resolve; });
   }
 
   activate = (): void => { this.activeResolve(); };
-  isReleased = (): boolean => this.releasePromise !== null;
+
+  rearmWait = (): void => {
+    this.clearWait();
+    const waitMs = this.waitBoundMs();
+    if (waitMs === null || this.releasePromise) return;
+    this.waitTimer = setTimeout(() => {
+      this.waitTimer = null;
+      log.warn(`Injected message on ${this.record.channel}: its run went ${Math.round(waitMs / 1000)}s without a sign of the reply — releasing the busy gate`);
+      void this.release();
+    }, waitMs);
+    this.waitTimer.unref?.();
+  };
+
+  /** Null while nothing should release the gate. The foreground turn in progress reads the message
+   *  when it can, holds a gate of its own, and is ended by its backend when it wedges. */
+  private waitBoundMs(): number | null {
+    if (this.capMs <= 0 || this.run?.phase === 'foreground') return null;
+    return this.state.replying.has(this.run) ? Math.max(this.capMs, REPLY_SILENCE_MAX_MS) : this.capMs;
+  }
+
+  private clearWait(): void {
+    if (this.waitTimer) clearTimeout(this.waitTimer);
+    this.waitTimer = null;
+  }
 
   mark = (): void => {
     if (this.markerStarted || !this.deps.markPending) return;
@@ -222,22 +257,38 @@ class PendingLifecycle implements PendingInjection {
   }
 
   private detach(): void {
+    this.clearWait();
     this.state.live.delete(this);
     const index = this.state.pending.indexOf(this);
     if (index !== -1) this.state.pending.splice(index, 1);
   }
 }
 
-function armReleaseCap(deps: InjectionLedgerDeps, entry: PendingInjection): void {
-  const capMs = deps.maxWaitMs ?? defaultMaxWaitMs();
-  if (capMs <= 0) return;
-  const timer = setTimeout(() => {
-    if (!entry.isReleased()) {
-      log.warn(`Injected message on ${entry.record.channel} got no reply within the cap — releasing the busy gate`);
-    }
-    void entry.release();
-  }, capMs);
-  timer.unref?.();
+/** The entries of `run` still holding their gate. */
+function entriesOf(state: ChannelInjectState, run: InjectRun | undefined): PendingInjection[] {
+  return [...state.live].filter((entry) => entry.run === run);
+}
+
+function rearmWaits(channel: string, run: InjectRun | undefined): void {
+  const state = channelStates.get(channel);
+  if (state) for (const entry of entriesOf(state, run)) entry.rearmWait();
+}
+
+/** The run's own prose, thinking or tool call in its background phase: a spontaneous turn is open.
+ *  A background subagent speaks with no turn open, and a notice can be Cortex's own. */
+function isReplyEvent(event: RunEvent): boolean {
+  if (event.type === 'assistant_text') return event.phase === 'background' && !event.subagent && !event.noticeLevel;
+  if (event.type === 'tool_use') return event.phase === 'background' && !event.subagent;
+  return event.type === 'assistant_thinking' && event.phase === 'background';
+}
+
+/** Keep each entry's wait on what the run is doing: it starts when the foreground turn ends, and
+ *  gives way to the silence bound once the reply is being written. */
+function trackWait(channel: string, run: InjectRun | undefined, event: RunEvent): void {
+  const state = channelStates.get(channel);
+  if (!state) return;
+  if (isReplyEvent(event) && entriesOf(state, run).length > 0) state.replying.add(run);
+  if (event.type === 'phase' || state.replying.has(run)) rearmWaits(channel, run);
 }
 
 async function persistAndSurface(
@@ -283,7 +334,7 @@ export async function beginInjection(
   state.pending.push(entry);
   state.live.add(entry);
   await persistAndSurface(deps, entry);
-  armReleaseCap(deps, entry);
+  entry.rearmWait();
 }
 
 async function handleDelivered(
@@ -297,8 +348,10 @@ async function handleDelivered(
   const [entry] = state.pending.splice(index, 1);
   entry.position = event.position;
   await entry.commit();
-  if (event.foldedIntoTurn) await entry.release();
-  else disposeIfIdle(channel);
+  if (event.foldedIntoTurn) { await entry.release(); return; }
+  // Read with no turn in flight: the backend now opens one for it, and the wait is for that.
+  entry.rearmWait();
+  disposeIfIdle(channel);
 }
 
 async function handleUndelivered(channel: string, injectionId: string): Promise<void> {
@@ -315,9 +368,9 @@ async function handleContinuationResult(
   run: InjectRun | undefined,
 ): Promise<void> {
   state.continuationRunning = false;
+  state.replying.delete(run);
   deps.publishStatus({ sessionId, channel, running: false });
-  const ended = [...state.live].filter((entry) => entry.run === run);
-  await Promise.all(ended.map((entry) => entry.release()));
+  await Promise.all(entriesOf(state, run).map((entry) => entry.release()));
   disposeIfIdle(channel);
 }
 
@@ -330,13 +383,15 @@ async function handleContinuationResult(
 async function handleRunClosed(channel: string, run: InjectRun | undefined): Promise<void> {
   const state = channelStates.get(channel);
   if (!state) return;
+  state.replying.delete(run);
   const cancelled = run?.status === 'cancelled';
-  const ended = [...state.live].filter((entry) => entry.run === run);
   const settle = (entry: PendingInjection): Promise<void> | undefined => {
     if (!state.pending.includes(entry)) return entry.release();
-    return cancelled ? entry.unsend() : undefined;
+    if (cancelled) return entry.unsend();
+    entry.rearmWait();
+    return undefined;
   };
-  await Promise.all(ended.map(settle));
+  await Promise.all(entriesOf(state, run).map(settle));
 }
 
 interface ContinuationStream {
@@ -379,6 +434,7 @@ export function createInjectionObserver(
   };
   return {
     onEvent(event: RunEvent): void | Promise<void> {
+      trackWait(channel, run, event);
       switch (event.type) {
         case 'injection_delivered':
           return handleDelivered(channel, event);

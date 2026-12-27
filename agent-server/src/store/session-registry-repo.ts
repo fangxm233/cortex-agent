@@ -5,12 +5,12 @@ import { AsyncMutex } from '@core/async-mutex.js';
 import { STORE_DIR } from '@core/paths.js';
 import type { SessionContextUsage } from '@core/types/agent-types.js';
 import {
-  appendSessionRegistryEvent,
-  appendSessionRegistryEvents,
+  cloneSessionRegistryState,
+  commitSessionRegistryEvents,
   compactSessionRegistry,
-  createSessionRegistryState,
   loadSessionRegistryState,
   shouldCompactSessionRegistry,
+  stageSessionRegistryEvent,
   readSessionRegistryReadOnly,
   PATCH_KEYS,
   type ConversationFields,
@@ -102,8 +102,8 @@ export interface RegisterSessionOpts {
   allowedPaths?: AllowedPath[];
 }
 
-/** Mutators available inside `batch(fn)` — each shares the one locked state so several events land
- *  in a single critical section (§5). Read APIs are not exposed; read from the returned records. */
+/** Mutators available inside `batch(fn)` — each works on the one staged state, so several events land
+ *  in a single append (§5). Read APIs are not exposed; read from the returned records. */
 export interface SessionRegistryBatch {
   registerSession(opts: RegisterSessionOpts): Promise<void>;
   updateSession(sessionId: string, updates: UpdateFields): Promise<void>;
@@ -116,7 +116,7 @@ export interface SessionRegistryBatch {
   clearTurns(channel: string): Promise<void>;
   setConversation(channel: string, fields: ConversationFields): Promise<void>;
   clearConversation(channel: string): Promise<void>;
-  /** Synchronous reads off the shared locked state — let a façade find-turn / set-if-missing atomically. */
+  /** Synchronous reads off the staged state, earlier ops of the batch included — let a façade find-turn / set-if-missing atomically. */
   getTurns(channel: string): TurnRecord[];
   getConversationHeader(channel: string): ConversationHeader | null;
 }
@@ -167,11 +167,43 @@ export function effectiveBackendSessionId(rec: Pick<Session, 'sessionId' | 'back
   return rec.backendSessionId === undefined ? rec.sessionId : rec.backendSessionId;
 }
 
+/** One mutation being planned. `state` already holds every event staged before it, this mutation's
+ *  own included; `emit` validates an event against it and stages it. */
+interface RegistryTx {
+  readonly state: SessionRegistryState;
+  emit(event: SessionRegistryEvent): void;
+}
+
+interface QueuedMutation {
+  plan: (tx: RegistryTx) => unknown;
+  resolve: (value: any) => void;
+  reject: (error: unknown) => void;
+}
+
+/** What a mutation writes, for reads of the same thing requested after it. */
+const sessionKey = (sessionId: string): string => `session:${sessionId}`;
+const channelKey = (channel: string): string => `channel:${channel}`;
+/** What a mutation that cannot name its session or channel writes: every read waits for it. */
+const EVERYTHING = '*';
+
+/**
+ * The session registry. Two copies of the journal's state are kept:
+ * - `committed` holds what is on disk. Reads come straight from it and take no lock.
+ * - `staged` runs ahead of it by the events being written. Mutations are planned on it one after the
+ *   other; everything queued while an fsync ran goes out in the next append, with one fsync.
+ *
+ * A mutation settles only once it is durable, and a read sees every write requested before it, awaited
+ * or not. A read of one session or channel waits only for that one's writes, so a session opening a
+ * turn is not held up by other sessions' fsyncs; a listing waits for the writes in flight.
+ */
 export class SessionRegistryRepo {
+  /** Serializes loading, appends and compaction. */
   private readonly mutex = new AsyncMutex();
   private readonly options: SessionRegistryRepoOptions;
-  private state = createSessionRegistryState();
-  private loaded = false;
+  private states: { committed: SessionRegistryState; staged: SessionRegistryState } | null = null;
+  private readonly queue: QueuedMutation[] = [];
+  /** Key → the last unsettled mutation that writes it. Mutations settle in the order they queued. */
+  private readonly unsettled = new Map<string, Promise<unknown>>();
   private conduitResolvers: ConduitResolver[] = [];
 
   constructor(private readonly filePath: string = REGISTRY_FILE, options: SessionRegistryRepoOptions = {}) {
@@ -179,12 +211,12 @@ export class SessionRegistryRepo {
   }
 
   async registerSession(opts: RegisterSessionOpts): Promise<void> {
-    await this.withState((state) => this.doRegisterSession(state, opts));
+    await this.mutate([sessionKey(opts.sessionId)], (tx) => this.doRegisterSession(tx, opts));
   }
 
-  private async doRegisterSession(state: SessionRegistryState, opts: RegisterSessionOpts): Promise<void> {
+  private doRegisterSession(tx: RegistryTx, opts: RegisterSessionOpts): void {
     const now = new Date().toISOString();
-    await this.writePut(state, {
+    this.writePut(tx, {
       sessionId: opts.sessionId,
       projectId: opts.projectId ?? 'general',
       channel: opts.channel,
@@ -221,13 +253,13 @@ export class SessionRegistryRepo {
 
   async updateSession(sessionId: string, updates: UpdateFields): Promise<void> {
     if ('sessionId' in updates) throw new Error('updateSession may not change sessionId');
-    await this.withState((state) => this.doUpdateSession(state, sessionId, updates));
+    await this.mutate([sessionKey(sessionId)], (tx) => this.doUpdateSession(tx, sessionId, updates));
   }
 
-  private async doUpdateSession(state: SessionRegistryState, sessionId: string, updates: UpdateFields): Promise<void> {
-    const current = state.live.get(sessionId);
+  private doUpdateSession(tx: RegistryTx, sessionId: string, updates: UpdateFields): void {
+    const current = tx.state.live.get(sessionId);
     if (!current) return;
-    await this.writePatch(state, current, {
+    this.writePatch(tx, current, {
       ...current,
       lastUsedAt: updates.lastUsedAt ?? current.lastUsedAt,
       label: updates.label !== undefined ? trimLabel(updates.label) : current.label,
@@ -246,33 +278,33 @@ export class SessionRegistryRepo {
   }
 
   async listRecentSessions(limit = 10): Promise<Session[]> {
-    return this.withState(async (state) => sortRecent(state.live.values()).slice(0, limit));
+    return this.read((state) => sortRecent(state.live.values()).slice(0, limit));
   }
 
   async getById(sessionId: string): Promise<Session | null> {
-    return this.withState(async (state) => {
+    return this.read((state) => {
       const record = state.live.get(sessionId);
       return record ? cloneSession(record) : null;
-    });
+    }, sessionKey(sessionId));
   }
 
   async listByProject(projectId: string): Promise<Session[]> {
-    return this.withState(async (state) => sortRecent(filterLive(state, s => s.projectId === projectId)));
+    return this.read((state) => sortRecent(filterLive(state, s => s.projectId === projectId)));
   }
 
   async listByOrigin(origin: SessionOrigin, projectId?: string): Promise<Session[]> {
-    return this.withState(async (state) => sortRecent(
+    return this.read((state) => sortRecent(
       filterLive(state, s => s.origin === origin && (projectId === undefined || s.projectId === projectId)),
     ));
   }
 
   /** Every worker owned by `leadSessionId`, active or not. */
   async listWorkers(leadSessionId: string): Promise<Session[]> {
-    return this.withState(async (state) => sortRecent(filterLive(state, s => s.teamLeadId === leadSessionId)));
+    return this.read((state) => sortRecent(filterLive(state, s => s.teamLeadId === leadSessionId)));
   }
 
   async listResumable(projectId?: string): Promise<Session[]> {
-    return this.withState(async (state) => sortRecent(
+    return this.read((state) => sortRecent(
       filterLive(state, s => s.kind !== 'scheduled' && (projectId === undefined || s.projectId === projectId)),
     ));
   }
@@ -281,10 +313,10 @@ export class SessionRegistryRepo {
    *  in `@domain/sessions/session-use.ts`. Patches `lastUsedAt=now` iff the session is live and NOT
    *  pending deletion; returns whether the touch landed. */
   async touchSessionUse(sessionId: string): Promise<boolean> {
-    return this.withState(async (state) => {
-      const current = state.live.get(sessionId);
-      if (!current || state.pending.has(sessionId)) return false;
-      await this.writePatch(state, current, { ...current, lastUsedAt: new Date().toISOString() });
+    return this.mutate([sessionKey(sessionId)], (tx) => {
+      const current = tx.state.live.get(sessionId);
+      if (!current || tx.state.pending.has(sessionId)) return false;
+      this.writePatch(tx, current, { ...current, lastUsedAt: new Date().toISOString() });
       return true;
     });
   }
@@ -387,15 +419,15 @@ export class SessionRegistryRepo {
       const answer = resolve(channel);
       if (typeof answer === 'string' && answer) return answer;
     }
-    return this.withState(async (state) => state.bindings.get(channel) ?? null);
+    return this.read((state) => state.bindings.get(channel) ?? null, channelKey(channel));
   }
 
   async bindChannel(channel: string, sessionId: string): Promise<void> {
-    await this.withState((state) => this.doBindChannel(state, channel, sessionId));
+    await this.mutate([channelKey(channel)], (tx) => this.doBindChannel(tx, channel, sessionId));
   }
 
   async unbindChannel(channel: string): Promise<void> {
-    await this.withState((state) => this.doUnbindChannel(state, channel));
+    await this.mutate([channelKey(channel)], (tx) => this.doUnbindChannel(tx, channel));
   }
 
   /**
@@ -408,77 +440,75 @@ export class SessionRegistryRepo {
   async releaseChannels(sessionIds: Iterable<string>): Promise<number> {
     const targets = new Set(sessionIds);
     if (targets.size === 0) return 0;
-    return this.withState(async (state) => {
-      const unbound = Array.from(state.bindings)
+    return this.mutate([EVERYTHING], (tx) => {
+      const unbound = Array.from(tx.state.bindings)
         .filter(([, boundId]) => targets.has(boundId))
         .map(([channel]) => channel);
-      const cleared = Array.from(state.conversations)
+      const cleared = Array.from(tx.state.conversations)
         .filter(([, header]) => header.sessionId && targets.has(header.sessionId))
         .map(([channel]) => channel);
-      await this.appendBatch(state, [
-        ...unbound.map((channel): SessionRegistryEvent => ({ v: 1, op: 'unbind', channel })),
-        ...cleared.flatMap((channel): SessionRegistryEvent[] => [
-          { v: 1, op: 'conversation', channel, kind: 'clear' },
-          { v: 1, op: 'turn', channel, kind: 'clear' },
-        ]),
-      ]);
+      for (const channel of unbound) tx.emit({ v: 1, op: 'unbind', channel });
+      for (const channel of cleared) {
+        tx.emit({ v: 1, op: 'conversation', channel, kind: 'clear' });
+        tx.emit({ v: 1, op: 'turn', channel, kind: 'clear' });
+      }
       return new Set([...unbound, ...cleared]).size;
     });
   }
 
   async listBindings(): Promise<Array<{ channel: string; sessionId: string }>> {
-    return this.withState(async (state) =>
+    return this.read((state) =>
       Array.from(state.bindings, ([channel, sessionId]) => ({ channel, sessionId })));
   }
 
   // --- Turn history (channel → ordered turns) -------------------------------------------------
 
   async beginTurn(channel: string, turn: TurnRecord): Promise<void> {
-    await this.withState((state) => this.doBeginTurn(state, channel, turn));
+    await this.mutate([channelKey(channel)], (tx) => this.doBeginTurn(tx, channel, turn));
   }
 
   async patchTurn(channel: string, turnIndex: number, fields: Partial<TurnRecord>): Promise<void> {
-    await this.withState((state) => this.doPatchTurn(state, channel, turnIndex, fields));
+    await this.mutate([channelKey(channel)], (tx) => this.doPatchTurn(tx, channel, turnIndex, fields));
   }
 
   async truncateTurns(channel: string, fromIndex: number): Promise<void> {
-    await this.withState((state) => this.doTruncateTurns(state, channel, fromIndex));
+    await this.mutate([channelKey(channel)], (tx) => this.doTruncateTurns(tx, channel, fromIndex));
   }
 
   async clearTurns(channel: string): Promise<void> {
-    await this.withState((state) => this.doClearTurns(state, channel));
+    await this.mutate([channelKey(channel)], (tx) => this.doClearTurns(tx, channel));
   }
 
   async getTurns(channel: string): Promise<TurnRecord[]> {
-    return this.withState(async (state) => readTurns(state, channel));
+    return this.read((state) => readTurns(state, channel), channelKey(channel));
   }
 
   // --- Conversation headers (channel → session identity of the hosted conversation) -----------
 
   async getConversationHeader(channel: string): Promise<ConversationHeader | null> {
-    return this.withState(async (state) => readConversationHeader(state, channel));
+    return this.read((state) => readConversationHeader(state, channel), channelKey(channel));
   }
 
   async setConversation(channel: string, fields: ConversationFields): Promise<void> {
-    await this.withState((state) => this.doSetConversation(state, channel, fields));
+    await this.mutate([channelKey(channel)], (tx) => this.doSetConversation(tx, channel, fields));
   }
 
   async clearConversation(channel: string): Promise<void> {
-    await this.withState((state) => this.doClearConversation(state, channel));
+    await this.mutate([channelKey(channel)], (tx) => this.doClearConversation(tx, channel));
   }
 
-  /** Header + turns for a channel under ONE lock (or null when the channel has no header). */
+  /** Header + turns for a channel, read together (or null when the channel has no header). */
   async readConversation(channel: string): Promise<{ header: ConversationHeader; turns: TurnRecord[] } | null> {
-    return this.withState(async (state) => {
+    return this.read((state) => {
       const header = readConversationHeader(state, channel);
       if (!header) return null;
       return { header, turns: readTurns(state, channel) };
-    });
+    }, channelKey(channel));
   }
 
-  /** Every channel that has a conversation header, with its turns — one lock for the whole scan. */
+  /** Every channel that has a conversation header, with its turns — one consistent scan. */
   async listConversations(): Promise<Array<{ channel: string; header: ConversationHeader; turns: TurnRecord[] }>> {
-    return this.withState(async (state) =>
+    return this.read((state) =>
       Array.from(state.conversations, ([channel, header]) => ({
         channel,
         header: { ...header },
@@ -486,104 +516,94 @@ export class SessionRegistryRepo {
       })));
   }
 
-  /** Run several mutations under ONE admission lock (T2/T3 need put+bind+turn atomically — never a
-   *  put without its bind, §5). The ops mirror the top-level mutators but share the locked state. */
-  async batch<T>(fn: (ops: SessionRegistryBatch) => Promise<T>): Promise<T> {
-    return this.withState((state) => fn(this.batchOps(state)));
+  /** Run several mutations as ONE append (T2/T3 need put+bind+turn atomically — never a put without
+   *  its bind, §5): readers see all of them or none, and if `fn` throws none is written. The ops mirror
+   *  the top-level mutators but share the staged state. Name the `channel` when that is all the batch
+   *  writes; without it every read waits for the batch. */
+  async batch<T>(fn: (ops: SessionRegistryBatch) => Promise<T>, channel?: string): Promise<T> {
+    return this.mutate([channel === undefined ? EVERYTHING : channelKey(channel)], (tx) => fn(this.batchOps(tx)));
   }
 
-  private batchOps(state: SessionRegistryState): SessionRegistryBatch {
+  private batchOps(tx: RegistryTx): SessionRegistryBatch {
     return {
-      registerSession: (opts) => this.doRegisterSession(state, opts),
-      updateSession: (sessionId, updates) => {
+      registerSession: async (opts) => this.doRegisterSession(tx, opts),
+      updateSession: async (sessionId, updates) => {
         if ('sessionId' in updates) throw new Error('updateSession may not change sessionId');
-        return this.doUpdateSession(state, sessionId, updates);
+        this.doUpdateSession(tx, sessionId, updates);
       },
-      updateById: (sessionId, mutate) => this.doUpdateById(state, sessionId, mutate),
-      bindChannel: (channel, sessionId) => this.doBindChannel(state, channel, sessionId),
-      unbindChannel: (channel) => this.doUnbindChannel(state, channel),
-      beginTurn: (channel, turn) => this.doBeginTurn(state, channel, turn),
-      patchTurn: (channel, turnIndex, fields) => this.doPatchTurn(state, channel, turnIndex, fields),
-      truncateTurns: (channel, fromIndex) => this.doTruncateTurns(state, channel, fromIndex),
-      clearTurns: (channel) => this.doClearTurns(state, channel),
-      setConversation: (channel, fields) => this.doSetConversation(state, channel, fields),
-      clearConversation: (channel) => this.doClearConversation(state, channel),
-      getTurns: (channel) => readTurns(state, channel),
-      getConversationHeader: (channel) => readConversationHeader(state, channel),
+      updateById: async (sessionId, mutate) => this.doUpdateById(tx, sessionId, mutate),
+      bindChannel: async (channel, sessionId) => this.doBindChannel(tx, channel, sessionId),
+      unbindChannel: async (channel) => this.doUnbindChannel(tx, channel),
+      beginTurn: async (channel, turn) => this.doBeginTurn(tx, channel, turn),
+      patchTurn: async (channel, turnIndex, fields) => this.doPatchTurn(tx, channel, turnIndex, fields),
+      truncateTurns: async (channel, fromIndex) => this.doTruncateTurns(tx, channel, fromIndex),
+      clearTurns: async (channel) => this.doClearTurns(tx, channel),
+      setConversation: async (channel, fields) => this.doSetConversation(tx, channel, fields),
+      clearConversation: async (channel) => this.doClearConversation(tx, channel),
+      getTurns: (channel) => readTurns(tx.state, channel),
+      getConversationHeader: (channel) => readConversationHeader(tx.state, channel),
     };
   }
 
-  private async doBindChannel(state: SessionRegistryState, channel: string, sessionId: string): Promise<void> {
-    if (state.bindings.get(channel) === sessionId) return;
-    await appendSessionRegistryEvent(this.filePath, state, { v: 1, op: 'bind', channel, sessionId }, this.options);
-    await this.maybeCompact(state);
+  private doBindChannel(tx: RegistryTx, channel: string, sessionId: string): void {
+    if (tx.state.bindings.get(channel) === sessionId) return;
+    tx.emit({ v: 1, op: 'bind', channel, sessionId });
   }
 
-  private async doUnbindChannel(state: SessionRegistryState, channel: string): Promise<void> {
-    if (!state.bindings.has(channel)) return;
-    await appendSessionRegistryEvent(this.filePath, state, { v: 1, op: 'unbind', channel }, this.options);
-    await this.maybeCompact(state);
+  private doUnbindChannel(tx: RegistryTx, channel: string): void {
+    if (!tx.state.bindings.has(channel)) return;
+    tx.emit({ v: 1, op: 'unbind', channel });
   }
 
-  private async doBeginTurn(state: SessionRegistryState, channel: string, turn: TurnRecord): Promise<void> {
-    await appendSessionRegistryEvent(this.filePath, state,
-      { v: 1, op: 'turn', channel, kind: 'begin', turn: { ...turn } }, this.options);
-    await this.maybeCompact(state);
+  private doBeginTurn(tx: RegistryTx, channel: string, turn: TurnRecord): void {
+    tx.emit({ v: 1, op: 'turn', channel, kind: 'begin', turn: { ...turn } });
   }
 
-  private async doPatchTurn(
-    state: SessionRegistryState,
-    channel: string,
-    turnIndex: number,
-    fields: Partial<TurnRecord>,
-  ): Promise<void> {
-    await appendSessionRegistryEvent(this.filePath, state,
-      { v: 1, op: 'turn', channel, kind: 'patch', turnIndex, fields: { ...fields } }, this.options);
-    await this.maybeCompact(state);
+  private doPatchTurn(tx: RegistryTx, channel: string, turnIndex: number, fields: Partial<TurnRecord>): void {
+    tx.emit({ v: 1, op: 'turn', channel, kind: 'patch', turnIndex, fields: { ...fields } });
   }
 
-  private async doTruncateTurns(state: SessionRegistryState, channel: string, fromIndex: number): Promise<void> {
-    await appendSessionRegistryEvent(this.filePath, state,
-      { v: 1, op: 'turn', channel, kind: 'truncate', fromIndex }, this.options);
-    await this.maybeCompact(state);
+  private doTruncateTurns(tx: RegistryTx, channel: string, fromIndex: number): void {
+    tx.emit({ v: 1, op: 'turn', channel, kind: 'truncate', fromIndex });
   }
 
-  private async doClearTurns(state: SessionRegistryState, channel: string): Promise<void> {
-    await appendSessionRegistryEvent(this.filePath, state,
-      { v: 1, op: 'turn', channel, kind: 'clear' }, this.options);
-    await this.maybeCompact(state);
+  private doClearTurns(tx: RegistryTx, channel: string): void {
+    tx.emit({ v: 1, op: 'turn', channel, kind: 'clear' });
   }
 
-  private async doSetConversation(
-    state: SessionRegistryState,
-    channel: string,
-    fields: ConversationFields,
-  ): Promise<void> {
-    await appendSessionRegistryEvent(this.filePath, state,
-      { v: 1, op: 'conversation', channel, kind: 'set', fields: { ...fields } }, this.options);
-    await this.maybeCompact(state);
+  private doSetConversation(tx: RegistryTx, channel: string, fields: ConversationFields): void {
+    tx.emit({ v: 1, op: 'conversation', channel, kind: 'set', fields: { ...fields } });
   }
 
-  private async doClearConversation(state: SessionRegistryState, channel: string): Promise<void> {
-    if (!state.conversations.has(channel)) return;
-    await appendSessionRegistryEvent(this.filePath, state,
-      { v: 1, op: 'conversation', channel, kind: 'clear' }, this.options);
-    await this.maybeCompact(state);
+  private doClearConversation(tx: RegistryTx, channel: string): void {
+    if (!tx.state.conversations.has(channel)) return;
+    tx.emit({ v: 1, op: 'conversation', channel, kind: 'clear' });
   }
 
   async listPendingDeletions(): Promise<PendingDeletion[]> {
-    return this.withState(async (state) => sortPending(state.pending.values()));
+    return this.read((state) => sortPending(state.pending.values()));
   }
 
+  /**
+   * Begin deleting every session retention may take (`selectExpired`), all in one append that lands
+   * before the caller starts any cleanup. `prepareCleanup` touches the disk, so it runs before the
+   * append and holds no other session up; a session that changed meanwhile was in use after all, and
+   * waits for the next sweep.
+   */
   async beginDeleteExpired(
     cutoff: number | Date,
     protectedIds: Iterable<string>,
     prepareCleanup: PrepareDeleteCleanup = noDeleteCleanup,
   ): Promise<PendingDeletion[]> {
-    return this.withState(async (state) => {
-      const records = selectExpired(sortRecent(state.live.values()), toCutoffMs(cutoff), new Set(protectedIds));
-      return this.writeDeleteIntents(state, records, prepareCleanup);
-    });
+    const blocked = new Set(protectedIds);
+    const select = (state: SessionRegistryState): Session[] =>
+      selectExpired(sortRecent(state.live.values()), toCutoffMs(cutoff), blocked);
+    const prepared = await this.prepareDeletions(select, prepareCleanup);
+    if (prepared.size === 0) return [];
+    return this.mutate([EVERYTHING], (tx) => deletionTargets(tx.state, select(tx.state)).flatMap((target) => {
+      const cleanup = cleanupIfUnchanged(prepared, target);
+      return cleanup ? [this.writeDeleteIntent(tx, target.session, cleanup)] : [];
+    }));
   }
 
   /** Begin deleting these sessions by id, with every worker of a lead among them. Ids that are not
@@ -592,12 +612,37 @@ export class SessionRegistryRepo {
     sessionIds: Iterable<string>,
     prepareCleanup: PrepareDeleteCleanup = noDeleteCleanup,
   ): Promise<PendingDeletion[]> {
-    return this.withState(async (state) => {
-      const ids = new Set(sessionIds);
-      const records = sortRecent(state.live.values())
-        .filter(record => ids.has(record.sessionId) || (!!record.teamLeadId && ids.has(record.teamLeadId)));
-      return this.writeDeleteIntents(state, records, prepareCleanup);
+    const ids = new Set(sessionIds);
+    const select = (state: SessionRegistryState): Session[] => sortRecent(state.live.values())
+      .filter(record => ids.has(record.sessionId) || (!!record.teamLeadId && ids.has(record.teamLeadId)));
+    const prepared = await this.prepareDeletions(select, prepareCleanup);
+    return this.mutate([EVERYTHING], async (tx) => {
+      const removed: PendingDeletion[] = [];
+      for (const target of deletionTargets(tx.state, select(tx.state))) {
+        // Every one of them goes, so one that changed since it was prepared is prepared again.
+        const cleanup = cleanupIfUnchanged(prepared, target) ?? await prepareCleanup(target.session, target.turns);
+        removed.push(this.writeDeleteIntent(tx, target.session, cleanup));
+      }
+      return removed;
     });
+  }
+
+  private async prepareDeletions(
+    select: (state: SessionRegistryState) => Session[],
+    prepareCleanup: PrepareDeleteCleanup,
+  ): Promise<Map<string, PreparedDeletion>> {
+    const targets = await this.read((state) => deletionTargets(state, select(state)));
+    const prepared = new Map<string, PreparedDeletion>();
+    for (const target of targets) {
+      const cleanup = await prepareCleanup({ ...target.session }, target.turns);
+      prepared.set(target.session.sessionId, { ...target, cleanup });
+    }
+    return prepared;
+  }
+
+  private writeDeleteIntent(tx: RegistryTx, session: Session, cleanup: SessionDeleteCleanup): PendingDeletion {
+    tx.emit({ v: 1, op: 'delete-intent', id: session.sessionId, record: toStoredRecord(session), cleanup });
+    return { session: cloneSession(toStoredRecord(session)), cleanup };
   }
 
   async commitDeletion(sessionId: string): Promise<boolean> {
@@ -607,108 +652,135 @@ export class SessionRegistryRepo {
   /** Commit several pending deletions with one append. Ids that are not pending are skipped;
    *  returns the ids that were committed. */
   async commitDeletions(sessionIds: Iterable<string>): Promise<string[]> {
-    return this.withState(async (state) => {
-      const ids = [...new Set(sessionIds)].filter(id => state.pending.has(id));
-      await this.appendBatch(state, ids.map((id): SessionRegistryEvent => ({ v: 1, op: 'delete-commit', id })));
+    return this.mutate([EVERYTHING], (tx) => {
+      const ids = [...new Set(sessionIds)].filter(id => tx.state.pending.has(id));
+      for (const id of ids) tx.emit({ v: 1, op: 'delete-commit', id });
       return ids;
     });
   }
 
   async compactNow(): Promise<void> {
-    await this.withState(async (state) => {
-      await compactSessionRegistry(this.filePath, state, this.options);
+    await this.mutex.run(async () => {
+      await compactSessionRegistry(this.filePath, (await this.loadStates()).committed, this.options);
     });
   }
 
   invalidate(): void {
-    this.state = createSessionRegistryState();
-    this.loaded = false;
+    this.states = null;
   }
 
+  /** Resolves once every mutation requested before it has settled. */
   flush(): Promise<void> {
     return this.mutex.run(async () => {});
   }
 
-  private withState<T>(fn: (state: SessionRegistryState) => Promise<T>): Promise<T> {
-    return this.mutex.run(async () => fn(await this.loadState()));
+  /** Read what is on disk, from memory, once the writes requested before it have settled: those of
+   *  the session or channel `key` names, or all of them when the read is about no single one. */
+  private async read<T>(fn: (state: SessionRegistryState) => T, key?: string): Promise<T> {
+    const awaited = key === undefined
+      ? [...this.unsettled.values()]
+      : [key, EVERYTHING].flatMap(k => this.unsettled.get(k) ?? []);
+    if (awaited.length > 0) await Promise.all(awaited);
+    const states = this.states ?? await this.mutex.run(() => this.loadStates());
+    return fn(states.committed);
   }
 
-  private async loadState(): Promise<SessionRegistryState> {
-    if (!this.loaded) {
-      this.state = await loadSessionRegistryState(this.filePath, this.options);
-      this.loaded = true;
+  /** Queue one mutation; `keys` name what it writes. Settles once it is durable. */
+  private mutate<T>(keys: string[], plan: (tx: RegistryTx) => T | Promise<T>): Promise<T> {
+    const settled = new Promise<T>((resolve, reject) => { this.queue.push({ plan, resolve, reject }); });
+    this.trackUnsettled(keys, settled);
+    // One lock turn per mutation: whichever comes first takes the whole queue, and `flush` has only to
+    // line up behind them.
+    void this.mutex.run(() => this.commitQueued());
+    return settled;
+  }
+
+  private trackUnsettled(keys: string[], settled: Promise<unknown>): void {
+    const quiet = settled.then(() => {}, () => {}).then(() => {
+      for (const key of keys) if (this.unsettled.get(key) === quiet) this.unsettled.delete(key);
+    });
+    for (const key of keys) this.unsettled.set(key, quiet);
+  }
+
+  /** Plan everything queued on the staged state, then write it with one append and one fsync. */
+  private async commitQueued(): Promise<void> {
+    const group = this.queue.splice(0);
+    if (group.length === 0) return;
+    const planned: Array<{ mutation: QueuedMutation; value: unknown }> = [];
+    try {
+      const states = await this.loadStates();
+      const events: SessionRegistryEvent[] = [];
+      for (const mutation of group) {
+        const own: SessionRegistryEvent[] = [];
+        const { staged } = states;
+        const emit = (event: SessionRegistryEvent): void => {
+          stageSessionRegistryEvent(staged, event);
+          own.push(event);
+        };
+        try {
+          planned.push({ mutation, value: await mutation.plan({ state: staged, emit }) });
+          events.push(...own);
+        } catch (error) {
+          mutation.reject(error);
+          if (own.length > 0) states.staged = restage(states.committed, events);
+        }
+      }
+      try {
+        await commitSessionRegistryEvents(this.filePath, states.committed, events, this.options);
+      } catch (error) {
+        states.staged = cloneSessionRegistryState(states.committed);
+        throw error;
+      }
+      if (events.length > 0) await this.maybeCompact(states.committed);
+      for (const { mutation, value } of planned) mutation.resolve(value);
+    } catch (error) {
+      // Settled ones ignore this: only what the failed load, append or compaction covered is left.
+      for (const mutation of group) mutation.reject(error);
     }
-    return this.state;
   }
 
-  private async writePut(state: SessionRegistryState, record: Session): Promise<void> {
-    await appendSessionRegistryEvent(this.filePath, state, {
-      v: 1,
-      op: 'put',
-      id: record.sessionId,
-      record: toStoredRecord(record),
-    }, this.options);
-    await this.maybeCompact(state);
+  private async loadStates(): Promise<{ committed: SessionRegistryState; staged: SessionRegistryState }> {
+    if (!this.states) {
+      const committed = await loadSessionRegistryState(this.filePath, this.options);
+      this.states = { committed, staged: cloneSessionRegistryState(committed) };
+    }
+    return this.states;
+  }
+
+  private writePut(tx: RegistryTx, record: Session): void {
+    tx.emit({ v: 1, op: 'put', id: record.sessionId, record: toStoredRecord(record) });
   }
 
   private async updateById(
     sessionId: string,
     mutate: (record: Session) => Session,
   ): Promise<Session | null> {
-    return this.withState((state) => this.doUpdateById(state, sessionId, mutate));
+    return this.mutate([sessionKey(sessionId)], (tx) => this.doUpdateById(tx, sessionId, mutate));
   }
 
-  private async doUpdateById(
-    state: SessionRegistryState,
+  private doUpdateById(
+    tx: RegistryTx,
     sessionId: string,
     mutate: (record: Session) => Session,
-  ): Promise<Session | null> {
-    const current = state.live.get(sessionId);
+  ): Session | null {
+    const current = tx.state.live.get(sessionId);
     if (!current) return null;
     const next = mutate(cloneSession(current));
-    await this.writePatch(state, current, next as SessionRecord);
+    this.writePatch(tx, current, next as SessionRecord);
     return next;
   }
 
-  /** Append a `patch` for the delta between `current` (live) and `next`. No-op when nothing changed. */
-  private async writePatch(state: SessionRegistryState, current: SessionRecord, next: SessionRecord): Promise<void> {
+  /** Emit a `patch` for the delta between `current` (live) and `next`. No-op when nothing changed. */
+  private writePatch(tx: RegistryTx, current: SessionRecord, next: SessionRecord): void {
     const delta = diffRecord(current, next);
     if (!delta) return;
-    await appendSessionRegistryEvent(this.filePath, state, {
+    tx.emit({
       v: 1,
       op: 'patch',
       id: current.sessionId,
       fields: delta.fields,
       ...(delta.unset.length ? { unset: delta.unset } : {}),
-    }, this.options);
-    await this.maybeCompact(state);
-  }
-
-  /** One `delete-intent` per record, all in one append that lands before the caller starts any
-   *  cleanup they describe. */
-  private async writeDeleteIntents(
-    state: SessionRegistryState,
-    records: Session[],
-    prepareCleanup: PrepareDeleteCleanup,
-  ): Promise<PendingDeletion[]> {
-    const channelsBySession = conversationChannelsBySession(state);
-    const removed: PendingDeletion[] = [];
-    for (const record of records) {
-      // The session's turns come from the locked state directly — the ledger is a façade over THIS
-      // registry, so a callback that read it back would re-enter `withState` and deadlock.
-      const turns = (channelsBySession.get(record.sessionId) ?? []).flatMap(channel => readTurns(state, channel));
-      removed.push({ session: cloneSession(record), cleanup: await prepareCleanup(cloneSession(record), turns) });
-    }
-    await this.appendBatch(state, removed.map(({ session, cleanup }): SessionRegistryEvent => ({
-      v: 1, op: 'delete-intent', id: session.sessionId, record: toStoredRecord(session), cleanup,
-    })));
-    return removed;
-  }
-
-  private async appendBatch(state: SessionRegistryState, events: SessionRegistryEvent[]): Promise<void> {
-    if (events.length === 0) return;
-    await appendSessionRegistryEvents(this.filePath, state, events, this.options);
-    await this.maybeCompact(state);
+    });
   }
 
   private async maybeCompact(state: SessionRegistryState): Promise<void> {
@@ -721,6 +793,39 @@ export class SessionRegistryRepo {
 type PrepareDeleteCleanup = (session: Session, turns: TurnRecord[]) => Promise<SessionDeleteCleanup>;
 
 const noDeleteCleanup: PrepareDeleteCleanup = async () => ({ claudeBackupPaths: [] });
+
+/** A session about to be deleted, with the turns of every channel whose conversation names it. */
+interface DeletionTarget {
+  session: Session;
+  turns: TurnRecord[];
+}
+
+interface PreparedDeletion extends DeletionTarget {
+  cleanup: SessionDeleteCleanup;
+}
+
+function deletionTargets(state: SessionRegistryState, sessions: Session[]): DeletionTarget[] {
+  if (sessions.length === 0) return [];
+  const channelsBySession = conversationChannelsBySession(state);
+  return sessions.map(session => ({
+    session,
+    turns: (channelsBySession.get(session.sessionId) ?? []).flatMap(channel => readTurns(state, channel)),
+  }));
+}
+
+/** The cleanup prepared for `target`, unless the session or its turns changed since. */
+function cleanupIfUnchanged(prepared: Map<string, PreparedDeletion>, target: DeletionTarget): SessionDeleteCleanup | null {
+  const entry = prepared.get(target.session.sessionId);
+  if (!entry) return null;
+  return isDeepStrictEqual([entry.session, entry.turns], [target.session, target.turns]) ? entry.cleanup : null;
+}
+
+/** The staged state again without a mutation that failed halfway: what is on disk plus `events`. */
+function restage(committed: SessionRegistryState, events: SessionRegistryEvent[]): SessionRegistryState {
+  const staged = cloneSessionRegistryState(committed);
+  for (const event of events) stageSessionRegistryEvent(staged, event);
+  return staged;
+}
 
 /**
  * The sessions retention deletes. A starred session and a board's session are kept however old: the
@@ -756,7 +861,7 @@ function readConversationHeader(state: SessionRegistryState, channel: string): C
 }
 
 /** sessionId → channels whose conversation header references it — the rows the ledger's
- *  `listBySessionIds` would surface, read straight from the (already-locked) state. */
+ *  `listBySessionIds` would surface, read straight from the state being used. */
 function conversationChannelsBySession(state: SessionRegistryState): Map<string, string[]> {
   const index = new Map<string, string[]>();
   for (const [channel, header] of state.conversations) {

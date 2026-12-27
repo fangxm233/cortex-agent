@@ -511,7 +511,7 @@ Web 与桌面 App、以及手机上，新对话的输入框里有一枚**干净*
 | `waitpointSweepMs` | number | `30000` | waitpoint 扫描的间隔（毫秒）：收取落盘的信号（本机以及已连接设备上的）、让逾期的 waitpoint 过期、重试失败的投递。参见 [waitpoints.md](./waitpoints.md) | `CORTEX_WAITPOINT_SWEEP_MS` |
 | `waitpointTtlMs` | number | `604800000` | agent 未指定时 waitpoint 的默认存活时长（7 天）。单个 waitpoint 可以要更短，也可以更长但不超过 30 天硬上限；超时后 waitpoint 过期，并告知会话什么都没来 | `CORTEX_WAITPOINT_TTL_MS` |
 | `waitpointMaxWakesPerHour` | number | `12` | 单个 waitpoint 每小时唤醒其会话的次数上限。失控的信号循环会被限流（并提示一次），而不是刷屏 | `CORTEX_WAITPOINT_MAX_WAKES_PER_HOUR` |
-| `injectWaitMaxS` | number | `600` | 一条中途注入的消息等待回复的时长上限（秒），超过即释放 busy 闸门。防止卡死的进程永久占住守护进程的重启闸门 | `CORTEX_INJECT_WAIT_MAX_S` |
+| `injectWaitMaxS` | number | `600` | 一条中途注入的消息等待被读取、以及读取后等待回复开始的时长上限（秒），超过即释放 busy 闸门。从正在运行的回合结束后开始计时，正在写的回复不受它限制。防止卡死的进程永久占住守护进程的重启闸门 | `CORTEX_INJECT_WAIT_MAX_S` |
 | `providerUsageCollectionEnabled` | boolean | `true` | 运行内置的 provider 用量采集作业，刷新额度与花费读数 | — |
 | `providerUsageCollectionIntervalMs` | number | `300000` | provider 用量采集的间隔，单位为整数毫秒 | — |
 | `claudeWindowWarmupEnabled` | boolean | `false` | 仅限订阅连接上的 Claude。Claude 的 5 小时用量窗口从上一个窗口结束后的第一个请求开始计时。开启后，窗口结束且 10 分钟内没有 Claude 运行时，Cortex 会发一个极小请求（Haiku、不带工具，经 Claude Code、走订阅连接）开启下一个窗口，使它在 5 小时后结束，而不是从恢复工作时再算 5 小时。这次请求也让 Claude Code 续期自己的登录，Anthropic 用量读数因此保持最新。窗口结束时间取自 Anthropic 用量读数；预热失败 30 分钟后重试。也可以在 **Settings → Advanced** 中设置 | — |

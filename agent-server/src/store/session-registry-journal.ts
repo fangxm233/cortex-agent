@@ -226,36 +226,37 @@ export async function loadSessionRegistryState(
   return replaySessionRegistry(filePath, options);
 }
 
-export async function appendSessionRegistryEvent(
-  filePath: string,
-  state: SessionRegistryState,
-  event: SessionRegistryEvent,
-  options: SessionRegistryJournalOptions = {},
-): Promise<void> {
-  await appendSessionRegistryEvents(filePath, state, [event], options);
+/** A copy whose maps and turn lists can change without touching `state`'s. Records, turns and headers
+ *  are shared: applying an event replaces them, it never edits one in place. */
+export function cloneSessionRegistryState(state: SessionRegistryState): SessionRegistryState {
+  return {
+    ...state,
+    live: new Map(state.live),
+    pending: new Map(state.pending),
+    bindings: new Map(state.bindings),
+    turns: new Map(Array.from(state.turns, ([channel, turns]) => [channel, [...turns]])),
+    conversations: new Map(state.conversations),
+  };
 }
 
-/**
- * Append several events with one write and one fsync. Every event is validated against the state
- * before the batch, so the events must not depend on each other: a session id may appear at most
- * once (channel-scoped events carry no precondition and may repeat). A crash mid-write leaves a
- * prefix of whole lines plus a torn tail that the next load truncates.
- */
-export async function appendSessionRegistryEvents(
+/** Validate one event against `state` and apply it in memory only. The caller writes it later with
+ *  `commitSessionRegistryEvents`, which is what makes it durable. */
+export function stageSessionRegistryEvent(state: SessionRegistryState, event: SessionRegistryEvent): void {
+  assertAppendableEvent(state, event);
+  applyEvent(state, event);
+}
+
+/** Write events that were already validated in order (`stageSessionRegistryEvent`) with one write and
+ *  one fsync, then apply them to `state` in one step: whoever reads `state` sees all of them or none,
+ *  and never one that is not on disk. A crash mid-write leaves a prefix of whole lines plus a torn
+ *  tail that the next load truncates. */
+export async function commitSessionRegistryEvents(
   filePath: string,
   state: SessionRegistryState,
   events: SessionRegistryEvent[],
   options: SessionRegistryJournalOptions = {},
 ): Promise<void> {
   if (events.length === 0) return;
-  const sessionIds = new Set<string>();
-  for (const event of events) {
-    if ('id' in event) {
-      if (sessionIds.has(event.id)) throw new Error(`Session appears twice in one append batch: ${event.id}`);
-      sessionIds.add(event.id);
-    }
-    assertAppendableEvent(state, event);
-  }
   const text = events.map(event => `${JSON.stringify(event)}\n`).join('');
   const fileSize = await appendLineWithRollback(filePath, text, options.writeAppend);
   for (const event of events) applyEvent(state, event);
