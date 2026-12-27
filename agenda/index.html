@@ -1,0 +1,1715 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Agent workbench for auto research, self-improvement loops, and long-running work">
+      
+      
+        <meta name="author" content="Cortex Team">
+      
+      
+        <link rel="canonical" href="https://fangxm233.github.io/cortex-agent/agenda/">
+      
+      
+        <link rel="prev" href="../monitors/">
+      
+      
+        <link rel="next" href="../mcp/">
+      
+      
+        
+          <link rel="alternate" href="./" hreflang="en">
+        
+          <link rel="alternate" href="../zh/agenda/" hreflang="zh">
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+    
+    
+      
+        <title>Agenda - Cortex</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.ec1eaa64.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#agenda" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="Cortex" class="md-header__button md-logo" aria-label="Cortex" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Cortex
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Agenda
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+      <div class="md-header__option">
+  <div class="md-select">
+    
+    <button class="md-header__button md-icon" aria-label="Select language">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m12.87 15.07-2.54-2.51.03-.03A17.5 17.5 0 0 0 14.07 6H17V4h-7V2H8v2H1v2h11.17C11.5 7.92 10.44 9.75 9 11.35 8.07 10.32 7.3 9.19 6.69 8h-2c.73 1.63 1.73 3.17 2.98 4.56l-5.09 5.02L4 19l5-5 3.11 3.11zM18.5 10h-2L12 22h2l1.12-3h4.75L21 22h2zm-2.62 7 1.62-4.33L19.12 17z"/></svg>
+    </button>
+    <div class="md-select__inner">
+      <ul class="md-select__list">
+        
+          <li class="md-select__item">
+            <a href="./" hreflang="en" class="md-select__link">
+              English
+            </a>
+          </li>
+        
+          <li class="md-select__item">
+            <a href="../zh/agenda/" hreflang="zh" class="md-select__link">
+              中文
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</div>
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/fangxm233/cortex-agent" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    fangxm233/cortex-agent
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="Cortex" class="md-nav__button md-logo" aria-label="Cortex" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    Cortex
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/fangxm233/cortex-agent" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    fangxm233/cortex-agent
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quickstart
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../desktop-app/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Desktop App
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../browser-access/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Browser Access
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../slack-setup/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Slack Setup
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cli-reference/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CLI Reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../backends/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Backends
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../team/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Team Mode
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../session-references/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Referencing Sessions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../memory/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Memory
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../skills-and-plugins/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Skills & Plugins
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../scheduling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Scheduling
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../safety-and-approvals/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Safety & Approvals
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../telemetry/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Telemetry
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../hooks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Hooks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../waitpoints/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Waitpoints
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../monitors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Monitors
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agenda
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agenda
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#items" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Items
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#repeating-items" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Repeating items
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#reminders" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reminders
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Reminders">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#where-reminders-go" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Where reminders go
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#in-the-app" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        In the app
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="In the app">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#desktop-and-web-ui" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Desktop and Web UI
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#android" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Android
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#ics-import-and-export" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        ICS import and export
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="ICS import and export">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#export" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Export
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#import" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Import
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#agent-tools" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Agent tools
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Limits
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mcp/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MCP
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cross-machine/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cross-machine
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../agent-browser/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agent Browser
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#items" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Items
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#repeating-items" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Repeating items
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#reminders" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reminders
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Reminders">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#where-reminders-go" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Where reminders go
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#in-the-app" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        In the app
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="In the app">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#desktop-and-web-ui" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Desktop and Web UI
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#android" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Android
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#ics-import-and-export" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        ICS import and export
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="ICS import and export">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#export" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Export
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#import" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Import
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#agent-tools" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Agent tools
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Limits
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="agenda">Agenda<a class="headerlink" href="#agenda" title="Permanent link">&para;</a></h1>
+<p>The agenda is one calendar of events and tasks that you and your agents share. You manage it in
+the Agenda window of the desktop app and Web UI, or on the Agenda screen of the Android app. Agents
+read and change it with the <code>agenda_*</code> MCP tools. Ahead of each item, Cortex reminds you in the app,
+as a system notification on desktop and Android, and as a direct message in Slack or Feishu. An item
+an agent created can also wake that agent's session.</p>
+<p>The server keeps the agenda in <code>$CORTEX_HOME/data/agenda.json</code>. Every client and every agent tool goes
+through the server, so all of them see the same items. A file that still holds deadlines, milestones
+or memos is read as tasks, events and undated tasks, and the first such read keeps a copy of the
+original as <code>agenda.json.v1.bak</code>.</p>
+<h2 id="items">Items<a class="headerlink" href="#items" title="Permanent link">&para;</a></h2>
+<p>An item is an <strong>event</strong> or a <strong>task</strong>:</p>
+<ul>
+<li>An <strong>event</strong> happens at a time: a meeting, a talk, a flight, a conference, the day results come
+  out. It has a start and, optionally, an end; without an end it is a point in time.</li>
+<li>A <strong>task</strong> is something to do, and can be checked off. Its start is its <strong>due</strong> time: a paper
+  deadline, a report due Friday. A task that is still open after its due time is <strong>overdue</strong>; an
+  all-day task becomes overdue only once its day has ended. A task can also have no date at all, an
+  <strong>undated task</strong>: a title, a project and notes, with no time, reminders or repeat.</li>
+</ul>
+<p>Each item's time is a wall-clock time together with an IANA time zone, for example 14:00 in
+<code>America/Denver</code>. The item keeps that clock time in its own zone, so a task due at 23:59 AoE
+stays at 23:59 AoE wherever you read it. AoE (Anywhere on Earth, UTC−12) is the zone <code>Etc/GMT+12</code>,
+and the time-zone picker lists it near the top. An <strong>all-day</strong> item has a date and no clock time.</p>
+<p>An item can also carry a <strong>location</strong> (a place or a link), a <strong>project</strong>, and <strong>notes</strong> in plain
+text, up to 8 KB. When a project is deleted, its items stay in the agenda without a project.</p>
+<p>When an item is created without a time zone, which is what an agent does unless it names one, it
+gets the agenda's <strong>default time zone</strong>. That starts as the server's system time zone and can be
+changed in the agenda settings.</p>
+<h2 id="repeating-items">Repeating items<a class="headerlink" href="#repeating-items" title="Permanent link">&para;</a></h2>
+<p>An item can repeat daily, weekly (on chosen weekdays), monthly or yearly, every N days, weeks, months
+or years. A repeat ends never, on a given date (inclusive), or after a number of times.</p>
+<p>Repeats are generated in the item's own time zone: a weekly 10:00 meeting stays at 10:00 across a
+daylight-saving change. A monthly repeat falls on the same day of the month and skips months that
+lack that day, so an item on the 31st occurs only in months with 31 days. A yearly item on 29 February
+occurs only in leap years.</p>
+<p>Each occurrence is identified by its original date, written <code>&lt;item id&gt;@&lt;YYYY-MM-DD&gt;</code>, for example
+<code>ag_k3j9x2pq@2026-12-14</code>. A repeating task is checked off one occurrence at a time: marking this
+week's report done leaves next week's open.</p>
+<p>Changing or deleting one occurrence of a repeating item asks how far the change reaches:</p>
+<table>
+<thead>
+<tr>
+<th>Scope</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>This occurrence</strong></td>
+<td>Only this occurrence changes; deleting it leaves a gap in the series</td>
+</tr>
+<tr>
+<td><strong>This and following</strong></td>
+<td>The series ends the day before, and a new item, with its own id, continues from this occurrence with the change</td>
+</tr>
+<tr>
+<td><strong>All occurrences</strong></td>
+<td>The whole series changes</td>
+</tr>
+</tbody>
+</table>
+<p>A single occurrence can differ from its series only in its start, end, title, location, notes and
+done state. A change to the kind, all-day, time zone, project, reminders or the repeat rule applies
+to this and the following occurrences or to all of them. Taking a repeating task's date away makes the
+whole series one undated task, so it applies to all occurrences.</p>
+<h2 id="reminders">Reminders<a class="headerlink" href="#reminders" title="Permanent link">&para;</a></h2>
+<p>Each item has up to eight reminders. A reminder is a lead time before the item's time: 0 means at
+the time, and the longest is 60 days. Reminders count back from an event's start or a task's due
+time. An all-day item's reminders count back from 09:00 on its date, in the item's time zone, so
+"1 day before" an all-day task due on 20 December arrives at 09:00 on 19 December. An undated task
+has no reminders.</p>
+<p>New items get the default reminders for their kind, which start as <strong>15 minutes before</strong> for events
+and <strong>1 day and 2 hours before</strong> for tasks. Each kind's defaults can be changed in the agenda settings.</p>
+<p>The server keeps one timer aimed at the next due reminder and checks again at least once a minute.
+Reminders therefore survive server restarts and the machine sleeping:</p>
+<ul>
+<li>A reminder whose time arrives while the server is down or asleep still goes out when the server
+  is back, as long as the item's own time is no more than 10 minutes in the past. Older reminders
+  are dropped without a message.</li>
+<li>When several reminders of one occurrence are due together, one reminder goes out, worded by the
+  time that is actually left. Adding an item 30 minutes ahead with the "1 day" and "2 hours"
+  reminders sends a single reminder at once, saying it is 30 minutes away.</li>
+<li>Moving an item re-arms its reminders for the new time. Done tasks and deleted occurrences do
+  not remind.</li>
+</ul>
+<h3 id="where-reminders-go">Where reminders go<a class="headerlink" href="#where-reminders-go" title="Permanent link">&para;</a></h3>
+<p>A fired reminder goes to every channel that can reach you:</p>
+<table>
+<thead>
+<tr>
+<th>Channel</th>
+<th>What you get</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Web UI and desktop app</td>
+<td>A toast that stays until you dismiss it, with <strong>View</strong>, which opens the Agenda window on the item. While the page is not in front, a system notification takes its place: the desktop app's native notification, or the browser's when permission is granted. It follows <strong>Settings → Notifications → System notifications · this device</strong></td>
+</tr>
+<tr>
+<td>Android app</td>
+<td>A notification on the high-priority <strong>Cortex agenda reminders</strong> channel. With <strong>Settings → Notifications → Background notifications on this device</strong> on, the app's background service posts it while the app is in the background. A newer reminder for the same occurrence replaces the older notification. Tapping it opens the Agenda screen on the item</td>
+</tr>
+<tr>
+<td>Slack and Feishu</td>
+<td>A direct message to the admin channel of each connected platform, while <strong>Also remind me on Feishu / Slack</strong> is on in the agenda settings (on by default)</td>
+</tr>
+<tr>
+<td>Agent session</td>
+<td>A turn in the session the item wakes, if it has one; see <a href="#agent-tools">Agent tools</a></td>
+</tr>
+</tbody>
+</table>
+<p>The direct message and the agent's turn read like this, in the server's language:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>[Agenda reminder] Paper submission: Due in 1 day · Dec 5 04:59 (Dec 4 23:59 AoE). Location: OpenReview. Project: paper-cvpr. Item ag_k3j9x2pq@2026-12-04.
+</code></pre></div>
+<p>The wording follows the kind: an event reads "In 15 minutes · 10:00" and, at its time, "Now · 10:00";
+a task reads "Due in 2 hours · 23:59" and, at its time, "Due now". An all-day item reads "Today",
+"Tomorrow" or "In 3 days · Dec 20" (for a task, "Due today", "Due tomorrow", "Due in 3 days · Dec 20").
+The time is the server's; when the item's zone differs, its own clock time follows in parentheses.</p>
+<p>The app's toasts and notifications show the item's title, the time left in the same words, the time
+in the device's time zone and the location, with the item's own clock time in parentheses when its
+zone differs from the device's.</p>
+<p>A client that was disconnected catches up when it reconnects: the Web UI, the desktop app and the
+Android background service each show the reminders they missed that fired within the last 10
+minutes.</p>
+<h2 id="in-the-app">In the app<a class="headerlink" href="#in-the-app" title="Permanent link">&para;</a></h2>
+<h3 id="desktop-and-web-ui">Desktop and Web UI<a class="headerlink" href="#desktop-and-web-ui" title="Permanent link">&para;</a></h3>
+<p>The calendar button at the top right, next to Usage and Settings, opens the <strong>Agenda</strong> window; so
+does <strong>View → Agenda</strong>. The button's badge counts today's events that have not ended yet, the open
+tasks due today, and overdue tasks; an event drops out of the count once it ends.</p>
+<p>The window opens on the current month. Its header is one row: the previous and next month,
+<strong>Today</strong> and the month's name on the left; a <strong>Month</strong> / <strong>List</strong> / <strong>Tasks</strong> switch, the project
+filter, the <strong>⋯</strong> menu, <strong>New</strong> and close on the right. The <strong>⋯</strong> menu holds <strong>Show done</strong>,
+<strong>Import ICS…</strong>, <strong>Export ICS</strong> and <strong>Settings…</strong>.</p>
+<p>Each project has its own colour, the same in every view and in light and dark themes; items without
+a project take the accent colour. An event is marked with a dot in its project's colour (a short bar in
+the list), and a task with a ring in that colour, which turns red when the task is overdue. Clicking
+a ring checks the task off; on a repeating task, only that occurrence. Done tasks are struck through.</p>
+<ul>
+<li><strong>Month</strong> shows each day's items as one-line entries: the mark, the time and the title. All-day and
+  multi-day events are tinted bars in their project's colour, joined across the days they cover. A
+  day with more than fits ends in "N more", which opens the whole day. Clicking empty space in a day
+  starts a new item on that date, and clicking an item opens it.</li>
+<li><strong>List</strong> is one continuous scroll through past and future months, grouped by day, with a thin line
+  naming each month. It opens on today, with earlier days above, and loads more months as you near
+  either end; the title follows the month at the top. <strong>Today</strong> scrolls back to today and the arrows
+  to the previous or next month. Each day's heading says how far away it is ("in 3 days"). A row
+  reads <code>time | mark | title · location | project</code>, with the project left out while the filter shows
+  one project. While tasks are overdue, a red line above today counts them and opens the Tasks tab;
+  an overdue task also stays on its own day, in red.</li>
+<li><strong>Tasks</strong> lists every task, dated or not, in groups: <strong>Overdue</strong>, <strong>Today</strong>, <strong>Next 7 days</strong>,
+  <strong>Later</strong>, <strong>No date</strong>, and <strong>Done</strong>, which starts collapsed unless <strong>Show done</strong> is on. A row reads
+  <code>ring | title · notes | due · how far | project</code>; the due is in the task's own zone, so a
+  conference deadline reads "Dec 14 23:59 AoE · in 3 days". A repeating task shows its next open
+  occurrence. A line at the top adds a task: type a title and press Enter, with <strong>Date</strong> to give it a
+  due date (due at 23:59 that day) or none to leave it undated. The task goes to the filtered project.
+  <strong>New</strong> in this tab starts an undated task.</li>
+</ul>
+<p>An item that spans several days appears on every day it covers in both calendar views; after its
+first day it reads as all day, without a start time.</p>
+<p>Times are shown in the device's time zone. When an item's own zone differs, a list row adds its
+original time in small text after the time, for example <code>04:59 AoE Dec 14 23:59</code>.</p>
+<p>Opening an item docks the editor on the right side of the window. At the top is an <strong>Event</strong> /
+<strong>Task</strong> switch, then the title, then one row per property, each marked by an icon:</p>
+<ul>
+<li><strong>Time</strong>: an event's date, start and end, with an <strong>All day</strong> switch; the arrow before the end opens
+  the end date and <strong>No end</strong>. A task's row reads <strong>Due</strong> with its date and time, and a <strong>No date</strong>
+  switch. A date opens a small calendar; a time opens a list in 15-minute steps that also takes a
+  typed time such as <code>930</code>, <code>9pm</code> or <code>下午3点</code>.</li>
+<li><strong>Time zone</strong>: "Local time" when the item is in the device's zone; otherwise the item's zone and the
+  same moment in local time. Clicking it opens the zone picker.</li>
+<li><strong>Repeat</strong>: a menu of presets named for the item's date (Every day, Every week on Monday, Weekdays,
+  Every month on day 14, Every year on Dec 14) and <strong>Custom…</strong>, which opens the interval, the weekdays
+  and how the repeat ends.</li>
+<li><strong>Reminders</strong>: each one a chip that <strong>✕</strong> removes; <strong>＋</strong> adds a preset or a custom lead time.</li>
+<li><strong>Location</strong>, <strong>Project</strong> and <strong>Notes</strong>.</li>
+</ul>
+<p>An undated task shows only the title, location, project and notes. Switching between event and task
+keeps the time: an event becomes a task due at its start, and a task becomes an event at its due
+time; an undated task switched to an event, or given a date, starts with a time filled in. A new item
+takes the project you are working in. For an item an agent created, the editor links to that
+agent's session, and when the item wakes a session, <strong>Stop waking</strong> turns that off.</p>
+<p>The editor's footer has <strong>Delete</strong> on the left, <strong>Mark done</strong> (or <strong>Mark not done</strong>) for a saved
+task, and <strong>Cancel</strong> and <strong>Save</strong>. <strong>Mark done</strong> applies at once and, on a repeating task, only to
+the opened occurrence. Deleting an item that does not repeat asks for confirmation; for a repeating
+item, the scope question takes its place.</p>
+<p><strong>Settings…</strong> opens the agenda settings beside the calendar: the default reminders for events and
+tasks, the default time zone agents use, and <strong>Also remind me on Feishu / Slack</strong>.</p>
+<h3 id="android">Android<a class="headerlink" href="#android" title="Permanent link">&para;</a></h3>
+<p>The <strong>Agenda</strong> card in the project panel lists the next three open items across all projects,
+overdue tasks first, each with its day and time. Tapping the card opens the Agenda screen; tapping
+a row opens that item.</p>
+<p>The Agenda screen (<code>/m/agenda</code>) has a one-row header with back, a <strong>List</strong> / <strong>Month</strong> / <strong>Tasks</strong>
+switch, <strong>⋯</strong> and <strong>+</strong>, and under it the month's name with <strong>Today</strong> and the month arrows. It opens on
+the same continuous list as the desktop, at today. Rows are 44 px tall, with the location or project
+on a second line. The month view marks each day with up to three marks in their projects' colours;
+tapping a day lists its items below. The Tasks tab has the same groups and quick-add line as the
+desktop. <strong>+</strong> starts a new item, on the selected day when one is picked. Items open in a bottom
+sheet with the same rows as on desktop; dates and times there open the phone's own pickers. The
+<strong>⋯</strong> menu holds <strong>Show done</strong>, <strong>Import ICS…</strong>, <strong>Export ICS</strong> and <strong>Settings…</strong>. Tapping a reminder
+notification opens this screen on the item.</p>
+<h2 id="ics-import-and-export">ICS import and export<a class="headerlink" href="#ics-import-and-export" title="Permanent link">&para;</a></h2>
+<p>The agenda reads and writes iCalendar (<code>.ics</code>) files, so items move between Cortex and Google
+Calendar, Apple Calendar, Outlook or Thunderbird.</p>
+<h3 id="export">Export<a class="headerlink" href="#export" title="Permanent link">&para;</a></h3>
+<p><strong>Export ICS</strong> downloads the items of the project chosen in the filter, or the whole agenda when the
+filter shows all projects (from Android, the whole agenda). The download comes from
+<code>GET /api/agenda/export.ics?projectId=&lt;id&gt;</code>, which accepts the same token as the rest of the Web UI.
+Agents write a file on the server host with <code>agenda_export</code>.</p>
+<p>An event becomes a calendar event with its time zone named by IANA id, its repeat rule, its deleted
+and changed occurrences, and one alarm per reminder. A dated task becomes a calendar event with no
+duration (a one-day event when it is all day), so calendars that ignore tasks still show its due date;
+an undated task becomes a calendar task (<code>VTODO</code>) without a due date, completed when it is done. An
+item in a fixed-offset zone such as AoE that does not repeat is written in UTC. The export also
+records the kind, the done state, the original zone and the project in Cortex's own properties, and
+the project as the event's category. Importing a Cortex export back therefore restores tasks, done
+states, zones and projects, and updates the same items instead of adding copies. Which session an
+item wakes is not exported.</p>
+<h3 id="import">Import<a class="headerlink" href="#import" title="Permanent link">&para;</a></h3>
+<p><strong>Import ICS</strong> opens the import panel, beside the calendar on desktop and as a sheet on Android. Pick
+a <strong>File</strong> or paste a <strong>Link</strong>, set the options, and press <strong>Preview</strong>. <strong>Import</strong> becomes available
+once a preview shows something to create or update; changing the source or an option asks for a new
+preview, so what is imported is what was previewed.</p>
+<p>An import reads a file or a URL fetched once by the server (<code>http</code>, <code>https</code> or <code>webcal</code>, within 10
+seconds), up to 5 MB and 2,000 entries. Calendar events become events, and calendar tasks (<code>VTODO</code>)
+become tasks, dated by their due date or undated without one, and done when completed. An entry
+that a Cortex export marks as a deadline, milestone or memo comes in as a task, an event or an
+undated task.</p>
+<ul>
+<li><strong>Time zones</strong>: IANA names, vendor-prefixed names such as <code>/mozilla.org/…/America/New_York</code>, and the
+  common Windows zone names Outlook writes are recognized. An unknown zone, a UTC time or a time
+  without a zone is read in the agenda's default time zone; an unknown zone also adds a warning.</li>
+<li><strong>Repeats</strong>: daily, weekly (on plain weekdays), monthly and yearly rules with an interval, an end
+  date or a count come through, along with removed and changed occurrences. For any other rule, such
+  as "the second Tuesday of every month", only the first occurrence is imported, with a warning.</li>
+<li><strong>Reminders</strong>: alarms before the start become reminders. An entry without alarms gets the default
+  reminders for its kind, unless that option is off.</li>
+</ul>
+<p>An import has these options:</p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Default</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Project</td>
+<td>As in the file</td>
+<td>Files every imported item under one project, or under none. With <strong>As in the file</strong>, an item exported from Cortex keeps its project if that project exists</td>
+</tr>
+<tr>
+<td>Items imported before</td>
+<td>Update</td>
+<td>An entry whose calendar UID matches an item already in the agenda (from an earlier import or a Cortex export) updates that item; <strong>Skip</strong> leaves it alone</td>
+</tr>
+<tr>
+<td>Only future items</td>
+<td>on</td>
+<td>Skips items and series that have already ended</td>
+</tr>
+<tr>
+<td>Use default reminders when the file has none</td>
+<td>on</td>
+<td>Gives entries without alarms the default reminders for their kind</td>
+</tr>
+</tbody>
+</table>
+<p>The preview is a dry run: it reports the counts of events, tasks and repeating items, what would
+be created, updated and skipped, the first 20 items with what would happen to each, and the
+warnings, without importing anything.</p>
+<p>Agents import with <code>agenda_import</code>, which takes a file path on the server host or a URL, and previews
+with <code>dry_run</code>.</p>
+<h2 id="agent-tools">Agent tools<a class="headerlink" href="#agent-tools" title="Permanent link">&para;</a></h2>
+<p>Agents use six tools in the <code>cortex-ext</code> bundle; their parameters are listed in
+<a href="../mcp/#cortex-ext">MCP</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>agenda_list</code></td>
+<td>Occurrences in a range (the next 14 days by default) plus open overdue tasks and, in a section of their own, open undated tasks; each dated entry has its time in the item's zone, in UTC, and how far from now</td>
+</tr>
+<tr>
+<td><code>agenda_add</code></td>
+<td>Add an event, or a task with or without a due date</td>
+</tr>
+<tr>
+<td><code>agenda_update</code></td>
+<td>Change an item, one occurrence, or this and the following occurrences</td>
+</tr>
+<tr>
+<td><code>agenda_delete</code></td>
+<td>Delete an item, one occurrence, or this and the following occurrences</td>
+</tr>
+<tr>
+<td><code>agenda_import</code></td>
+<td>Import an <code>.ics</code> file or URL</td>
+</tr>
+<tr>
+<td><code>agenda_export</code></td>
+<td>Write an <code>.ics</code> file on the server host</td>
+</tr>
+</tbody>
+</table>
+<p>Times are given as wall-clock text in the item's zone: <code>"2026-12-20 14:00"</code>, <code>"2026-12-20T14:00"</code>, or
+<code>"2026-12-20"</code> for an all-day item. A time with <code>Z</code> or an offset is converted into the item's zone.
+Reminders are written as lead times such as <code>"1w"</code>, <code>"1d"</code>, <code>"2h"</code>, <code>"15m"</code>, <code>"1h30m"</code> or <code>"0m"</code>, and
+weekdays as numbers (0 is Sunday) or names. A task added without <code>start</code> is undated, and
+<code>agenda_update</code> with <code>start: null</code> (or <code>""</code>) takes a task's date away. An item an agent adds goes
+into its session's project unless the session is in <code>general</code> or the call names another project.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>agenda_add({
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>  kind: "task",
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>  title: "Paper submission",
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>  start: "2026-12-04 23:59",
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>  timezone: "Etc/GMT+12",
+<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>  reminders: ["1w", "1d", "2h"],
+<a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a>  wake_me: true
+<a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a>})
+<a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a>→ { "id": "ag_k3j9x2pq", "kind": "task", "title": "Paper submission",
+<a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a>    "start": "2026-12-04T23:59", "timezone": "Etc/GMT+12", "all_day": false,
+<a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a>    "reminders_min": [10080, 1440, 120], "status": "open", "project": "paper-cvpr",
+<a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a>    "wakes_session": "…",
+<a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a>    "next": { "occurrence": "ag_k3j9x2pq@2026-12-04", "local": "2026-12-04 23:59 AoE",
+<a id="__codelineno-1-14" name="__codelineno-1-14" href="#__codelineno-1-14"></a>              "utc": "2026-12-05T11:59:00Z", "when": "in 6d 2h" } }
+</code></pre></div>
+<p>With <code>wake_me</code>, each reminder of the item also wakes the calling session with the reminder text, so
+an agent can, for example, check a submission's status a day before it is due. The wake is an
+automatic turn: like monitor and waitpoint wakes, it waits during a
+<a href="../configuration/#quota-pauses-and-retained-reports">quota pause</a>. If the session no longer exists,
+the wake is skipped. <code>agenda_update</code> with <code>wake_me: false</code>, or <strong>Stop waking</strong> in the editor, turns it
+off.</p>
+<p>Claude subagents can call <code>agenda_list</code> and <code>agenda_export</code> but cannot change the agenda.</p>
+<h2 id="limits">Limits<a class="headerlink" href="#limits" title="Permanent link">&para;</a></h2>
+<ul>
+<li>Reminders reach a device only while something on it is connected to the server. The Web UI and
+  the desktop app deliver them while they are open. The Android app delivers them through its
+  background service; with background notifications off, or after Android stops the service, only
+  while the app itself is running. When no client is connected, the Slack or Feishu direct message
+  is the only reminder you get, and only while it is enabled and a chat platform is configured.</li>
+<li>Reminders come from the server. When the server is down at an item's time and comes back more
+  than 10 minutes later, that item's remaining reminders are not sent.</li>
+<li>The app shows times in the device's time zone; it has no setting to show another zone.</li>
+<li>An ICS URL is fetched once at import. Later changes to that calendar do not reach the agenda until
+  you import it again.</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.tracking", "navigation.sections", "navigation.expand", "navigation.indexes", "toc.follow", "search.suggest", "search.highlight", "content.code.copy", "content.code.annotate"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+    
+  </body>
+</html>
